@@ -416,10 +416,11 @@ public class CertificateRevocationListTests
         using var ca = CreateCa();
         var der = CreateCrl(ca).RawData.ToArray();
 
-        //Flip a bit in nextUpdate, the second UTCTime, which the signature covers
+        //Flip a bit in nextUpdate, the second UTCTime, which the signature covers. The last digit of its seconds
+        //stays a valid time whatever the date, where a digit of the month or day does not
         var index = der.AsSpan().IndexOf(new byte[] { 0x17, 0x0D });
         index = der.AsSpan(index + 2).IndexOf(new byte[] { 0x17, 0x0D }) + index + 2;
-        der[index + 5] ^= 0x01;
+        der[index + 13] ^= 0x01;
         var tampered = CertificateRevocationList.Load(der);
 
         await Assert.That(tampered.VerifySignature(ca)).IsFalse();
