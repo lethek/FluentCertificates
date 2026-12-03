@@ -19,7 +19,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="TUnit" Version="1.87.12" />
+    <PackageReference Include="TUnit" Version="1.90.2" />
     <PackageReference Include="TestableIO.System.IO.Abstractions.TestingHelpers" Version="23.1.0" />
   </ItemGroup>
 
