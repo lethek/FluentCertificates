@@ -35,8 +35,10 @@ public class KeyAlgorithmTests
     {
         await Assert.That(KeyAlgorithm.RSA()).IsEqualTo(KeyAlgorithm.RSA(4096));
         await Assert.That(KeyAlgorithm.Default(KeyAlgorithmFamily.Rsa)).IsEqualTo(KeyAlgorithm.RSA(4096));
-        await Assert.That(KeyAlgorithm.Default(KeyAlgorithmFamily.ECDsa)).IsEqualTo(KeyAlgorithm.ECDsa());
-        await Assert.That(KeyAlgorithm.Default(KeyAlgorithmFamily.ECDiffieHellman)).IsEqualTo(KeyAlgorithm.ECDiffieHellman());
+        await Assert.That(KeyAlgorithm.ECDsa()).IsEqualTo(KeyAlgorithm.ECDsa(ECCurve.NamedCurves.nistP384));
+        await Assert.That(KeyAlgorithm.Default(KeyAlgorithmFamily.ECDsa)).IsEqualTo(KeyAlgorithm.ECDsa(ECCurve.NamedCurves.nistP384));
+        await Assert.That(KeyAlgorithm.ECDiffieHellman()).IsEqualTo(KeyAlgorithm.ECDiffieHellman(ECCurve.NamedCurves.nistP384));
+        await Assert.That(KeyAlgorithm.Default(KeyAlgorithmFamily.ECDiffieHellman)).IsEqualTo(KeyAlgorithm.ECDiffieHellman(ECCurve.NamedCurves.nistP384));
 
 #pragma warning disable CS0618 // DSA is obsolete, but the family still has a documented default
         await Assert.That(KeyAlgorithm.Default(KeyAlgorithmFamily.Dsa)).IsEqualTo(KeyAlgorithm.DSA(1024));
@@ -53,10 +55,10 @@ public class KeyAlgorithmTests
 #pragma warning disable FLUENTCERT001 // Naming the post-quantum parameter sets is the point of this test
     public async Task Defaults_ForThePostQuantumFamilies_MatchTheDocumentedParameterSets()
     {
-        await Assert.That(KeyAlgorithm.Default(KeyAlgorithmFamily.MLDsa)).IsEqualTo(KeyAlgorithm.MLDsa65);
+        await Assert.That(KeyAlgorithm.Default(KeyAlgorithmFamily.MLDsa)).IsEqualTo(KeyAlgorithm.MLDsa87);
         await Assert.That(KeyAlgorithm.Default(KeyAlgorithmFamily.SlhDsa)).IsEqualTo(KeyAlgorithm.SlhDsaSha2_128f);
-        await Assert.That(KeyAlgorithm.Default(KeyAlgorithmFamily.CompositeMLDsa)).IsEqualTo(KeyAlgorithm.MLDsa65WithECDsaP256);
-        await Assert.That(KeyAlgorithm.Default(KeyAlgorithmFamily.MLKem)).IsEqualTo(KeyAlgorithm.MLKem768);
+        await Assert.That(KeyAlgorithm.Default(KeyAlgorithmFamily.CompositeMLDsa)).IsEqualTo(KeyAlgorithm.MLDsa87WithECDsaP384);
+        await Assert.That(KeyAlgorithm.Default(KeyAlgorithmFamily.MLKem)).IsEqualTo(KeyAlgorithm.MLKem1024);
     }
 #pragma warning restore FLUENTCERT001
 
@@ -358,7 +360,7 @@ public class KeyAlgorithmTests
         await Assert.That(mlDsa.Select(x => x.GetHashCode()).Distinct().Count()).IsEqualTo(3);
 
         await Assert.That(KeyAlgorithm.MLDsa44).IsNotEqualTo(KeyAlgorithm.MLDsa65);
-        await Assert.That(KeyAlgorithm.MLDsa65).IsEqualTo(KeyAlgorithm.Default(KeyAlgorithmFamily.MLDsa));
+        await Assert.That(KeyAlgorithm.MLDsa87).IsEqualTo(KeyAlgorithm.Default(KeyAlgorithmFamily.MLDsa));
 #pragma warning restore FLUENTCERT001
     }
 

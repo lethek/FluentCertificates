@@ -167,8 +167,8 @@ public class CertificateBuilderEqualityTests
             "NotAfter" => baseline.SetNotAfter(baseline.NotAfter.AddDays(1)),
             "FriendlyName" => baseline.SetFriendlyName("another name"),
             "PathLength" => baseline.SetPathLength(3),
-            "KeyAlgorithm" => baseline.SetKeyAlgorithm(KeyAlgorithm.ECDsa()),
-            "HashAlgorithm" => baseline.SetHashAlgorithm(HashAlgorithmName.SHA384),
+            "KeyAlgorithm" => baseline.SetKeyAlgorithm(KeyAlgorithm.RSA()),
+            "HashAlgorithm" => baseline.SetHashAlgorithm(HashAlgorithmName.SHA512),
             "RSASignaturePadding" => baseline.SetRSASignaturePadding(RSASignaturePadding.Pss),
             "KeyStorageFlags" => baseline.SetKeyStorageFlags(X509KeyStorageFlags.Exportable),
             _ => throw new ArgumentOutOfRangeException(nameof(member), member, "Unhandled member")
