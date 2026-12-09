@@ -13,6 +13,8 @@ release rather than record it as it happened.
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-09
+
 ### Changed
 
 - **Breaking:** `CertificateBuilder` generates an ECDsa nistP384 key by default, in place of RSA-4096.
@@ -671,7 +673,8 @@ release rather than record it as it happened.
 - Initial release: `CertificateBuilder`, `X509NameBuilder`, certificate finding, and PEM export
   including `X509Chain.ToPemString()`. Targets .NET Standard 2.1, .NET 5 and .NET 6.
 
-[Unreleased]: https://github.com/lethek/FluentCertificates/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/lethek/FluentCertificates/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/lethek/FluentCertificates/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/lethek/FluentCertificates/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/lethek/FluentCertificates/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/lethek/FluentCertificates/compare/v0.24.0...v0.25.0
