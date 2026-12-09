@@ -18,6 +18,7 @@ release rather than record it as it happened.
 - **Breaking:** `CertificateBuilder` generates an ECDsa nistP384 key by default, in place of RSA-4096.
 - **Breaking:** `CertificateBuilder` and `X509CrlBuilder` sign with SHA-384 by default, in place of SHA-256. A DSA key now needs `SetHashAlgorithm` with SHA-1 or SHA-256.
 - **Breaking:** `KeyAlgorithm.ECDsa()` and `KeyAlgorithm.ECDiffieHellman()` default to nistP384, in place of nistP256.
+- **Breaking:** A key usage extension whose value does not decode is refused whether or not a `CertificateUsage` profile is set.
 - **Breaking:** `KeyAlgorithm.Default` returns ML-DSA-87, ML-KEM-1024 and ML-DSA-87 with ECDSA P-384 for the ML-DSA, ML-KEM and Composite ML-DSA families, in place of ML-DSA-65, ML-KEM-768 and ML-DSA-65 with ECDSA P-256.
 
 ## [0.27.0] - 2026-11-26

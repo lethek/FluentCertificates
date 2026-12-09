@@ -498,7 +498,8 @@ public record CertificateBuilder
     /// thereafter. <b>Nothing in the request is screened here</b>: apply your policy in
     /// <paramref name="accept"/>, and set a <see cref="Usage"/> first, or the refusals
     /// <see cref="CreateCertificateRequest"/> measures against it (basic constraints, key usage and a key
-    /// that cannot sign) do not apply to what an accepted extension asserts.
+    /// that cannot sign) do not apply to what an accepted extension asserts. A key usage whose value does
+    /// not decode is refused either way.
     /// <para>
     /// Two hazards a permissive <paramref name="accept"/> would not think to screen for:
     /// </para>
@@ -685,7 +686,8 @@ public record CertificateBuilder
     /// <returns>A new <see cref="CertificateRequest"/> instance.</returns>
     /// <exception cref="InvalidOperationException">Thrown when no key is set through <see cref="SetKeyPair(AsymmetricAlgorithm)"/>
     /// or <see cref="SetPublicKey"/>, when an extension's value
-    /// contradicts the <see cref="Usage"/> profile, when the <see cref="Usage"/> profile signs but the
+    /// contradicts the <see cref="Usage"/> profile, when a key usage extension's value does not decode (with
+    /// or without a <see cref="Usage"/>), when the <see cref="Usage"/> profile signs but the
     /// certified key cannot, when an Authority Key Identifier does not identify the issuer's own key, when the
     /// <see cref="Issuer"/> publishes a Subject Key Identifier whose value does not decode, or when a
     /// subject alternative name extension carries no entries or does not decode.</exception>
@@ -727,7 +729,8 @@ public record CertificateBuilder
     /// <exception cref="InvalidOperationException">Thrown when no key is set through
     /// <see cref="SetKeyPair(AsymmetricAlgorithm)"/> or <see cref="SetPublicKey"/>, when the key was set only
     /// through <see cref="SetPublicKey"/> and no <see cref="SignatureGenerator"/> is set, when an extension's
-    /// value contradicts the <see cref="Usage"/> profile, when the request would be signed by a key that is
+    /// value contradicts the <see cref="Usage"/> profile, when a key usage extension's value does not decode
+    /// (with or without a <see cref="Usage"/>), when the request would be signed by a key that is
     /// not the one it certifies, or when a subject alternative name extension carries no entries or does not
     /// decode. Nothing here depends on the <see cref="Issuer"/>, which this member discards.</exception>
     public CertificateSigningRequest CreateCertificateSigningRequest()
@@ -762,7 +765,8 @@ public record CertificateBuilder
     /// <summary>Builds an <see cref="X509Certificate2"/> instance based on the builder's parameters.</summary>
     /// <returns>A new <see cref="X509Certificate2"/> instance.</returns>
     /// <exception cref="InvalidOperationException">Thrown when an extension's value contradicts the
-    /// <see cref="Usage"/> profile, when an Authority Key Identifier does not identify the issuer's own key,
+    /// <see cref="Usage"/> profile, when a key usage extension's value does not decode (with or without a
+    /// <see cref="Usage"/>), when an Authority Key Identifier does not identify the issuer's own key,
     /// when the <see cref="Issuer"/> publishes a Subject Key Identifier whose value does not decode, or when a
     /// subject alternative name extension carries no entries or does not decode. <see cref="Validate"/>,
     /// which this member calls, adds its own: among those, a certificate with an empty
@@ -1018,21 +1022,16 @@ public record CertificateBuilder
 
     /// <summary>
     /// Whether the certified key may validate signatures on certificates, the condition RFC 5280 s4.2.1.9
-    /// attaches to its criticality MUST. Only a key usage extension that reads back and omits
+    /// attaches to its criticality MUST. Only a key usage extension that omits
     /// <see cref="X509KeyUsageFlags.KeyCertSign"/> settles that it may not.
     /// </summary>
+    /// <remarks>An undecodable key usage never gets here: <see cref="CheckExtensionsAgreeWithUsage"/> refuses
+    /// it first, with or without a profile.</remarks>
     private static bool MayValidateCertificateSignatures(IEnumerable<X509Extension> extensions)
     {
         var keyUsage = extensions.FirstOrDefault(x => Oids.KeyUsageOid.ValueEquals(x.Oid));
-        if (keyUsage == null) {
-            return true;
-        }
-
-        try {
-            return new X509KeyUsageExtension(keyUsage, keyUsage.Critical).KeyUsages.HasFlag(X509KeyUsageFlags.KeyCertSign);
-        } catch (CryptographicException) {
-            return true;
-        }
+        return keyUsage == null
+            || new X509KeyUsageExtension(keyUsage, keyUsage.Critical).KeyUsages.HasFlag(X509KeyUsageFlags.KeyCertSign);
     }
 
 
@@ -1068,15 +1067,15 @@ public record CertificateBuilder
 
     private static void CheckExtensionsAgreeWithUsage(CertificateBuilder builder, IEnumerable<X509Extension> extensions)
     {
-        if (builder.Usage == null) {
-            return;
-        }
-
         bool profileIsCa = builder.Usage == CertificateUsage.CA;
 
         foreach (var extension in extensions) {
             switch (extension.Oid?.Value) {
                 case Oids.BasicConstraints2:
+                    //With no profile nothing is compared, so basic constraints goes out as supplied
+                    if (builder.Usage == null) {
+                        break;
+                    }
                     var isCa = Decode(extension, x => new X509BasicConstraintsExtension(x, x.Critical), x => x.CertificateAuthority)
                         ?? throw CreateUnreadableValueException(extension, "basic constraints");
                     if (isCa != profileIsCa) {
@@ -1089,8 +1088,14 @@ public record CertificateBuilder
                 //cRLSign is deliberately not checked: an indirect CRL issuer is conventionally an end-entity
                 //certificate asserting exactly that.
                 case Oids.KeyUsage:
+                    //Refused with or without a profile: RFC 5280 s4.1 and s4.2.1.3 make the value the DER
+                    //encoding of a KeyUsage BIT STRING, so one that does not decode cannot be in a conforming
+                    //certificate. Left to the BCL, it would pass with some key types and fail with others.
                     var usages = Decode(extension, x => new X509KeyUsageExtension(x, x.Critical), x => x.KeyUsages)
                         ?? throw CreateUnreadableValueException(extension, "key usage");
+                    if (builder.Usage == null) {
+                        break;
+                    }
                     if (!profileIsCa && usages.HasFlag(X509KeyUsageFlags.KeyCertSign)) {
                         throw new InvalidOperationException($"A key usage extension asserting {nameof(X509KeyUsageFlags.KeyCertSign)} contradicts {nameof(CertificateUsage)}.{builder.Usage}, which issues end-entity certificates. Reject it, or set {nameof(CertificateUsage)}.{nameof(CertificateUsage.CA)}");
                     }
@@ -1141,7 +1146,7 @@ public record CertificateBuilder
         //Truncated because a requester chooses how long the value is
         var quoted = Convert.ToHexString(extension.RawData.AsSpan(0, Math.Min(extension.RawData.Length, quotedValueLimit)));
         var ellipsis = extension.RawData.Length > quotedValueLimit ? "..." : "";
-        return new InvalidOperationException($"A {name} extension's value cannot be read, so what it asserts to a validator cannot be established here and may not agree with {nameof(CertificateUsage)}. Reject it, or supply one this builder can read. Value: {quoted}{ellipsis}");
+        return new InvalidOperationException($"A {name} extension's value cannot be read, so what it asserts to a validator cannot be established here. Reject it, or supply one this builder can read. Value: {quoted}{ellipsis}");
     }
 
 

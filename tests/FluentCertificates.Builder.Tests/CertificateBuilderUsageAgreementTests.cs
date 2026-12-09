@@ -320,21 +320,25 @@ public class CertificateBuilderUsageAgreementTests
 
 
     [Test]
-    public async Task Create_WithAnUndecodableKeyUsageAndNoUsage_IsIssuedUnchanged()
+    [MethodDataSource(nameof(GetRsaAndECDsaAlgorithms))]
+    public async Task Create_WithAnUndecodableKeyUsageAndNoUsage_Throws(KeyAlgorithm algorithm)
     {
-        //The basic constraints twin of this is above; without both, the no-profile path is pinned for one
-        //extension only
-        var supplied = new X509Extension(Oids.KeyUsage, [0x05, 0x00], critical: false);
-
-        //RSA, because the BCL's ECDsa CopyWithPrivateKey decodes key usage and throws on this value
-        using var cert = new CertificateBuilder()
+        //RFC 5280 s4.1 and s4.2.1.3: the value must be the DER encoding of a KeyUsage BIT STRING, so one that
+        //does not decode is refused with or without a profile. Both key types, since the BCL decodes key usage
+        //when attaching an ECDsa key and not an RSA one, and neither may decide the outcome.
+        var builder = new CertificateBuilder()
             .SetSubject("CN=Undecodable Key Usage No Profile")
-            .SetKeyAlgorithm(KeyAlgorithm.RSA())
-            .AddExtension(supplied)
-            .Create();
+            .SetKeyAlgorithm(algorithm)
+            .AddExtension(new X509Extension(Oids.KeyUsage, [0x05, 0x00], critical: false));
 
-        await Assert.That(cert.Extensions.Single(x => x.Oid?.Value == Oids.KeyUsage).RawData)
-            .IsEquivalentTo(supplied.RawData, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(() => builder.Create()).ThrowsExactly<InvalidOperationException>();
+    }
+
+
+    public static IEnumerable<Func<KeyAlgorithm>> GetRsaAndECDsaAlgorithms()
+    {
+        yield return () => KeyAlgorithm.RSA(2048);
+        yield return () => KeyAlgorithm.ECDsa();
     }
 
 
@@ -357,9 +361,9 @@ public class CertificateBuilderUsageAgreementTests
     [Test]
     public async Task Create_WithAnUndecodableBasicConstraintsAndNoUsage_IsIssuedUnchanged()
     {
-        //Nothing is compared when there is no profile, so nothing is refused either: the extension goes out
-        //as supplied, exactly as it did before any of these checks existed. Without this test, refusing an
-        //undecodable value unconditionally would still pass every case above.
+        //Nothing is compared when there is no profile, so basic constraints is not refused either: the
+        //extension goes out as supplied. Key usage differs, since RFC 5280 leaves no reading of an undecodable
+        //one; see Create_WithAnUndecodableKeyUsageAndNoUsage_Throws.
         var supplied = new X509Extension(Oids.BasicConstraints2, [0x05, 0x00], critical: false);
 
         using var cert = new CertificateBuilder()
