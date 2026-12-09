@@ -18,8 +18,7 @@ namespace FluentCertificates;
 /// </para>
 /// <para>
 /// Fixed parameter sets are exposed as static fields (<see cref="MLDsa65"/>); families that take a parameter are
-/// exposed as static methods (<see cref="RSA(int)"/>). Each family's default matches what the builder generated
-/// before this type existed: RSA 4096, DSA 1024, and nistP256 for both elliptic-curve algorithms.
+/// exposed as static methods (<see cref="RSA(int)"/>). See <see cref="Default"/> for each family's default.
 /// </para>
 /// <para>
 /// The post-quantum members exist on every target framework so that the public surface does not vary by TFM.
@@ -57,8 +56,8 @@ public sealed record KeyAlgorithm
 #pragma warning restore CS0618 // Type or member is obsolete
     }
 
-    /// <summary>ECDsa on the default curve, nistP256.</summary>
-    public static KeyAlgorithm ECDsa() => ECDsa(ECCurveType.NamedCurves.nistP256);
+    /// <summary>ECDsa on the default curve, nistP384.</summary>
+    public static KeyAlgorithm ECDsa() => ECDsa(ECCurveType.NamedCurves.nistP384);
 
     /// <summary>ECDsa on the specified curve.</summary>
     /// <param name="curve">The elliptic curve to generate the key on.</param>
@@ -66,8 +65,8 @@ public sealed record KeyAlgorithm
     public static KeyAlgorithm ECDsa(ECCurveType curve)
         => new(KeyAlgorithmFamily.ECDsa, $"ECDsa-{DescribeCurve(GetValidatedCurve(curve))}", Oids.EcPublicKey, canSign: true) { Curve = curve };
 
-    /// <summary>ECDH key agreement on the default curve, nistP256.</summary>
-    public static KeyAlgorithm ECDiffieHellman() => ECDiffieHellman(ECCurveType.NamedCurves.nistP256);
+    /// <summary>ECDH key agreement on the default curve, nistP384.</summary>
+    public static KeyAlgorithm ECDiffieHellman() => ECDiffieHellman(ECCurveType.NamedCurves.nistP384);
 
     /// <summary>
     /// ECDH key agreement on the specified curve. An ECDH key cannot sign, so a certificate for one must be
@@ -86,8 +85,8 @@ public sealed record KeyAlgorithm
     /// </summary>
     /// <param name="family">The family to take the default of.</param>
     /// <returns>
-    /// RSA-4096, DSA-1024, nistP256 for either elliptic-curve family, ML-DSA-65, SLH-DSA-SHA2-128f (the
-    /// lowest security level), ML-DSA-65 with ECDSA P-256 for Composite ML-DSA, or ML-KEM-768.
+    /// RSA-4096, DSA-1024, nistP384 for either elliptic-curve family, ML-DSA-87, SLH-DSA-SHA2-128f (the
+    /// lowest security level), ML-DSA-87 with ECDSA P-384 for Composite ML-DSA, or ML-KEM-1024.
     /// </returns>
     /// <exception cref="ArgumentOutOfRangeException">Thrown if the family has no default.</exception>
     public static KeyAlgorithm Default(KeyAlgorithmFamily family)
@@ -99,10 +98,10 @@ public sealed record KeyAlgorithm
             KeyAlgorithmFamily.Dsa => DSA(),
             KeyAlgorithmFamily.ECDsa => ECDsa(),
             KeyAlgorithmFamily.ECDiffieHellman => ECDiffieHellman(),
-            KeyAlgorithmFamily.MLDsa => MLDsa65,
+            KeyAlgorithmFamily.MLDsa => MLDsa87,
             KeyAlgorithmFamily.SlhDsa => SlhDsaSha2_128f,
-            KeyAlgorithmFamily.CompositeMLDsa => MLDsa65WithECDsaP256,
-            KeyAlgorithmFamily.MLKem => MLKem768,
+            KeyAlgorithmFamily.CompositeMLDsa => MLDsa87WithECDsaP384,
+            KeyAlgorithmFamily.MLKem => MLKem1024,
             _ => throw new ArgumentOutOfRangeException(nameof(family), family, $"No default algorithm for {family}")
         };
 #pragma warning restore FLUENTCERT001

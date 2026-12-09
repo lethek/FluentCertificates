@@ -82,11 +82,12 @@ public class CertificateBuilderTests
     public async Task Build_Certificate_WithDSAKeys()
     {
         using var keys = DSA.Create(1024);
-        using var cert1 = new CertificateBuilder().SetSubject("CN=DSA Keys").SetKeyPair(keys).Create();
+        //DSA signs with SHA-1 or SHA-256 only
+        using var cert1 = new CertificateBuilder().SetSubject("CN=DSA Keys").SetKeyPair(keys).SetHashAlgorithm(HashAlgorithmName.SHA256).Create();
         await Assert.That(cert1.GetKeyAlgorithm()).IsEqualTo(X9ObjectIdentifiers.IdDsa.Id);
 
 #pragma warning disable CS0618 // Type or member is obsolete
-        using var cert2 = new CertificateBuilder().SetSubject("CN=DSA Keys").SetKeyAlgorithm(KeyAlgorithm.DSA()).Create();
+        using var cert2 = new CertificateBuilder().SetSubject("CN=DSA Keys").SetKeyAlgorithm(KeyAlgorithm.DSA()).SetHashAlgorithm(HashAlgorithmName.SHA256).Create();
 #pragma warning restore CS0618 // Type or member is obsolete
         await Assert.That(cert2.GetKeyAlgorithm()).IsEqualTo(X9ObjectIdentifiers.IdDsa.Id);
     }
@@ -730,7 +731,7 @@ public class CertificateBuilderTests
 
 
     [Test]
-    public async Task GenerateKeyPair_ECDsaWithoutExplicitCurve_DefaultsToNistP256()
+    public async Task GenerateKeyPair_ECDsaWithoutExplicitCurve_DefaultsToNistP384()
     {
         using var cert = new CertificateBuilder()
             .SetKeyAlgorithm(KeyAlgorithm.ECDsa())
@@ -739,7 +740,20 @@ public class CertificateBuilderTests
 
         //The default is pinned rather than left to the platform's ECDsa.Create() choice
         using var key = cert.GetECDsaPublicKey()!;
-        await Assert.That(key.KeySize).IsEqualTo(256);
+        await Assert.That(key.KeySize).IsEqualTo(384);
+    }
+
+
+    [Test]
+    public async Task Create_WithNoKeyAlgorithmOrHashSet_UsesECDsaP384WithSha384()
+    {
+        using var cert = new CertificateBuilder()
+            .SetSubject(x => x.SetCommonName("Builder Defaults Test"))
+            .Create();
+
+        using var key = cert.GetECDsaPublicKey()!;
+        await Assert.That(key.ExportParameters(false).Curve.Oid.Value).IsEqualTo("1.3.132.0.34");
+        await Assert.That(cert.SignatureAlgorithm.Value).IsEqualTo(Oids.ECDsaWithSha384);
     }
 
 
@@ -805,6 +819,7 @@ public class CertificateBuilderTests
             .SetUsage(CertificateUsage.CA)
             .SetSubject("CN=HSM Root CA")
             .SetNotAfter(DateTimeOffset.UtcNow.AddDays(1))
+            .SetKeyAlgorithm(KeyAlgorithm.RSA())
             .Create();
 
         using var rootPublicOnly = Internals.CertTools.LoadCertificate(rootCa.RawData);
@@ -898,7 +913,7 @@ public class CertificateBuilderTests
             .SetSignatureGenerator(null)
             .Create();
 
-        await Assert.That(cert.SignatureAlgorithm.Value).IsEqualTo(Oids.RsaPkcs1Sha256);
+        await Assert.That(cert.SignatureAlgorithm.Value).IsEqualTo(Oids.ECDsaWithSha384);
         await Assert.That(cert.IsSelfSigned(true)).IsTrue();
     }
 
@@ -940,7 +955,7 @@ public class CertificateBuilderTests
             .SetKeyPair(rsaKeys)
             .SetPublicKey(new PublicKey(ecKeys));
 
-        await Assert.That(builder.KeyAlgorithm).IsEqualTo(KeyAlgorithm.ECDsa());
+        await Assert.That(builder.KeyAlgorithm).IsEqualTo(KeyAlgorithm.ECDsa(ECCurve.NamedCurves.nistP256));
 
         //With the key pair cleared there is nothing left to self-sign with
         await Assert.That(() => builder.Validate()).ThrowsExactly<InvalidOperationException>();
@@ -1058,7 +1073,7 @@ public class CertificateBuilderTests
         //The attached key must survive as a working ECDH key, not merely be present
         await Assert.That(cert.HasPrivateKey).IsTrue();
         using var certKey = cert.GetECDiffieHellmanPrivateKey()!;
-        using var otherParty = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        using var otherParty = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP384);
         using var certPublic = cert.GetECDiffieHellmanPublicKey()!;
 
         var fromCert = certKey.DeriveKeyMaterial(otherParty.PublicKey);
@@ -1358,6 +1373,7 @@ public class CertificateBuilderTests
             .SetUsage(CertificateUsage.CA)
             .SetSubject("CN=ECDH Test CA")
             .SetNotAfter(DateTimeOffset.UtcNow.AddDays(1))
+            .SetKeyAlgorithm(KeyAlgorithm.RSA())
             .Create();
 
 
@@ -1577,7 +1593,7 @@ public class CertificateBuilderTests
             .SetKeyAlgorithm(KeyAlgorithm.RSA(2048))
             .Create();
 
-        await Assert.That(cert.SignatureAlgorithm.Value).IsEqualTo(PkcsObjectIdentifiers.Sha256WithRsaEncryption.Id);
+        await Assert.That(cert.SignatureAlgorithm.Value).IsEqualTo(PkcsObjectIdentifiers.Sha384WithRsaEncryption.Id);
         await Assert.That(cert.IsSelfSigned(true)).IsTrue();
     }
 

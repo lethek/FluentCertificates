@@ -358,7 +358,7 @@ public class CertificateExportBuilderTests
         await Assert.That(pem).DoesNotContain("BEGIN PRIVATE KEY");
 
         //The encrypted block must actually open with that password
-        using var reloaded = RSA.Create();
+        using var reloaded = ECDsa.Create();
         reloaded.ImportFromEncryptedPem(pem, "hunter2");
         await Assert.That(reloaded.ExportSubjectPublicKeyInfo()).IsEquivalentTo(cert.PublicKey.ExportSubjectPublicKeyInfo());
     }
@@ -372,7 +372,7 @@ public class CertificateExportBuilderTests
 
         var pem = cert.Export().WithPrivateKey().WithPassword("plain-one").WithPassword(password).AsPem().ToPemString();
 
-        using var reloaded = RSA.Create();
+        using var reloaded = ECDsa.Create();
         reloaded.ImportFromEncryptedPem(pem, "secure-one");
         await Assert.That(reloaded.ExportSubjectPublicKeyInfo()).IsEquivalentTo(cert.PublicKey.ExportSubjectPublicKeyInfo());
     }
@@ -386,7 +386,7 @@ public class CertificateExportBuilderTests
 
         var pem = cert.Export().WithPrivateKey().WithPassword(password).WithPassword("plain-one").AsPem().ToPemString();
 
-        using var reloaded = RSA.Create();
+        using var reloaded = ECDsa.Create();
         reloaded.ImportFromEncryptedPem(pem, "plain-one");
         await Assert.That(reloaded.ExportSubjectPublicKeyInfo()).IsEquivalentTo(cert.PublicKey.ExportSubjectPublicKeyInfo());
     }

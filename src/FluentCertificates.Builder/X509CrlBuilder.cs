@@ -41,7 +41,7 @@ public record X509CrlBuilder
     public X509SignatureGenerator? SignatureGenerator { get; init; }
 
     /// <summary>Gets the hash algorithm for signing. Ignored by algorithms that take none.</summary>
-    public HashAlgorithmName HashAlgorithm { get; init; } = HashAlgorithmName.SHA256;
+    public HashAlgorithmName HashAlgorithm { get; init; } = HashAlgorithmName.SHA384;
 
     /// <summary>Gets the RSA signature padding when signing with the <see cref="Issuer"/>'s key. Ignored for other algorithms.</summary>
     public RSASignaturePadding RSASignaturePadding { get; init; } = RSASignaturePadding.Pkcs1;
@@ -174,7 +174,7 @@ public record X509CrlBuilder
     public X509CrlBuilder SetSignatureGenerator(X509SignatureGenerator? generator)
         => this with { SignatureGenerator = generator };
 
-    /// <summary>Sets the hash algorithm for signing. The default is SHA-256.</summary>
+    /// <summary>Sets the hash algorithm for signing. The default is SHA-384.</summary>
     /// <param name="value">The hash algorithm.</param>
     /// <returns>A new instance of <see cref="X509CrlBuilder"/> with the specified hash algorithm.</returns>
     public X509CrlBuilder SetHashAlgorithm(HashAlgorithmName value)

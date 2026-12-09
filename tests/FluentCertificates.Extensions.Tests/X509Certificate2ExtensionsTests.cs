@@ -46,13 +46,14 @@ public class X509Certificate2ExtensionsTests
     public async Task Certificate_IssuedByADSAIssuer_VerifiesIssuerSignature()
     {
         #pragma warning disable CS0618 // Type or member is obsolete
-        var builder = new CertificateBuilder().SetSubject("CN=DSA Issuer").SetKeyAlgorithm(KeyAlgorithm.DSA());
+        //DSA signs with SHA-1 or SHA-256 only
+        var builder = new CertificateBuilder().SetSubject("CN=DSA Issuer").SetKeyAlgorithm(KeyAlgorithm.DSA()).SetHashAlgorithm(HashAlgorithmName.SHA256);
         #pragma warning restore CS0618 // Type or member is obsolete
 
         using var faker = builder.Create();
         using var issuer = builder.Create();
 
-        using var cert = new CertificateBuilder().SetSubject("CN=Issued Leaf").SetIssuer(issuer).Create();
+        using var cert = new CertificateBuilder().SetSubject("CN=Issued Leaf").SetIssuer(issuer).SetHashAlgorithm(HashAlgorithmName.SHA256).Create();
 
         await Assert.That(cert.IsIssuedBy(faker, verifySignature: false)).IsTrue();
         await Assert.That(cert.IsIssuedBy(faker, verifySignature: true)).IsFalse();
@@ -547,6 +548,7 @@ public class X509Certificate2ExtensionsTests
         #pragma warning disable CS0618 // Type or member is obsolete
         using var cert = new CertificateBuilder()
             .SetKeyAlgorithm(KeyAlgorithm.DSA())
+            .SetHashAlgorithm(HashAlgorithmName.SHA256)
             .SetSubject("CN=DSA Signer")
             .Create();
         #pragma warning restore CS0618 // Type or member is obsolete

@@ -143,7 +143,7 @@ public class CertificateRevocationListTests
     {
         using var ca = CreateCa();
         using var key = ECDsa.Create();
-        var sha384 = X509SignatureGenerator.CreateForECDsa(key).GetSignatureAlgorithmIdentifier(HashAlgorithmName.SHA384);
+        var sha512 = X509SignatureGenerator.CreateForECDsa(key).GetSignatureAlgorithmIdentifier(HashAlgorithmName.SHA512);
 
         var reader = new AsnReader(CreateCrl(ca).RawData, AsnEncodingRules.DER).ReadSequence();
         var tbs = reader.ReadEncodedValue();
@@ -153,7 +153,7 @@ public class CertificateRevocationListTests
         var rewritten = new AsnWriter(AsnEncodingRules.DER);
         using (rewritten.PushSequence()) {
             rewritten.WriteEncodedValue(tbs.Span);
-            rewritten.WriteEncodedValue(sha384);
+            rewritten.WriteEncodedValue(sha512);
             rewritten.WriteBitString(signature);
         }
 

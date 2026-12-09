@@ -326,8 +326,10 @@ public class CertificateBuilderUsageAgreementTests
         //extension only
         var supplied = new X509Extension(Oids.KeyUsage, [0x05, 0x00], critical: false);
 
+        //RSA, because the BCL's ECDsa CopyWithPrivateKey decodes key usage and throws on this value
         using var cert = new CertificateBuilder()
             .SetSubject("CN=Undecodable Key Usage No Profile")
+            .SetKeyAlgorithm(KeyAlgorithm.RSA())
             .AddExtension(supplied)
             .Create();
 

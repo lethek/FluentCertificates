@@ -233,7 +233,8 @@ using var cert = new CertificateBuilder()
 A `KeyAlgorithm` carries its own parameters: a key length for RSA and DSA, a curve for the
 elliptic-curve algorithms, a parameter set for the post-quantum ones. There is no separate
 `KeyLength` or `ECCurve` to set alongside it, so a curve can never be paired with RSA and a key
-length can never be paired with ECDsa. Defaults are RSA-4096, DSA-1024 and nistP256.
+length can never be paired with ECDsa. The builder generates ECDsa on nistP384 unless told otherwise.
+Each family has its own default: RSA-4096, DSA-1024, nistP384 for ECDsa and ECDH, ML-DSA-87, and ML-KEM-1024.
 
 ```csharp
 using var rsa = new CertificateBuilder()
@@ -257,7 +258,7 @@ certificate says about its holder.
 
 |Method|Default|Effect|
 |---|---|---|
-|`SetHashAlgorithm`|SHA-256|The hash the signature uses.|
+|`SetHashAlgorithm`|SHA-384|The hash the signature uses.|
 |`SetRSASignaturePadding`|`RSASignaturePadding.Pkcs1`|The padding for an RSA signature. Ignored for every other algorithm.|
 |`SetSerialNumberGenerator`|18 bytes, 8 of them random|Supplies the serial number. The delegate runs once for each certificate created.|
 |`SetKeyStorageFlags`|`DefaultKeySet`|How the platform stores the private key of the certificate you get back.|
@@ -272,8 +273,8 @@ using var cert = new CertificateBuilder()
     .Create();
 ```
 
-A DSA certificate can only be signed with SHA-1 or SHA-256, so any other hash throws
-`InvalidOperationException` from `Create()`.
+A DSA certificate can only be signed with SHA-1 or SHA-256, so any other hash, including the default,
+throws `InvalidOperationException` from `Create()`.
 
 `SetKeyStorageFlags` takes the .NET `X509KeyStorageFlags`, and the flags that matter most are the Windows
 ones: whether the key is exportable, whether it is persisted in the key store, and whether it belongs to the

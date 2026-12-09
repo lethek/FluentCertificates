@@ -59,15 +59,15 @@ public record CertificateBuilder
         }
     }
 
-    /// <summary>Gets the algorithm used for automatic key generation, including its key length, curve or parameter set. Defaults to RSA-4096.</summary>
+    /// <summary>Gets the algorithm used for automatic key generation, including its key length, curve or parameter set. Defaults to ECDsa on nistP384.</summary>
     /// <remarks>Set through <see cref="SetKeyAlgorithm"/> rather than an initializer. That call also clears
     /// any key already set and discards a Subject Key Identifier describing it, which an <c>init</c> accessor
     /// cannot do without also firing on the key <see cref="Create"/> generates for itself.</remarks>
     public KeyAlgorithm KeyAlgorithm => _keyAlgorithm;
-    private KeyAlgorithm _keyAlgorithm { get; init; } = KeyAlgorithm.RSA();
+    private KeyAlgorithm _keyAlgorithm { get; init; } = KeyAlgorithm.ECDsa();
 
-    /// <summary>Gets the hash algorithm for signing.</summary>
-    public HashAlgorithmName HashAlgorithm { get; init; } = HashAlgorithmName.SHA256;
+    /// <summary>Gets the hash algorithm for signing. Defaults to SHA-384.</summary>
+    public HashAlgorithmName HashAlgorithm { get; init; } = HashAlgorithmName.SHA384;
     
     /// <summary>Gets the RSA signature padding mode. Ignored for non-RSA algorithms.</summary>
     public RSASignaturePadding RSASignaturePadding { get; init; } = RSASignaturePadding.Pkcs1;
@@ -268,7 +268,7 @@ public record CertificateBuilder
     /// <summary>Sets the key algorithm for automatic key generation, removing any key pair previously set and
     /// discarding any Subject Key Identifier extension already on the builder.</summary>
     /// <remarks>Each <see cref="Create"/> call generates a key pair and disposes it on return.</remarks>
-    /// <param name="value">The key algorithm to use. If unspecified, the default is RSA-4096.</param>
+    /// <param name="value">The key algorithm to use. If unspecified, the default is ECDsa on nistP384.</param>
     /// <returns>A new instance of <see cref="CertificateBuilder"/> with the specified key algorithm.</returns>
     public CertificateBuilder SetKeyAlgorithm(KeyAlgorithm value)
         => RemoveExtensionsByOidValue(Oids.SubjectKeyIdentifier) with {
