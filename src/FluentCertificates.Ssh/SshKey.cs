@@ -199,8 +199,12 @@ public sealed class SshKey : IDisposable
 
     /// <summary>
     /// Exports the private key as an unencrypted PKCS#8 PEM string, which <c>ssh</c>, <c>ssh-add</c> and
-    /// <c>ssh-keygen</c> load. OpenSSH reads an Ed25519 key in this format from version 9.6.
+    /// <c>ssh-keygen</c> load.
     /// </summary>
+    /// <remarks>
+    /// OpenSSH 9.9 and later load an Ed25519 key in this format. OpenSSH 9.7 and earlier refuse it, which
+    /// includes Ubuntu 24.04's 9.6p1, and 9.8 is untested.
+    /// </remarks>
     /// <exception cref="CryptographicException">Thrown when the key cannot be exported.</exception>
     /// <exception cref="ObjectDisposedException">Thrown when this key has been disposed.</exception>
     public string ExportPkcs8PrivateKeyPem()
@@ -223,6 +227,9 @@ public sealed class SshKey : IDisposable
     /// <summary>
     /// Exports the private key as an encrypted PKCS#8 PEM string, which OpenSSH loads given the password.
     /// </summary>
+    /// <remarks>
+    /// An Ed25519 key in this format needs OpenSSH 9.9 or later, as for <see cref="ExportPkcs8PrivateKeyPem"/>.
+    /// </remarks>
     /// <param name="password">The password to encrypt with.</param>
     /// <param name="parameters">The encryption parameters.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="parameters"/> is <see langword="null"/>.</exception>

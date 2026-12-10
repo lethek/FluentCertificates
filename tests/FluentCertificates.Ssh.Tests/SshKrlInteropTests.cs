@@ -97,7 +97,7 @@ public class SshKrlInteropTests
     /// <summary>Issues a user certificate with <c>ssh-keygen -s</c> and parses it with <see cref="SshCertificate.Parse"/>.</summary>
     private static async Task<SshCertificate> IssueWithSshKeygenAsync(TemporaryDirectory directory, SshKey ca, ulong serial, string keyId, SshPublicKey subject)
     {
-        //An ECDSA CA, since OpenSSH before 9.8 cannot load an Ed25519 key from PKCS#8
+        //An ECDSA CA, since OpenSSH 9.7 and earlier cannot load an Ed25519 key from PKCS#8 (9.8 is untested)
         var caPath = directory.WritePrivateKey("issuer", ca.ExportPkcs8PrivateKeyPem());
         var subjectPath = directory.Write("subject.pub", subject + "\n");
         var (exitCode, output, error) = await SshKeygen.RunAsync(null, "-q", "-s", caPath, "-I", keyId, "-z", serial.ToString(), "-n", "alice", subjectPath);
