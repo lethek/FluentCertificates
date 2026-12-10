@@ -98,10 +98,7 @@ public class SshKeygenInteropTests
         using var directory = new TemporaryDirectory();
         var path = directory.WritePrivateKey("key.pem", key.ExportPkcs8PrivateKeyPem());
 
-        var (exitCode, output, error) = await SshKeygen.RunAsync(null, "-y", "-f", path);
-
-        await Assert.That(exitCode).IsEqualTo(0).Because(error);
-        await Assert.That(output.TrimEnd('\r', '\n')).IsEqualTo(key.PublicKey.ToString());
+        await Assert.That(await DerivePublicKeyWithSshKeygenAsync(path, null)).IsEqualTo(key.PublicKey.ToString());
     }
 
 
@@ -114,10 +111,7 @@ public class SshKeygenInteropTests
         var pem = key.ExportEncryptedPkcs8PrivateKeyPem(Passphrase, new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 100_000));
         var path = directory.WritePrivateKey("key.pem", pem);
 
-        var (exitCode, output, error) = await SshKeygen.RunAsync(null, "-y", "-P", Passphrase, "-f", path);
-
-        await Assert.That(exitCode).IsEqualTo(0).Because(error);
-        await Assert.That(output.TrimEnd('\r', '\n')).IsEqualTo(key.PublicKey.ToString());
+        await Assert.That(await DerivePublicKeyWithSshKeygenAsync(path, Passphrase)).IsEqualTo(key.PublicKey.ToString());
     }
 
 
@@ -136,6 +130,64 @@ public class SshKeygenInteropTests
         (exitCode, var output, error) = await SshKeygen.RunAsync(null, "-L", "-f", userPath + "-cert.pub");
         await Assert.That(exitCode).IsEqualTo(0).Because(error);
         await Assert.That(output).Contains($" {ca.PublicKey.GetFingerprint()} (using {signatureFormat})");
+    }
+
+
+    [Test]
+    [SkipUnlessOpenSslAvailable]
+    [MethodDataSource(nameof(OpenSslAlgorithms))]
+    public async Task ImportFromPem_ReadsAKeyFromOpenSslGenpkey(string[] algorithm)
+    {
+        using var directory = new TemporaryDirectory();
+        var path = await GenerateWithOpenSslAsync(directory, algorithm);
+
+        using var key = SshKey.ImportFromPem(File.ReadAllText(path));
+
+        await Assert.That(key.PublicKey.ToString()).IsEqualTo(await DerivePublicKeyWithSshKeygenAsync(path, null));
+    }
+
+
+    [Test]
+    [SkipUnlessOpenSslAvailable]
+    [MethodDataSource(nameof(OpenSslAlgorithms))]
+    public async Task ImportFromEncryptedPem_ReadsAKeyFromOpenSslGenpkey(string[] algorithm)
+    {
+        using var directory = new TemporaryDirectory();
+        var path = await GenerateWithOpenSslAsync(directory, [..algorithm, "-aes-256-cbc", "-pass", "pass:" + Passphrase]);
+
+        using var key = SshKey.ImportFromEncryptedPem(File.ReadAllText(path), Passphrase);
+
+        await Assert.That(key.PublicKey.ToString()).IsEqualTo(await DerivePublicKeyWithSshKeygenAsync(path, Passphrase));
+    }
+
+
+    public static IEnumerable<Func<string[]>> OpenSslAlgorithms()
+    {
+        yield return () => ["-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048"];
+        yield return () => ["-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256"];
+        yield return () => ["-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-384"];
+        yield return () => ["-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-521"];
+        yield return () => ["-algorithm", "ED25519"];
+    }
+
+
+    private static async Task<string> GenerateWithOpenSslAsync(TemporaryDirectory directory, string[] arguments)
+    {
+        var (exitCode, output, error) = await OpenSsl.RunAsync(["genpkey", ..arguments]);
+        await Assert.That(exitCode).IsEqualTo(0).Because(error);
+
+        return directory.WritePrivateKey("key.pem", output);
+    }
+
+
+    private static async Task<string> DerivePublicKeyWithSshKeygenAsync(string privateKeyPath, string? passphrase)
+    {
+        var (exitCode, output, error) = passphrase == null
+            ? await SshKeygen.RunAsync(null, "-y", "-f", privateKeyPath)
+            : await SshKeygen.RunAsync(null, "-y", "-P", passphrase, "-f", privateKeyPath);
+        await Assert.That(exitCode).IsEqualTo(0).Because(error);
+
+        return output.TrimEnd('\r', '\n');
     }
 
 

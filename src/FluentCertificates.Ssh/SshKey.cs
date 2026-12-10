@@ -97,6 +97,56 @@ public sealed class SshKey : IDisposable
         => new(new NSecKey(NSecAlgorithm.Ed25519, new NSecKeyCreationParameters { ExportPolicy = Ed25519ExportPolicy }));
 
 
+    /// <summary>
+    /// Imports an RSA, ECDSA or Ed25519 private key from the first unencrypted PKCS#8 <c>PRIVATE KEY</c> block
+    /// in <paramref name="input"/>, as <see cref="ExportPkcs8PrivateKeyPem"/> and <c>openssl genpkey</c> write it.
+    /// Other PEM blocks are skipped. OpenSSH's own <c>OPENSSH PRIVATE KEY</c> format is not read.
+    /// </summary>
+    /// <param name="input">The PEM text.</param>
+    /// <returns>A new key, which the caller owns and must dispose.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="input"/> holds no <c>PRIVATE KEY</c> block.</exception>
+    /// <exception cref="CryptographicException">Thrown when the block is not a well-formed private key.</exception>
+    /// <exception cref="NotSupportedException">Thrown when the key is of a type or curve SSH does not support.</exception>
+    public static SshKey ImportFromPem(ReadOnlySpan<char> input)
+    {
+        var pkcs8 = DecodePemBlock(input, PrivateKeyLabel)
+            ?? throw new ArgumentException($"The input contains no '{PrivateKeyLabel}' PEM block", nameof(input));
+        try {
+            return ImportPkcs8PrivateKey(pkcs8);
+        } finally {
+            CryptographicOperations.ZeroMemory(pkcs8);
+        }
+    }
+
+
+    /// <summary>
+    /// Imports an RSA, ECDSA or Ed25519 private key from the first encrypted PKCS#8
+    /// <c>ENCRYPTED PRIVATE KEY</c> block in <paramref name="input"/>, as
+    /// <see cref="ExportEncryptedPkcs8PrivateKeyPem"/> and <c>openssl genpkey</c> with a cipher write it.
+    /// Other PEM blocks are skipped.
+    /// </summary>
+    /// <param name="input">The PEM text.</param>
+    /// <param name="password">The password the key is encrypted with.</param>
+    /// <returns>A new key, which the caller owns and must dispose.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="input"/> holds no <c>ENCRYPTED PRIVATE KEY</c> block.</exception>
+    /// <exception cref="CryptographicException">
+    /// Thrown when the password is wrong or the block is not a well-formed private key.
+    /// </exception>
+    /// <exception cref="NotSupportedException">Thrown when the key is of a type or curve SSH does not support.</exception>
+    public static SshKey ImportFromEncryptedPem(ReadOnlySpan<char> input, ReadOnlySpan<char> password)
+    {
+        var encrypted = DecodePemBlock(input, EncryptedPrivateKeyLabel)
+            ?? throw new ArgumentException($"The input contains no '{EncryptedPrivateKeyLabel}' PEM block", nameof(input));
+
+        var pkcs8 = Pkcs8PrivateKeyInfo.DecryptAndDecode(password, encrypted, out _).Encode();
+        try {
+            return ImportPkcs8PrivateKey(pkcs8);
+        } finally {
+            CryptographicOperations.ZeroMemory(pkcs8);
+        }
+    }
+
+
     /// <summary>Gets the public half of this key. Its <see cref="SshPublicKey.Comment"/> is <see langword="null"/>.</summary>
     public SshPublicKey PublicKey { get; }
 
@@ -220,6 +270,58 @@ public sealed class SshKey : IDisposable
             default:
                 //Unreachable: the constructors admit only RSA, ECDSA and Ed25519, and Sign takes RSA itself
                 throw new InvalidOperationException($"Cannot sign with a {PublicKey.KeyType} key");
+        }
+    }
+
+
+    /// <summary>Decodes the first PEM block labelled <paramref name="label"/>, or returns <see langword="null"/> if there is none.</summary>
+    private static byte[]? DecodePemBlock(ReadOnlySpan<char> input, string label)
+    {
+        while (PemEncoding.TryFind(input, out var fields)) {
+            if (input[fields.Label].SequenceEqual(label)) {
+                var data = new byte[fields.DecodedDataLength];
+                Convert.TryFromBase64Chars(input[fields.Base64Data], data, out _);
+                return data;
+            }
+            input = input[fields.Location.End..];
+        }
+
+        return null;
+    }
+
+
+    /// <exception cref="CryptographicException">Thrown when <paramref name="pkcs8"/> is not a well-formed private key.</exception>
+    /// <exception cref="NotSupportedException">Thrown when the key is of a type or curve SSH does not support.</exception>
+    private static SshKey ImportPkcs8PrivateKey(byte[] pkcs8)
+    {
+        var algorithm = Pkcs8PrivateKeyInfo.Decode(pkcs8, out _, skipCopy: true).AlgorithmId.Value;
+        switch (algorithm) {
+            case Oids.Rsa:
+                return ImportPkcs8PrivateKey(RSA.Create(), pkcs8);
+
+            case Oids.EcPublicKey:
+                return ImportPkcs8PrivateKey(ECDsa.Create(), pkcs8);
+
+            case Oids.Ed25519:
+                if (!NSecKey.TryImport(NSecAlgorithm.Ed25519, pkcs8, NSecKeyBlobFormat.PkixPrivateKey, out var key, new NSecKeyCreationParameters { ExportPolicy = Ed25519ExportPolicy })) {
+                    throw new CryptographicException("The Ed25519 private key is not well formed");
+                }
+                return new SshKey(key!);
+
+            default:
+                throw new NotSupportedException($"SSH supports RSA, ECDSA and Ed25519 keys, not the key algorithm {algorithm}");
+        }
+    }
+
+
+    private static SshKey ImportPkcs8PrivateKey(AsymmetricAlgorithm key, byte[] pkcs8)
+    {
+        try {
+            key.ImportPkcs8PrivateKey(pkcs8, out _);
+            return new SshKey(new CertificateKey(key));
+        } catch {
+            key.Dispose();
+            throw;
         }
     }
 

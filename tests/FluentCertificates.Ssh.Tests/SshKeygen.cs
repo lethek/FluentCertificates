@@ -6,13 +6,18 @@ namespace FluentCertificates;
 internal static class SshKeygen
 {
     /// <summary>The full path to <c>ssh-keygen</c>, or <see langword="null"/> if it is not on <c>PATH</c>.</summary>
-    public static string? Path { get; } = FindOnPath();
+    public static string? Path { get; } = FindOnPath("ssh-keygen");
 
 
     /// <summary>Runs <c>ssh-keygen</c>, failing rather than hanging if it does not finish within 30 seconds.</summary>
-    public static async Task<(int ExitCode, string Output, string Error)> RunAsync(string? standardInput, params string[] arguments)
+    public static Task<(int ExitCode, string Output, string Error)> RunAsync(string? standardInput, params string[] arguments)
+        => RunToolAsync(Path ?? throw new InvalidOperationException("ssh-keygen is not on PATH"), standardInput, arguments);
+
+
+    /// <summary>Runs a tool, failing rather than hanging if it does not finish within 30 seconds.</summary>
+    public static async Task<(int ExitCode, string Output, string Error)> RunToolAsync(string path, string? standardInput, params string[] arguments)
     {
-        var start = new ProcessStartInfo(Path ?? throw new InvalidOperationException("ssh-keygen is not on PATH")) {
+        var start = new ProcessStartInfo(path) {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -37,14 +42,15 @@ internal static class SshKeygen
 
         } catch (OperationCanceledException) {
             process.Kill(entireProcessTree: true);
-            throw new TimeoutException($"ssh-keygen {String.Join(' ', arguments)} did not finish within 30 seconds");
+            throw new TimeoutException($"{path} {String.Join(' ', arguments)} did not finish within 30 seconds");
         }
     }
 
 
-    private static string? FindOnPath()
+    /// <summary>Finds a tool on <c>PATH</c>, returning <see langword="null"/> if it is not there.</summary>
+    public static string? FindOnPath(string tool)
     {
-        var names = OperatingSystem.IsWindows() ? new[] { "ssh-keygen.exe" } : ["ssh-keygen"];
+        var names = OperatingSystem.IsWindows() ? new[] { tool + ".exe" } : [tool];
         var directories = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(System.IO.Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
 
         return directories
