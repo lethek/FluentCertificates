@@ -35,7 +35,7 @@ internal sealed class SshdContainer : IAsyncDisposable
 
 
     /// <summary>The full path to <c>docker</c>, or <see langword="null"/> if it is not on <c>PATH</c>.</summary>
-    public static string? DockerPath { get; } = SshKeygen.FindOnPath("docker");
+    public static string? DockerPath { get; } = ExternalTool.FindOnPath("docker");
 
 
     /// <summary>Starts a container, building its image the first time. The container stops itself after ten minutes.</summary>
@@ -157,7 +157,7 @@ internal sealed class SshdContainer : IAsyncDisposable
     {
         try {
             await RunDockerAsync(TimeSpan.FromSeconds(30), null, "rm", "-f", _id);
-        } catch (TimeoutException) {
+        } catch (Exception) {
             //The container stops itself when its ten-minute sleep ends, and --rm removes it then
         }
     }
@@ -187,7 +187,7 @@ internal sealed class SshdContainer : IAsyncDisposable
 
 
     private static Task<(int ExitCode, string Output, string Error)> RunDockerAsync(TimeSpan limit, string? standardInput, params string[] arguments)
-        => SshKeygen.RunToolAsync(DockerPath ?? throw new InvalidOperationException("docker is not on PATH"), limit, standardInput, arguments);
+        => ExternalTool.RunAsync(DockerPath ?? throw new InvalidOperationException("docker is not on PATH"), limit, standardInput, arguments);
 
 
     private readonly string _id;

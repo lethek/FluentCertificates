@@ -4,12 +4,12 @@ namespace FluentCertificates;
 internal static class OpenSsl
 {
     /// <summary>The full path to <c>openssl</c>, or <see langword="null"/> if it is not on <c>PATH</c>.</summary>
-    public static string? Path { get; } = SshKeygen.FindOnPath("openssl");
+    public static string? Path { get; } = ExternalTool.FindOnPath("openssl");
 
 
     /// <summary>Runs <c>openssl</c>, failing rather than hanging if it does not finish within 30 seconds.</summary>
     public static Task<(int ExitCode, string Output, string Error)> RunAsync(params string[] arguments)
-        => SshKeygen.RunToolAsync(Path ?? throw new InvalidOperationException("openssl is not on PATH"), null, arguments);
+        => ExternalTool.RunAsync(Path ?? throw new InvalidOperationException("openssl is not on PATH"), null, arguments);
 }
 
 
