@@ -28,6 +28,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Remove="TestData\*" />
+    <EmbeddedResource Include="TestData\*.pub" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\FluentCertificates.Ssh\FluentCertificates.Ssh.csproj" />
     <ProjectReference Include="..\FluentCertificates.TestSupport\FluentCertificates.TestSupport.csproj" />
   </ItemGroup>
