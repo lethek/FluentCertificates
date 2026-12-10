@@ -103,6 +103,14 @@ public class SshKrlTests
             data.WriteUInt64(UInt64.MaxValue);
             data.WriteMPInt([0x02]);
         })));
+        yield return () => ("bitmap of 2049 bytes", ca => GetKrl(GetCertificateSection(ca, SshKrl.SerialBitmap, data => {
+            data.WriteUInt64(1);
+            data.WriteString([0x01, ..new byte[2048]]);
+        })));
+        yield return () => ("bitmap of 2050 bytes with a leading zero", ca => GetKrl(GetCertificateSection(ca, SshKrl.SerialBitmap, data => {
+            data.WriteUInt64(1);
+            data.WriteString([0x00, 0x01, ..new byte[2048]]);
+        })));
         yield return () => ("SHA-256 hash of 20 bytes", _ => GetKrl(writer => {
             var data = new SshWriter();
             data.WriteString(new byte[20]);
@@ -128,6 +136,25 @@ public class SshKrlTests
         var data = createKrl(ca.PublicKey);
 
         await Assert.That(() => SshKrl.Load(data)).Throws<FormatException>();
+    }
+
+
+    [Test]
+    public async Task Load_BitmapOf2048BytesAfterALeadingZero_RevokesItsTopSerial()
+    {
+        //OpenSSH accepts a 2048-byte bitmap with the zero byte its top bit set needs, and nothing larger
+        using var ca = SshKey.CreateEd25519();
+        var data = GetKrl(GetCertificateSection(ca.PublicKey, SshKrl.SerialBitmap, bitmap => {
+            bitmap.WriteUInt64(1);
+            bitmap.WriteString([0x00, 0x80, ..new byte[2047]]);
+        }));
+
+        var krl = SshKrl.Load(data);
+
+        using var revoked = new SshCertificateBuilder().SetCertificateAuthority(ca).SetSerial(1 + 2048 * 8 - 1).Create();
+        using var kept = new SshCertificateBuilder().SetCertificateAuthority(ca).SetSerial(2048 * 8 - 1).Create();
+        await Assert.That(krl.IsRevoked(revoked)).IsTrue();
+        await Assert.That(krl.IsRevoked(kept)).IsFalse();
     }
 
 

@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -207,7 +208,13 @@ public sealed class SshKrl
     private void ReadBitmap(ref SshReader data, string ca)
     {
         var offset = data.ReadUInt64();
-        var bitmap = data.ReadMPInt();
+        var mpint = data.ReadString();
+        //OpenSSH refuses an mpint over MaxBitmapBytes, allowing one more for the zero byte a set top bit needs
+        if (mpint.Length > MaxBitmapBytes + 1 || (mpint.Length == MaxBitmapBytes + 1 && mpint[0] != 0)) {
+            throw new FormatException($"A KRL serial bitmap is over {MaxBitmapBytes} bytes, which OpenSSH refuses");
+        }
+
+        var bitmap = new BigInteger(mpint, isUnsigned: false, isBigEndian: true);
         if (bitmap.Sign < 0) {
             throw new FormatException("A KRL serial bitmap is negative");
         }
@@ -321,6 +328,9 @@ public sealed class SshKrl
     internal const byte SerialBitmap = 0x22;
     internal const byte KeyIds = 0x23;
     internal const byte CertificateExtension = 0x39;
+
+    /// <summary>The largest serial bitmap OpenSSH reads, <c>SSHBUF_MAX_BIGNUM</c>, not counting a leading zero byte.</summary>
+    internal const int MaxBitmapBytes = 2048;
 
     //The empty CA blob stands for any CA
     private static readonly string AnyCa = GetLookupKey([]);

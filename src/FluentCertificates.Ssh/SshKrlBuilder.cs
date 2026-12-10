@@ -399,6 +399,6 @@ public record SshKrlBuilder
     //A gap of 64 serials costs a bitmap 8 bytes, the price of one list entry
     private const ulong MaxBitmapGap = 64;
 
-    //OpenSSH refuses a bitmap mpint over 2048 bytes; staying a byte under leaves room for the leading zero
-    private const ulong MaxBitmapBits = 2047 * 8;
+    //Staying a byte under OpenSSH's limit leaves room for the leading zero
+    private const ulong MaxBitmapBits = (SshKrl.MaxBitmapBytes - 1) * 8;
 }
