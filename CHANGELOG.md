@@ -15,10 +15,7 @@ release rather than record it as it happened.
 
 ### Added
 
-- `FluentCertificates.Ssh` package with `SshKey` (RSA, ECDSA and Ed25519 keys and SSH signatures) and `SshPublicKey` (OpenSSH public key parsing, formatting and SHA-256 fingerprints).
-- `SshKey` PKCS#8 PEM private key export and import, plain or encrypted, in a format OpenSSH loads: `ExportPkcs8PrivateKeyPem`, `ExportEncryptedPkcs8PrivateKeyPem`, `ImportFromPem` and `ImportFromEncryptedPem`.
-- `SshCertificateBuilder` and `SshCertificate` for issuing OpenSSH user and host certificates, and for parsing them and verifying their signatures.
-- `SshKrlBuilder` and `SshKrl` for building and parsing OpenSSH key revocation lists.
+- `FluentCertificates.Ssh` package: `SshKey` and `SshPublicKey` for RSA, ECDSA and Ed25519 keys, signatures and fingerprints; PKCS#8 PEM private key export and import, plain or encrypted; `SshCertificateBuilder` for OpenSSH user and host certificates; `SshCertificate` for parsing them and verifying their signatures; and `SshKrlBuilder` and `SshKrl` for building and parsing key revocation lists.
 
 ## [0.28.0] - 2026-12-09
 
