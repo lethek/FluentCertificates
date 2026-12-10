@@ -94,6 +94,7 @@ public class SshKeygenInteropTests
     [MethodDataSource(typeof(SshKeyTests), nameof(SshKeyTests.Keys))]
     public async Task SshKeygen_DerivesThePublicKeyFromAnExportedPrivateKey(Func<SshKey> create, string keyType, string signatureFormat)
     {
+        await SkipUnlessSshKeygenLoadsAsync(keyType);
         using var key = create();
         using var directory = new TemporaryDirectory();
         var path = directory.WritePrivateKey("key.pem", key.ExportPkcs8PrivateKeyPem());
@@ -106,6 +107,7 @@ public class SshKeygenInteropTests
     [MethodDataSource(typeof(SshKeyTests), nameof(SshKeyTests.Keys))]
     public async Task SshKeygen_DerivesThePublicKeyFromAnEncryptedExportedPrivateKey(Func<SshKey> create, string keyType, string signatureFormat)
     {
+        await SkipUnlessSshKeygenLoadsAsync(keyType);
         using var key = create();
         using var directory = new TemporaryDirectory();
         var pem = key.ExportEncryptedPkcs8PrivateKeyPem(Passphrase, new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 100_000));
@@ -119,6 +121,7 @@ public class SshKeygenInteropTests
     [MethodDataSource(typeof(SshKeyTests), nameof(SshKeyTests.Keys))]
     public async Task SshKeygen_SignsACertificateWithAnExportedKeyAsTheCa(Func<SshKey> create, string keyType, string signatureFormat)
     {
+        await SkipUnlessSshKeygenLoadsAsync(keyType);
         using var ca = create();
         using var directory = new TemporaryDirectory();
         var caPath = directory.WritePrivateKey("ca.pem", ca.ExportPkcs8PrivateKeyPem());
@@ -138,6 +141,7 @@ public class SshKeygenInteropTests
     [MethodDataSource(nameof(OpenSslAlgorithms))]
     public async Task ImportFromPem_ReadsAKeyFromOpenSslGenpkey(string[] algorithm)
     {
+        await SkipUnlessSshKeygenLoadsAsync(algorithm);
         using var directory = new TemporaryDirectory();
         var path = await GenerateWithOpenSslAsync(directory, algorithm);
 
@@ -152,6 +156,7 @@ public class SshKeygenInteropTests
     [MethodDataSource(nameof(OpenSslAlgorithms))]
     public async Task ImportFromEncryptedPem_ReadsAKeyFromOpenSslGenpkey(string[] algorithm)
     {
+        await SkipUnlessSshKeygenLoadsAsync(algorithm);
         using var directory = new TemporaryDirectory();
         var path = await GenerateWithOpenSslAsync(directory, [..algorithm, "-aes-256-cbc", "-pass", "pass:" + Passphrase]);
 
@@ -169,6 +174,19 @@ public class SshKeygenInteropTests
         yield return () => ["-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-521"];
         yield return () => ["-algorithm", "ED25519"];
     }
+
+
+    /// <summary>Skips an Ed25519 case, whose key reaches ssh-keygen as PKCS#8, unless ssh-keygen loads that.</summary>
+    private static async Task SkipUnlessSshKeygenLoadsAsync(string keyType)
+    {
+        if (keyType == "ssh-ed25519") {
+            await SshKeygen.SkipUnlessLoadsPkcs8Ed25519Async();
+        }
+    }
+
+
+    private static Task SkipUnlessSshKeygenLoadsAsync(string[] openSslAlgorithm)
+        => SkipUnlessSshKeygenLoadsAsync(openSslAlgorithm.Contains("ED25519") ? "ssh-ed25519" : "");
 
 
     private static async Task<string> GenerateWithOpenSslAsync(TemporaryDirectory directory, string[] arguments)
