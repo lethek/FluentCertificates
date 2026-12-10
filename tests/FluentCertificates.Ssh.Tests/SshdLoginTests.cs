@@ -106,6 +106,29 @@ public class SshdLoginTests
     }
 
 
+    [Test]
+    public async Task UserCertificate_RevokedInABuilderKrl_IsRefusedWhileAnotherIsAccepted()
+    {
+        const string revokedIdentityPath = "/root/revoked";
+        using var userCa = SshKey.CreateEd25519();
+        await using var sshd = await SshdContainer.StartAsync();
+
+        await IssueUserCertificateAsync(sshd, new SshCertificateBuilder().SetCertificateAuthority(userCa).SetSerial(1));
+        await IssueUserCertificateAsync(sshd, new SshCertificateBuilder().SetCertificateAuthority(userCa).SetSerial(2), revokedIdentityPath);
+        var krl = new SshKrlBuilder().AddRevokedSerial(userCa.PublicKey, 2).Create();
+        await sshd.StartSshdAsync(userCa.PublicKey, krl.RawData);
+
+        //sshd refuses every login when it cannot read its RevokedKeys file, so an accepted login shows the KRL loaded
+        var (keptExitCode, keptOutput, keptError) = await sshd.LoginAsync(IdentityPath, null);
+        var (revokedExitCode, _, revokedError) = await sshd.LoginAsync(revokedIdentityPath, null);
+
+        await Assert.That(keptExitCode).IsEqualTo(0).Because(keptError);
+        await Assert.That(keptOutput.Trim()).IsEqualTo("authenticated");
+        await Assert.That(revokedExitCode).IsEqualTo(255).Because(revokedError);
+        await Assert.That(revokedError).Contains($"revoked by file {SshdContainer.RevokedKeysPath}");
+    }
+
+
     /// <summary>Certifies the container's own host key, generated there, for <see cref="SshdContainer.HostName"/>.</summary>
     private static async Task IssueHostCertificateAsync(SshdContainer sshd, SshKey hostCa)
     {
@@ -126,15 +149,15 @@ public class SshdLoginTests
     /// Certifies a user key generated in the container, for <see cref="SshdContainer.User"/>, and writes the
     /// certificate beside it where <c>ssh -i</c> finds it.
     /// </summary>
-    private static async Task IssueUserCertificateAsync(SshdContainer sshd, SshCertificateBuilder builder)
+    private static async Task IssueUserCertificateAsync(SshdContainer sshd, SshCertificateBuilder builder, string identityPath = IdentityPath)
     {
-        var userKey = await sshd.GenerateKeyAsync(IdentityPath);
+        var userKey = await sshd.GenerateKeyAsync(identityPath);
         using var certificate = builder
             .SetPublicKey(userKey)
             .AddPrincipal(SshdContainer.User)
             .SetValidity(DateTimeOffset.UtcNow.AddMinutes(-5), TimeSpan.FromMinutes(15))
             .Create();
 
-        await sshd.WriteFileAsync(IdentityPath + "-cert.pub", certificate + "\n");
+        await sshd.WriteFileAsync(identityPath + "-cert.pub", certificate + "\n");
     }
 }

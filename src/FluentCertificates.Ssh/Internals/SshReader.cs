@@ -31,6 +31,11 @@ internal ref struct SshReader(ReadOnlySpan<byte> data)
         => BinaryPrimitives.ReadUInt64BigEndian(TakeBytes(8));
 
 
+    /// <summary>Reads <paramref name="count"/> bytes with no length prefix.</summary>
+    public ReadOnlySpan<byte> ReadBytes(int count)
+        => TakeBytes(count);
+
+
     public ReadOnlySpan<byte> ReadString()
     {
         var length = ReadUInt32();

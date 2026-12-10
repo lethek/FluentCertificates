@@ -15,6 +15,7 @@ internal sealed class SshdContainer : IAsyncDisposable
     public const string User = "alice";
     public const string HostKeyPath = "/etc/ssh/host_key";
     public const string HostName = "localhost";
+    public const string RevokedKeysPath = "/etc/ssh/revoked.krl";
 
     private const string Image = "fluentcertificates-ssh-tests-sshd:alpine-3.23";
 
@@ -83,18 +84,31 @@ internal sealed class SshdContainer : IAsyncDisposable
 
     /// <summary>
     /// Starts <c>sshd</c> with the host key at <see cref="HostKeyPath"/>, its certificate if one has been
-    /// written to <c>-cert.pub</c> beside it, and <paramref name="userCa"/> as its only trusted user CA. Returns
-    /// once <c>sshd</c> accepts connections.
+    /// written to <c>-cert.pub</c> beside it, <paramref name="userCa"/> as its only trusted user CA and, when
+    /// given, <paramref name="revokedKeys"/> as its <c>RevokedKeys</c> file. Returns once <c>sshd</c> accepts
+    /// connections.
     /// </summary>
-    public async Task StartSshdAsync(SshPublicKey userCa)
+    public async Task StartSshdAsync(SshPublicKey userCa, ReadOnlyMemory<byte>? revokedKeys = null)
     {
         await WriteFileAsync("/etc/ssh/user_ca.pub", userCa + "\n");
+        if (revokedKeys != null) {
+            //docker exec carries text, so the binary KRL travels as base64
+            await WriteFileAsync(RevokedKeysPath + ".b64", Convert.ToBase64String(revokedKeys.Value.Span));
+            var (decodeExitCode, _, decodeError) = await ExecAsync($"base64 -d '{RevokedKeysPath}.b64' > '{RevokedKeysPath}'");
+            if (decodeExitCode != 0) {
+                throw new InvalidOperationException($"Decoding the KRL in the container failed: {decodeError}");
+            }
+        }
+
         var (exitCode, output, error) = await ExecAsync($$"""
             set -e
             [ -f {{HostKeyPath}} ] || ssh-keygen -q -t ed25519 -N '' -f {{HostKeyPath}}
             {
               echo 'HostKey {{HostKeyPath}}'
               [ ! -f {{HostKeyPath}}-cert.pub ] || echo 'HostCertificate {{HostKeyPath}}-cert.pub'
+              [ ! -f {{RevokedKeysPath}} ] || echo 'RevokedKeys {{RevokedKeysPath}}'
+              #sshd 10 otherwise defers connections from a source after a failed login, failing later logins for an unrelated reason
+              echo 'PerSourcePenalties no'
               echo 'TrustedUserCAKeys /etc/ssh/user_ca.pub'
               echo 'AuthorizedKeysFile none'
               echo 'PasswordAuthentication no'
