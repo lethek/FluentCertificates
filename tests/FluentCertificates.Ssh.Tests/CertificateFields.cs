@@ -47,7 +47,7 @@ internal sealed record CertificateFields(
         var extensions = ReadOptions(reader.ReadString());
         var reserved = reader.ReadString().ToArray();
         var signatureKey = reader.ReadString().ToArray();
-        var signedLength = data.Length - RemainingLength(reader);
+        var signedLength = data.Length - reader.RemainingLength;
         var signature = reader.ReadString().ToArray();
         if (!reader.IsEmpty) {
             throw new FormatException("The certificate has trailing data");
@@ -68,14 +68,6 @@ internal sealed record CertificateFields(
             throw new FormatException("The option data has trailing bytes");
         }
         return value;
-    }
-
-
-    private static int RemainingLength(SshReader reader)
-    {
-        //SshReader does not expose its position, so measure what is left by reading the final field from a copy
-        var copy = reader;
-        return 4 + copy.ReadString().Length;
     }
 
 
