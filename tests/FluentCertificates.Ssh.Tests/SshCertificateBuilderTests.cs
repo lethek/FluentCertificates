@@ -334,13 +334,13 @@ public class SshCertificateBuilderTests
 
 
     [Test]
-    public async Task Create_WithNoPublicKey_GeneratesAnEd25519KeyAndReturnsIt()
+    public async Task Create_WithNoPublicKey_GeneratesAnEcdsaP384KeyAndReturnsIt()
     {
         using var certificate = new SshCertificateBuilder().SetCertificateAuthority(Ca).Create();
         var fields = CertificateFields.Decode(certificate);
 
         await Assert.That(certificate.Key).IsNotNull();
-        await Assert.That(certificate.Key!.PublicKey.KeyType).IsEqualTo("ssh-ed25519");
+        await Assert.That(certificate.Key!.PublicKey.KeyType).IsEqualTo("ecdsa-sha2-nistp384");
         await Assert.That(fields.PublicKeyBlob).IsEquivalentTo(certificate.Key.PublicKey.Blob.ToArray(), CollectionOrdering.Matching);
     }
 

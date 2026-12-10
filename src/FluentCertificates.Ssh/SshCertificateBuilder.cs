@@ -76,7 +76,7 @@ public record SshCertificateBuilder
 
     /// <summary>
     /// Gets the algorithm of the key pair generated when no <see cref="PublicKey"/> is set, or
-    /// <see langword="null"/> for Ed25519, OpenSSH's default.
+    /// <see langword="null"/> for ECDSA on nistP384, the library's default.
     /// </summary>
     public KeyAlgorithm? KeyAlgorithm { get; init; }
 
@@ -298,8 +298,9 @@ public record SshCertificateBuilder
 
 
     /// <summary>
-    /// Sets the algorithm of the key pair generated when no public key is set. Without this, an Ed25519 key is
-    /// generated.
+    /// Sets the algorithm of the key pair generated when no public key is set. Without this, an ECDSA key on
+    /// nistP384 is generated. For an Ed25519 key, create one with <see cref="SshKey.CreateEd25519"/> and pass
+    /// its public key to <see cref="SetPublicKey(SshPublicKey)"/>.
     /// </summary>
     /// <param name="algorithm">An RSA algorithm, or ECDSA on nistP256, nistP384 or nistP521.</param>
     /// <returns>A new instance of <see cref="SshCertificateBuilder"/> with the specified key algorithm.</returns>
@@ -432,7 +433,7 @@ public record SshCertificateBuilder
 
 
     private SshKey GenerateKey()
-        => KeyAlgorithm == null ? SshKey.CreateEd25519() : SshKey.Create(KeyAlgorithm);
+        => SshKey.Create(KeyAlgorithm ?? KeyAlgorithm.ECDsa());
 
 
     private static ulong GetUnixSeconds(DateTimeOffset? time, ulong unbounded)

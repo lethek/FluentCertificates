@@ -1617,8 +1617,10 @@ each certificate gets a random serial number. The key ID is a free-form label th
 
 ### Issue a certificate with a new key
 
-When no public key is set, `Create` generates an Ed25519 key pair and returns it in `SshCertificate.Key`.
-`SetKeyAlgorithm` generates an RSA or ECDSA key instead.
+When no public key is set, `Create` generates a key pair and returns it in `SshCertificate.Key`. The key is
+ECDSA on nistp384, the same default as `CertificateBuilder`. `SetKeyAlgorithm` chooses an RSA key or another
+curve instead. For an Ed25519 key, create one with `SshKey.CreateEd25519()` and pass its public key to
+`SetPublicKey`.
 
 ```csharp
 using var cert = new SshCertificateBuilder()
@@ -1804,8 +1806,8 @@ things for `sshd`.
 ### OpenSSH version compatibility
 
 - OpenSSH 9.9 and later load an Ed25519 private key in PKCS#8 PEM. OpenSSH 9.6 and 9.7 refuse it, and 9.8
-  is untested. Ubuntu 24.04 ships 9.6. For an older client, generate an ECDSA or RSA key instead, for
-  example with `SetKeyAlgorithm(KeyAlgorithm.ECDsa(ECCurve.NamedCurves.nistP256))`.
+  is untested. Ubuntu 24.04 ships 9.6. For an older client, use an ECDSA or RSA key. OpenSSH 9.6 loads an
+  ECDSA key in PKCS#8 PEM, and the builder's generated keys are ECDSA by default.
 - The net8.0 build references NSec 25.4.0, the last NSec release with a net8.0 build. The net9.0 and net10.0
   builds reference NSec 26.4.0. Each pulls in a different libsodium version.
 - Under Native AOT, libsodium is emitted as a native library beside the executable. Deploy it with the

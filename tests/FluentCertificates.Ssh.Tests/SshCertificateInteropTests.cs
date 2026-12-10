@@ -70,7 +70,7 @@ public class SshCertificateInteropTests
 
         var listing = await ListAsync(certificate);
 
-        await Assert.That(listing).Contains("Type: ssh-ed25519-cert-v01@openssh.com host certificate");
+        await Assert.That(listing).Contains("Type: ecdsa-sha2-nistp384-cert-v01@openssh.com host certificate");
         await Assert.That(listing).Contains("Valid: forever");
         await Assert.That(GetSection(listing, "Principals")).IsEquivalentTo(["server.example.com"]);
         await Assert.That(listing).Contains("Critical Options: (none)");
