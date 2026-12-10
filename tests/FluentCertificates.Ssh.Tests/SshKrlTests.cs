@@ -140,6 +140,20 @@ public class SshKrlTests
 
 
     [Test]
+    public async Task IsRevoked_KeyIdThatIsNotUtf8_MatchesItsBytes()
+    {
+        byte[] keyId = [(byte)'k', 0xFF];
+        var krl = SshKrl.Load(GetKrl(GetCertificateSection(SshCertificateParseTests.Ca.PublicKey, SshKrl.KeyIds, data => data.WriteString(keyId))));
+
+        using var revoked = SshCertificate.Load(SshCertificateParseTests.Craft(keyId: keyId));
+        using var kept = SshCertificate.Load(SshCertificateParseTests.Craft(keyId: [(byte)'k', 0xFE]));
+
+        await Assert.That(krl.IsRevoked(revoked)).IsTrue();
+        await Assert.That(krl.IsRevoked(kept)).IsFalse();
+    }
+
+
+    [Test]
     public async Task Load_BitmapOf2048BytesAfterALeadingZero_RevokesItsTopSerial()
     {
         //OpenSSH accepts a 2048-byte bitmap with the zero byte its top bit set needs, and nothing larger

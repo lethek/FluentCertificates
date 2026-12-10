@@ -1,3 +1,5 @@
+using System.Text;
+
 using TUnit.Assertions.Enums;
 
 namespace FluentCertificates;
@@ -35,16 +37,16 @@ public class SshCertificateParseTests
         await Assert.That(certificate.Principals).IsEquivalentTo(["alice", "bob"], CollectionOrdering.Matching);
         await Assert.That(certificate.NotBefore).IsEqualTo(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
         await Assert.That(certificate.NotAfter).IsEqualTo(new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero));
-        await Assert.That(certificate.CriticalOptions).IsEquivalentTo(new Dictionary<string, string?> {
-            ["force-command"] = "/bin/true",
-            ["source-address"] = "10.0.0.0/8",
-            ["verify-required"] = null
-        });
-        await Assert.That(certificate.Extensions).IsEquivalentTo(new Dictionary<string, string?> {
-            ["custom@example.com"] = "value",
-            ["permit-X11-forwarding"] = null,
-            ["permit-pty"] = null
-        });
+        await Assert.That(GetNamesAndValues(certificate.CriticalOptions)).IsEquivalentTo([
+            ("force-command", "/bin/true"),
+            ("source-address", "10.0.0.0/8"),
+            ("verify-required", null)
+        ], CollectionOrdering.Matching);
+        await Assert.That(GetNamesAndValues(certificate.Extensions)).IsEquivalentTo([
+            ("custom@example.com", "value"),
+            ("permit-X11-forwarding", null),
+            ("permit-pty", null)
+        ], CollectionOrdering.Matching);
         await Assert.That(certificate.PublicKey.Blob.ToArray()).IsEquivalentTo(subject.Blob.ToArray(), CollectionOrdering.Matching);
         await Assert.That(certificate.CertificateAuthority.Blob.ToArray()).IsEquivalentTo(ca.Blob.ToArray(), CollectionOrdering.Matching);
         await Assert.That(certificate.SignatureAlgorithm).IsEqualTo(signatureAlgorithm);
@@ -136,8 +138,8 @@ public class SshCertificateParseTests
         await Assert.That(loaded.Principals).IsEquivalentTo(["b.example", "a.example"], CollectionOrdering.Matching);
         await Assert.That(loaded.NotBefore).IsEqualTo(notBefore);
         await Assert.That(loaded.NotAfter).IsEqualTo(notAfter);
-        await Assert.That(loaded.CriticalOptions).IsEquivalentTo(new Dictionary<string, string?> { ["force-command"] = "echo hi", ["verify-required"] = null });
-        await Assert.That(loaded.Extensions).IsEquivalentTo(new Dictionary<string, string?> { ["permit-pty"] = null, ["zz@example.com"] = "" });
+        await Assert.That(GetNamesAndValues(loaded.CriticalOptions)).IsEquivalentTo([("force-command", "echo hi"), ("verify-required", null)], CollectionOrdering.Matching);
+        await Assert.That(GetNamesAndValues(loaded.Extensions)).IsEquivalentTo([("permit-pty", null), ("zz@example.com", "")], CollectionOrdering.Matching);
         await Assert.That(loaded.PublicKey.Blob.ToArray()).IsEquivalentTo(created.Key!.PublicKey.Blob.ToArray(), CollectionOrdering.Matching);
         await Assert.That(loaded.CertificateAuthority.Blob.ToArray()).IsEquivalentTo(ca.PublicKey.Blob.ToArray(), CollectionOrdering.Matching);
         await Assert.That(loaded.SignatureAlgorithm).IsEqualTo(signatureFormat);
@@ -231,7 +233,7 @@ public class SshCertificateParseTests
         //Proves the crafting helper makes a valid certificate, so each refusal below is of the one fault it adds
         using var certificate = SshCertificate.Load(Craft(criticalOptions: [("a", null), ("b", "x")]));
 
-        await Assert.That(certificate.CriticalOptions).IsEquivalentTo(new Dictionary<string, string?> { ["a"] = null, ["b"] = "x" });
+        await Assert.That(GetNamesAndValues(certificate.CriticalOptions)).IsEquivalentTo([("a", null), ("b", "x")], CollectionOrdering.Matching);
         await Assert.That(certificate.VerifySignature(Ca.PublicKey)).IsTrue();
     }
 
@@ -271,18 +273,85 @@ public class SshCertificateParseTests
         //By UTF-8 bytes U+FF5E (EF BD 9E) sorts before U+1F600 (F0 9F 98 80); by UTF-16 code units (FF5E, D83D) it sorts after
         using var certificate = SshCertificate.Load(Craft(extensions: [("～", null), ("\U0001F600", null)]));
 
-        await Assert.That(certificate.Extensions.Keys).IsEquivalentTo(["～", "\U0001F600"]);
+        await Assert.That(certificate.Extensions.Select(option => option.Name)).IsEquivalentTo(["～", "\U0001F600"], CollectionOrdering.Matching);
+    }
+
+
+    public static IEnumerable<Func<(string Name, byte[] Data)>> OptionDataNotASingleString()
+    {
+        yield return () => ("two strings", [0, 0, 0, 3, .."one"u8, 0, 0, 0, 3, .."two"u8]);
+        yield return () => ("a string and a stray byte", [0, 0, 0, 3, .."one"u8, 0]);
+        yield return () => ("three bytes", [1, 2, 3]);
     }
 
 
     [Test]
-    public async Task Load_OptionDataNotASingleString_ThrowsFormatException()
+    [MethodDataSource(nameof(OptionDataNotASingleString))]
+    public async Task Load_OptionDataNotASingleString_ExposesTheDataWithNoValue(string name, byte[] data)
     {
-        var data = new SshWriter();
-        data.WriteString("one");
-        data.WriteString("two");
+        using var certificate = SshCertificate.Load(Craft(rawCriticalOptions: PackOption("a", data), rawExtensions: PackOption("b", data)));
 
-        await Assert.That(() => SshCertificate.Load(Craft(rawCriticalOptions: PackOption("a", data.GetBytes())))).Throws<FormatException>();
+        foreach (var option in (SshCertificateOption[])[certificate.CriticalOptions.Single(), certificate.Extensions.Single()]) {
+            await Assert.That(option.Data.ToArray()).IsEquivalentTo(data, CollectionOrdering.Matching);
+            await Assert.That(option.Value).IsNull();
+        }
+    }
+
+
+    [Test]
+    public async Task Load_FieldsThatAreNotUtf8_ExposeTheirBytes()
+    {
+        byte[] keyId = [(byte)'k', 0xFF];
+        byte[] principal = [0xC3, (byte)'p'];
+        byte[] optionName = [(byte)'o', 0x80];
+        byte[] optionValue = [0xFE];
+
+        using var certificate = SshCertificate.Load(Craft(
+            keyId: keyId,
+            principals: [principal, "plain"u8.ToArray()],
+            rawExtensions: PackOption(optionName, [0, 0, 0, 1, ..optionValue])));
+
+        await Assert.That(certificate.RawKeyId.ToArray()).IsEquivalentTo(keyId, CollectionOrdering.Matching);
+        await Assert.That(certificate.KeyId).IsEqualTo("k�");
+        await Assert.That(certificate.RawPrincipals.Select(raw => Convert.ToHexString(raw.Span)).ToList()).IsEquivalentTo(["C370", "706C61696E"], CollectionOrdering.Matching);
+        await Assert.That(certificate.Principals).IsEquivalentTo(["�p", "plain"], CollectionOrdering.Matching);
+
+        var option = certificate.Extensions.Single();
+        await Assert.That(option.RawName.ToArray()).IsEquivalentTo(optionName, CollectionOrdering.Matching);
+        await Assert.That(option.Name).IsEqualTo("o�");
+        await Assert.That(option.Value).IsEqualTo("�");
+        await Assert.That(certificate.VerifySignature(Ca.PublicKey)).IsTrue();
+    }
+
+
+    [Test]
+    public async Task Load_OptionNamesDistinctInBytesButNotOnceDecoded_ExposesBoth()
+    {
+        //Both names decode to a lone U+FFFD, but their bytes are sorted and distinct, so both are kept
+        using var certificate = SshCertificate.Load(Craft(rawExtensions: [..PackOption([0x80], []), ..PackOption([0x81], [])]));
+
+        await Assert.That(certificate.Extensions.Select(option => option.RawName.ToArray()[0]).ToList()).IsEquivalentTo([(byte)0x80, (byte)0x81], CollectionOrdering.Matching);
+    }
+
+
+    [Test]
+    [SkipUnlessSshKeygenAvailable]
+    public async Task SshKeygen_AcceptsTheCertificatesLoadAccepts()
+    {
+        //Proves the leniency above follows OpenSSH: ssh-keygen -L verifies and lists each certificate
+        var certificates = OptionDataNotASingleString()
+            .Select(data => Craft(rawCriticalOptions: PackOption("a", data().Data)))
+            .Append(Craft(keyId: [(byte)'k', 0xFF], principals: [[0xC3, (byte)'p']], rawExtensions: PackOption([(byte)'o', 0x80], [0, 0, 0, 1, 0xFE])));
+
+        using var directory = new TemporaryDirectory();
+        foreach (var rawData in certificates) {
+            using var certificate = SshCertificate.Load(rawData);
+            var path = directory.Write("crafted-cert.pub", certificate + "\n");
+
+            var (exitCode, output, error) = await SshKeygen.RunAsync(null, "-L", "-f", path);
+
+            await Assert.That(exitCode).IsEqualTo(0).Because(output + error);
+        }
     }
 
 
@@ -318,37 +387,49 @@ public class SshCertificateParseTests
         => await Assert.That(() => SshCertificate.Parse(line)).Throws<FormatException>();
 
 
-    private static readonly SshKey Ca = SshKey.CreateEd25519();
+    internal static readonly SshKey Ca = SshKey.CreateEd25519();
     private static readonly SshKey Subject = SshKey.CreateEd25519();
 
 
     /// <summary>Writes a certificate field by field, as <c>PROTOCOL.certkeys</c> lays it out, and signs it with <see cref="Ca"/>.</summary>
-    private static byte[] Craft(
+    internal static byte[] Craft(
         uint type = 1,
         ulong validAfter = 0,
         ulong validBefore = UInt64.MaxValue,
         (string Name, string? Value)[]? criticalOptions = null,
         (string Name, string? Value)[]? extensions = null,
         byte[]? rawCriticalOptions = null,
+        byte[]? rawExtensions = null,
+        byte[]? keyId = null,
+        byte[][]? principals = null,
         SshPublicKey? namedCa = null)
     {
+        var packedPrincipals = new SshWriter();
+        foreach (var principal in principals ?? []) {
+            packedPrincipals.WriteString(principal);
+        }
+
         var writer = new SshWriter();
         writer.WriteString("ssh-ed25519-cert-v01@openssh.com");
         writer.WriteString(new byte[32]);
         writer.WriteRaw(Subject.PublicKey.Blob.Span[(4 + "ssh-ed25519".Length)..]);
         writer.WriteUInt64(1);
         writer.WriteUInt32(type);
-        writer.WriteString("crafted");
-        writer.WriteString(ReadOnlySpan<byte>.Empty);
+        writer.WriteString(keyId ?? "crafted"u8.ToArray());
+        writer.WriteString(packedPrincipals.GetBytes());
         writer.WriteUInt64(validAfter);
         writer.WriteUInt64(validBefore);
         writer.WriteString(rawCriticalOptions ?? PackOptions(criticalOptions ?? []));
-        writer.WriteString(PackOptions(extensions ?? []));
+        writer.WriteString(rawExtensions ?? PackOptions(extensions ?? []));
         writer.WriteString(ReadOnlySpan<byte>.Empty);
         writer.WriteString((namedCa ?? Ca.PublicKey).Blob.Span);
         writer.WriteString(Ca.Sign(writer.GetBytes()));
         return writer.GetBytes();
     }
+
+
+    private static List<(string Name, string? Value)> GetNamesAndValues(IEnumerable<SshCertificateOption> options)
+        => options.Select(option => (option.Name, option.Value)).ToList();
 
 
     /// <summary>Packs options in the order given, which is what lets a test put them out of order.</summary>
@@ -363,6 +444,10 @@ public class SshCertificateParseTests
 
 
     private static byte[] PackOption(string name, byte[] data)
+        => PackOption(Encoding.UTF8.GetBytes(name), data);
+
+
+    private static byte[] PackOption(byte[] name, byte[] data)
     {
         var writer = new SshWriter();
         writer.WriteString(name);

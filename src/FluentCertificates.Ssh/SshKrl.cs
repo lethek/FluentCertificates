@@ -1,6 +1,5 @@
 using System.Numerics;
 using System.Security.Cryptography;
-using System.Text;
 
 
 namespace FluentCertificates;
@@ -141,7 +140,7 @@ public sealed class SshKrl
 
     private bool IsRevokedUnder(string ca, SshCertificate certificate)
     {
-        if (_keyIds.TryGetValue(ca, out var keyIds) && keyIds.Contains(GetLookupKey(Encoding.UTF8.GetBytes(certificate.KeyId)))) {
+        if (_keyIds.TryGetValue(ca, out var keyIds) && keyIds.Contains(GetLookupKey(certificate.RawKeyId.Span))) {
             return true;
         }
 

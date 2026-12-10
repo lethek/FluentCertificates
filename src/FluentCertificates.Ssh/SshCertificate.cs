@@ -48,8 +48,11 @@ public sealed class SshCertificate : IDisposable
         CertificateType = type is (uint)SshCertificateType.User or (uint)SshCertificateType.Host
             ? (SshCertificateType)type
             : throw new FormatException($"The certificate type {type} is neither user (1) nor host (2)");
-        KeyId = reader.ReadUtf8String();
-        Principals = ReadPackedStrings(reader.ReadString());
+        //OpenSSH reads the key ID and principals as bytes, so text that is not UTF-8 is kept rather than refused
+        _rawKeyId = reader.ReadString().ToArray();
+        KeyId = Encoding.UTF8.GetString(_rawKeyId);
+        RawPrincipals = ReadPackedStrings(reader.ReadString());
+        Principals = RawPrincipals.ConvertAll(principal => Encoding.UTF8.GetString(principal.Span));
         NotBefore = GetTime(reader.ReadUInt64(), 0);
         NotAfter = GetTime(reader.ReadUInt64(), UInt64.MaxValue);
         CriticalOptions = ReadOptions(reader.ReadString(), "critical option");
@@ -89,8 +92,15 @@ public sealed class SshCertificate : IDisposable
     public SshCertificateType CertificateType { get; }
 
 
-    /// <summary>Gets the key ID, a free-form label OpenSSH writes to its logs.</summary>
+    /// <summary>
+    /// Gets the key ID, a free-form label OpenSSH writes to its logs. Bytes that are not valid UTF-8 read as
+    /// U+FFFD; <see cref="RawKeyId"/> holds them exactly.
+    /// </summary>
     public string KeyId { get; }
+
+
+    /// <summary>Gets the key ID's bytes exactly as the certificate carries them, which a KRL matches.</summary>
+    public ReadOnlyMemory<byte> RawKeyId => _rawKeyId;
 
 
     /// <summary>Gets the serial number. Zero conventionally means the certificate is unnumbered.</summary>
@@ -99,9 +109,14 @@ public sealed class SshCertificate : IDisposable
 
     /// <summary>
     /// Gets the principals, in the order the certificate lists them. An empty list means the certificate is
-    /// valid for any principal of its type.
+    /// valid for any principal of its type. Bytes that are not valid UTF-8 read as U+FFFD;
+    /// <see cref="RawPrincipals"/> holds them exactly.
     /// </summary>
     public ImmutableList<string> Principals { get; }
+
+
+    /// <summary>Gets the principals' bytes exactly as the certificate carries them, in the same order as <see cref="Principals"/>.</summary>
+    public ImmutableList<ReadOnlyMemory<byte>> RawPrincipals { get; }
 
 
     /// <summary>
@@ -118,15 +133,12 @@ public sealed class SshCertificate : IDisposable
     public DateTimeOffset? NotAfter { get; }
 
 
-    /// <summary>
-    /// Gets the critical options by name. A <see langword="null"/> value is a flag, whose data is empty; any
-    /// other value is the string the option's data holds.
-    /// </summary>
-    public IReadOnlyDictionary<string, string?> CriticalOptions { get; }
+    /// <summary>Gets the critical options, in the order the certificate lists them, which is sorted by name.</summary>
+    public ImmutableList<SshCertificateOption> CriticalOptions { get; }
 
 
-    /// <summary>Gets the extensions by name, valued as in <see cref="CriticalOptions"/>.</summary>
-    public IReadOnlyDictionary<string, string?> Extensions { get; }
+    /// <summary>Gets the extensions, in the order the certificate lists them, which is sorted by name.</summary>
+    public ImmutableList<SshCertificateOption> Extensions { get; }
 
 
     /// <summary>Gets the subject public key the certificate is for.</summary>
@@ -191,8 +203,7 @@ public sealed class SshCertificate : IDisposable
     /// </exception>
     /// <exception cref="FormatException">
     /// Thrown when the certificate is truncated or has trailing data, its type is neither user nor host, a
-    /// key is malformed, or its critical options or extensions are not sorted by name, repeat a name, or hold
-    /// data other than nothing or a single string.
+    /// key is malformed, or its critical options or extensions are not sorted by name or repeat a name.
     /// </exception>
     public static SshCertificate Load(ReadOnlySpan<byte> rawData)
         => new(rawData.ToArray(), null, null);
@@ -231,12 +242,12 @@ public sealed class SshCertificate : IDisposable
         => Key?.Dispose();
 
 
-    private static ImmutableList<string> ReadPackedStrings(ReadOnlySpan<byte> packed)
+    private static ImmutableList<ReadOnlyMemory<byte>> ReadPackedStrings(ReadOnlySpan<byte> packed)
     {
         var reader = new SshReader(packed);
-        var values = ImmutableList.CreateBuilder<string>();
+        var values = ImmutableList.CreateBuilder<ReadOnlyMemory<byte>>();
         while (!reader.IsEmpty) {
-            values.Add(reader.ReadUtf8String());
+            values.Add(reader.ReadString().ToArray());
         }
 
         return values.ToImmutable();
@@ -244,32 +255,20 @@ public sealed class SshCertificate : IDisposable
 
 
     /// <summary>
-    /// Reads options as <c>PROTOCOL.certkeys</c> lays them out, requiring them sorted by the name's UTF-8 bytes
-    /// with no name repeated, and each one's data empty or a single string, as golang.org/x/crypto/ssh does.
+    /// Reads options as <c>PROTOCOL.certkeys</c> lays them out, requiring them sorted by name bytes with no name
+    /// repeated, as golang.org/x/crypto/ssh does. Their data is kept whatever its shape, as OpenSSH keeps it.
     /// </summary>
-    private static ImmutableDictionary<string, string?> ReadOptions(ReadOnlySpan<byte> packed, string kind)
+    private static ImmutableList<SshCertificateOption> ReadOptions(ReadOnlySpan<byte> packed, string kind)
     {
         var reader = new SshReader(packed);
-        var options = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);
-        byte[]? previous = null;
+        var options = ImmutableList.CreateBuilder<SshCertificateOption>();
         while (!reader.IsEmpty) {
-            var name = reader.ReadUtf8String();
-            var nameBytes = Encoding.UTF8.GetBytes(name);
-            if (previous != null && nameBytes.AsSpan().SequenceCompareTo(previous) <= 0) {
-                throw new FormatException($"The certificate's {kind}s must be sorted by name with no name repeated, but '{name}' follows '{Encoding.UTF8.GetString(previous)}'");
-            }
-            previous = nameBytes;
-
-            var data = new SshReader(reader.ReadString());
-            string? value = null;
-            if (!data.IsEmpty) {
-                value = data.ReadUtf8String();
-                if (!data.IsEmpty) {
-                    throw new FormatException($"The {kind} '{name}' holds data other than a single string");
-                }
+            var option = new SshCertificateOption(reader.ReadString().ToArray(), reader.ReadString().ToArray());
+            if (options.Count > 0 && option.RawName.Span.SequenceCompareTo(options[^1].RawName.Span) <= 0) {
+                throw new FormatException($"The certificate's {kind}s must be sorted by name with no name repeated, but '{option.Name}' follows '{options[^1].Name}'");
             }
 
-            options.Add(name, value);
+            options.Add(option);
         }
 
         return options.ToImmutable();
@@ -281,5 +280,6 @@ public sealed class SshCertificate : IDisposable
 
 
     private readonly byte[] _rawData;
+    private readonly byte[] _rawKeyId;
     private readonly int _signedLength;
 }
