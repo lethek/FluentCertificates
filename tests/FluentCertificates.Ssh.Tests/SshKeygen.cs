@@ -15,7 +15,12 @@ internal static class SshKeygen
 
 
     /// <summary>Runs a tool, failing rather than hanging if it does not finish within 30 seconds.</summary>
-    public static async Task<(int ExitCode, string Output, string Error)> RunToolAsync(string path, string? standardInput, params string[] arguments)
+    public static Task<(int ExitCode, string Output, string Error)> RunToolAsync(string path, string? standardInput, params string[] arguments)
+        => RunToolAsync(path, TimeSpan.FromSeconds(30), standardInput, arguments);
+
+
+    /// <summary>Runs a tool, failing rather than hanging if it does not finish within <paramref name="limit"/>.</summary>
+    public static async Task<(int ExitCode, string Output, string Error)> RunToolAsync(string path, TimeSpan limit, string? standardInput, params string[] arguments)
     {
         var start = new ProcessStartInfo(path) {
             RedirectStandardInput = true,
@@ -28,7 +33,7 @@ internal static class SshKeygen
         }
 
         using var process = Process.Start(start)!;
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(limit);
         try {
             var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
             var error = process.StandardError.ReadToEndAsync(timeout.Token);
@@ -42,7 +47,7 @@ internal static class SshKeygen
 
         } catch (OperationCanceledException) {
             process.Kill(entireProcessTree: true);
-            throw new TimeoutException($"{path} {String.Join(' ', arguments)} did not finish within 30 seconds");
+            throw new TimeoutException($"{path} {String.Join(' ', arguments)} did not finish within {limit}");
         }
     }
 
