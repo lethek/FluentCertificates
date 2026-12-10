@@ -421,7 +421,7 @@ public record SshCertificateBuilder
                 ? ca.Sign(signedData, RsaHashAlgorithm ?? HashAlgorithmName.SHA512)
                 : ca.Sign(signedData));
 
-            return new SshCertificate(keyType, writer.GetBytes(), generated);
+            return new SshCertificate(writer.GetBytes(), null, generated);
 
         } catch {
             generated?.Dispose();

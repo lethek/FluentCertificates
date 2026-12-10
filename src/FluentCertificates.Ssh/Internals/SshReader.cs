@@ -14,6 +14,10 @@ internal ref struct SshReader(ReadOnlySpan<byte> data)
     public bool IsEmpty => _data.IsEmpty;
 
 
+    /// <summary>Gets the number of bytes not yet read.</summary>
+    public int RemainingLength => _data.Length;
+
+
     public byte ReadByte()
         => TakeBytes(1)[0];
 
