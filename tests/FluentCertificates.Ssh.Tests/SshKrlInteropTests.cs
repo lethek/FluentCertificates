@@ -94,6 +94,21 @@ public class SshKrlInteropTests
     }
 
 
+    /// <summary>Issues a user certificate with <c>ssh-keygen -s</c> and parses it with <see cref="SshCertificate.Parse"/>.</summary>
+    private static async Task<SshCertificate> IssueWithSshKeygenAsync(TemporaryDirectory directory, SshKey ca, ulong serial, string keyId, SshPublicKey subject)
+    {
+        //An ECDSA CA, since OpenSSH before 9.8 cannot load an Ed25519 key from PKCS#8
+        var caPath = directory.WritePrivateKey("issuer", ca.ExportPkcs8PrivateKeyPem());
+        var subjectPath = directory.Write("subject.pub", subject + "\n");
+        var (exitCode, output, error) = await SshKeygen.RunAsync(null, "-q", "-s", caPath, "-I", keyId, "-z", serial.ToString(), "-n", "alice", subjectPath);
+        if (exitCode != 0) {
+            throw new InvalidOperationException($"ssh-keygen -s failed with exit code {exitCode}: {output}{error}");
+        }
+
+        return SshCertificate.Parse((await File.ReadAllTextAsync(System.IO.Path.Combine(directory.Path, "subject-cert.pub"))).Trim());
+    }
+
+
     /// <summary>
     /// Checks certificates and keys against the KRL with both <c>ssh-keygen -Q</c> and
     /// <see cref="SshKrl.IsRevoked(SshCertificate)"/>, expecting exactly the revocations both tests make.
@@ -140,6 +155,16 @@ public class SshKrlInteropTests
             AddKey("CA key", keys.Ca.PublicKey, false);
 
             using var directory = new TemporaryDirectory();
+            async Task AddSshKeygenCertificateAsync(string name, ulong serial, string keyId, bool expected)
+            {
+                var certificate = await IssueWithSshKeygenAsync(directory, keys.EcdsaCa, serial, keyId, keys.KeptKey.PublicKey);
+                certificates.Add(certificate);
+                AddCertificate(name, certificate, expected);
+            }
+            await AddSshKeygenCertificateAsync("ssh-keygen certificate, ECDSA CA serial 42", 42, "kept", true);
+            await AddSshKeygenCertificateAsync("ssh-keygen certificate, ECDSA CA serial 43", 43, "kept", false);
+            await AddSshKeygenCertificateAsync("ssh-keygen certificate, any CA key ID", 43, "anywhere", true);
+
             var krlPath = System.IO.Path.Combine(directory.Path, "revoked.krl");
             await File.WriteAllBytesAsync(krlPath, krl.RawData.ToArray());
 

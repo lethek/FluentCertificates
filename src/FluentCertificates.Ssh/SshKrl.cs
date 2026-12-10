@@ -1,5 +1,5 @@
-using System.Numerics;
 using System.Security.Cryptography;
+using System.Text;
 
 
 namespace FluentCertificates;
@@ -120,11 +120,11 @@ public sealed class SshKrl
     {
         ArgumentNullException.ThrowIfNull(certificate);
 
-        var fields = CertificateRevocationFields.Read(certificate.RawData.Span);
-        return IsKeyRevoked(fields.PublicKeyBlob)
-            || IsKeyRevoked(fields.CaBlob)
-            || IsRevokedUnder(GetLookupKey(fields.CaBlob), fields)
-            || IsRevokedUnder(AnyCa, fields);
+        var caBlob = certificate.CertificateAuthority.Blob.Span;
+        return IsKeyRevoked(certificate.PublicKey.Blob.Span)
+            || IsKeyRevoked(caBlob)
+            || IsRevokedUnder(GetLookupKey(caBlob), certificate)
+            || IsRevokedUnder(AnyCa, certificate);
     }
 
 
@@ -138,20 +138,21 @@ public sealed class SshKrl
             || _sha256.Contains(GetLookupKey(SHA256.HashData(blob)));
 
 
-    private bool IsRevokedUnder(string ca, CertificateRevocationFields fields)
+    private bool IsRevokedUnder(string ca, SshCertificate certificate)
     {
-        if (_keyIds.TryGetValue(ca, out var keyIds) && keyIds.Contains(GetLookupKey(fields.KeyId))) {
+        if (_keyIds.TryGetValue(ca, out var keyIds) && keyIds.Contains(GetLookupKey(Encoding.UTF8.GetBytes(certificate.KeyId)))) {
             return true;
         }
 
-        if (fields.Serial == 0 || !_serials.TryGetValue(ca, out var ranges)) {
+        var serial = certificate.Serial;
+        if (serial == 0 || !_serials.TryGetValue(ca, out var ranges)) {
             return false;
         }
 
         //Ranges are sorted and disjoint, so the candidate is the last one starting at or before the serial
-        var index = ranges.BinarySearch((fields.Serial, UInt64.MaxValue));
+        var index = ranges.BinarySearch((serial, UInt64.MaxValue));
         var candidate = index >= 0 ? index : ~index - 1;
-        return candidate >= 0 && ranges[candidate].Last >= fields.Serial;
+        return candidate >= 0 && ranges[candidate].Last >= serial;
     }
 
 
