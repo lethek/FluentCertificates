@@ -12,6 +12,7 @@ public class SshKeygenInteropTests
 {
     private const string Namespace = "file";
     private const string Message = "message signed for the interop test\n";
+    private const string Passphrase = "interop passphrase";
 
 
     public static IEnumerable<Func<(string Type, string Bits)>> SshKeygenTypes()
@@ -86,6 +87,55 @@ public class SshKeygenInteropTests
 
         await Assert.That(publicKey.Verify(signedData, signature)).IsTrue();
         await Assert.That(publicKey.Verify(GetSignedData("tampered"u8.ToArray(), hashAlgorithm), signature)).IsFalse();
+    }
+
+
+    [Test]
+    [MethodDataSource(typeof(SshKeyTests), nameof(SshKeyTests.Keys))]
+    public async Task SshKeygen_DerivesThePublicKeyFromAnExportedPrivateKey(Func<SshKey> create, string keyType, string signatureFormat)
+    {
+        using var key = create();
+        using var directory = new TemporaryDirectory();
+        var path = directory.WritePrivateKey("key.pem", key.ExportPkcs8PrivateKeyPem());
+
+        var (exitCode, output, error) = await SshKeygen.RunAsync(null, "-y", "-f", path);
+
+        await Assert.That(exitCode).IsEqualTo(0).Because(error);
+        await Assert.That(output.TrimEnd('\r', '\n')).IsEqualTo(key.PublicKey.ToString());
+    }
+
+
+    [Test]
+    [MethodDataSource(typeof(SshKeyTests), nameof(SshKeyTests.Keys))]
+    public async Task SshKeygen_DerivesThePublicKeyFromAnEncryptedExportedPrivateKey(Func<SshKey> create, string keyType, string signatureFormat)
+    {
+        using var key = create();
+        using var directory = new TemporaryDirectory();
+        var pem = key.ExportEncryptedPkcs8PrivateKeyPem(Passphrase, new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 100_000));
+        var path = directory.WritePrivateKey("key.pem", pem);
+
+        var (exitCode, output, error) = await SshKeygen.RunAsync(null, "-y", "-P", Passphrase, "-f", path);
+
+        await Assert.That(exitCode).IsEqualTo(0).Because(error);
+        await Assert.That(output.TrimEnd('\r', '\n')).IsEqualTo(key.PublicKey.ToString());
+    }
+
+
+    [Test]
+    [MethodDataSource(typeof(SshKeyTests), nameof(SshKeyTests.Keys))]
+    public async Task SshKeygen_SignsACertificateWithAnExportedKeyAsTheCa(Func<SshKey> create, string keyType, string signatureFormat)
+    {
+        using var ca = create();
+        using var directory = new TemporaryDirectory();
+        var caPath = directory.WritePrivateKey("ca.pem", ca.ExportPkcs8PrivateKeyPem());
+        var (userPath, _) = await GenerateWithSshKeygenAsync(directory, "ed25519", "");
+
+        var (exitCode, _, error) = await SshKeygen.RunAsync(null, "-q", "-s", caPath, "-I", "interop", "-n", "alice", "-V", "+1h", userPath + ".pub");
+        await Assert.That(exitCode).IsEqualTo(0).Because(error);
+
+        (exitCode, var output, error) = await SshKeygen.RunAsync(null, "-L", "-f", userPath + "-cert.pub");
+        await Assert.That(exitCode).IsEqualTo(0).Because(error);
+        await Assert.That(output).Contains($" {ca.PublicKey.GetFingerprint()} (using {signatureFormat})");
     }
 
 
@@ -176,6 +226,16 @@ public class SshKeygenInteropTests
         {
             var path = System.IO.Path.Combine(Path, name);
             File.WriteAllText(path, content);
+            return path;
+        }
+
+        /// <summary>Writes a file only its owner can read, as OpenSSH requires of a private key.</summary>
+        public string WritePrivateKey(string name, string content)
+        {
+            var path = Write(name, content);
+            if (!OperatingSystem.IsWindows()) {
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
             return path;
         }
 

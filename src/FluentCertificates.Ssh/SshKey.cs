@@ -1,8 +1,11 @@
 using System.Security.Cryptography;
+using System.Security.Cryptography.Pkcs;
 
 using NSecAlgorithm = NSec.Cryptography.SignatureAlgorithm;
 using NSecKey = NSec.Cryptography.Key;
 using NSecKeyBlobFormat = NSec.Cryptography.KeyBlobFormat;
+using NSecKeyCreationParameters = NSec.Cryptography.KeyCreationParameters;
+using NSecKeyExportPolicies = NSec.Cryptography.KeyExportPolicies;
 
 
 namespace FluentCertificates;
@@ -91,7 +94,7 @@ public sealed class SshKey : IDisposable
 
     /// <summary>Generates a new Ed25519 key.</summary>
     public static SshKey CreateEd25519()
-        => new(new NSecKey(NSecAlgorithm.Ed25519));
+        => new(new NSecKey(NSecAlgorithm.Ed25519, new NSecKeyCreationParameters { ExportPolicy = Ed25519ExportPolicy }));
 
 
     /// <summary>Gets the public half of this key. Its <see cref="SshPublicKey.Comment"/> is <see langword="null"/>.</summary>
@@ -144,6 +147,57 @@ public sealed class SshKey : IDisposable
         => PublicKey.Verify(data, signature);
 
 
+    /// <summary>
+    /// Exports the private key as an unencrypted PKCS#8 PEM string, which <c>ssh</c>, <c>ssh-add</c> and
+    /// <c>ssh-keygen</c> load. OpenSSH reads an Ed25519 key in this format from version 9.6.
+    /// </summary>
+    /// <exception cref="CryptographicException">Thrown when the key cannot be exported.</exception>
+    /// <exception cref="ObjectDisposedException">Thrown when this key has been disposed.</exception>
+    public string ExportPkcs8PrivateKeyPem()
+    {
+        switch (_key) {
+            case CertificateKey key:
+                return key.ExportPkcs8PrivateKeyPem();
+
+            default:
+                var pkcs8 = ((NSecKey)_key).Export(NSecKeyBlobFormat.PkixPrivateKey);
+                try {
+                    return PemEncoding.WriteString(PrivateKeyLabel, pkcs8);
+                } finally {
+                    CryptographicOperations.ZeroMemory(pkcs8);
+                }
+        }
+    }
+
+
+    /// <summary>
+    /// Exports the private key as an encrypted PKCS#8 PEM string, which OpenSSH loads given the password.
+    /// </summary>
+    /// <param name="password">The password to encrypt with.</param>
+    /// <param name="parameters">The encryption parameters.</param>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="parameters"/> is <see langword="null"/>.</exception>
+    /// <exception cref="CryptographicException">Thrown when the key cannot be exported.</exception>
+    /// <exception cref="ObjectDisposedException">Thrown when this key has been disposed.</exception>
+    public string ExportEncryptedPkcs8PrivateKeyPem(ReadOnlySpan<char> password, PbeParameters parameters)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+
+        switch (_key) {
+            case CertificateKey key:
+                return key.ExportEncryptedPkcs8PrivateKeyPem(password, parameters);
+
+            default:
+                var pkcs8 = ((NSecKey)_key).Export(NSecKeyBlobFormat.PkixPrivateKey);
+                try {
+                    var info = Pkcs8PrivateKeyInfo.Decode(pkcs8, out _, skipCopy: true);
+                    return PemEncoding.WriteString(EncryptedPrivateKeyLabel, info.Encrypt(password, parameters));
+                } finally {
+                    CryptographicOperations.ZeroMemory(pkcs8);
+                }
+        }
+    }
+
+
     /// <summary>Releases the wrapped key.</summary>
     public void Dispose()
         => _key.Dispose();
@@ -178,6 +232,12 @@ public sealed class SshKey : IDisposable
         return writer.GetBytes();
     }
 
+
+    private const string PrivateKeyLabel = "PRIVATE KEY";
+    private const string EncryptedPrivateKeyLabel = "ENCRYPTED PRIVATE KEY";
+
+    //An Ed25519 key must allow export, or it could never be saved
+    private const NSecKeyExportPolicies Ed25519ExportPolicy = NSecKeyExportPolicies.AllowPlaintextExport;
 
     private readonly IDisposable _key;
 }
