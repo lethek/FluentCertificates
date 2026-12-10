@@ -33,6 +33,11 @@ internal sealed class SshWriter
     }
 
 
+    /// <summary>Writes <paramref name="value"/> as it is, with no length prefix.</summary>
+    public void WriteRaw(ReadOnlySpan<byte> value)
+        => _buffer.Write(value);
+
+
     public void WriteString(ReadOnlySpan<byte> value)
     {
         WriteUInt32((uint)value.Length);
