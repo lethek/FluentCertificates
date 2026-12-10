@@ -1,6 +1,5 @@
 using System.Numerics;
 using System.Security.Cryptography;
-using System.Text;
 
 using NSecAlgorithm = NSec.Cryptography.SignatureAlgorithm;
 using NSecKeyBlobFormat = NSec.Cryptography.KeyBlobFormat;
@@ -61,22 +60,9 @@ public sealed class SshPublicKey
     {
         ArgumentNullException.ThrowIfNull(line);
 
-        var parts = line.Split(' ', 3);
-        if (parts.Length < 2 || parts[0].Length == 0 || parts[1].Length == 0) {
-            throw new FormatException("An SSH public key line must be '<type> <base64> [comment]'");
-        }
+        var (keyType, blob, comment) = SshLine.ParseLine(line, "SSH public key", SshKeyTypes.ThrowIfUnsupported);
 
-        var keyType = parts[0];
-        SshKeyTypes.ThrowIfUnsupported(keyType);
-
-        byte[] blob;
-        try {
-            blob = Convert.FromBase64String(parts[1]);
-        } catch (FormatException ex) {
-            throw new FormatException("The SSH public key is not valid base64", ex);
-        }
-
-        var key = FromBlob(blob, parts.Length == 3 ? parts[2] : null);
+        var key = FromBlob(blob, comment);
         if (key.KeyType != keyType) {
             throw new FormatException($"The line names key type '{keyType}' but its blob holds '{key.KeyType}'");
         }
@@ -140,14 +126,7 @@ public sealed class SshPublicKey
 
     /// <summary>Formats the key as a <c>.pub</c> line: <c>&lt;type&gt; &lt;base64&gt; [comment]</c>.</summary>
     public override string ToString()
-    {
-        var builder = new StringBuilder(KeyType).Append(' ').Append(Convert.ToBase64String(_blob));
-        if (Comment != null) {
-            builder.Append(' ').Append(Comment);
-        }
-
-        return builder.ToString();
-    }
+        => SshLine.FormatLine(KeyType, _blob, Comment);
 
 
     /// <summary>Reads a public key blob in SSH wire format, checking that it is well formed.</summary>

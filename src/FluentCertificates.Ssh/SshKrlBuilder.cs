@@ -220,7 +220,7 @@ public record SshKrlBuilder
         section.WriteString(ca);
         section.WriteString(ReadOnlySpan<byte>.Empty);
 
-        var ranges = GetMergedRanges(_serials.Where(entry => entry.Ca.AsSpan().SequenceEqual(ca)).Select(entry => (entry.First, entry.Last)));
+        var ranges = SshKrl.GetMergedRanges(_serials.Where(entry => entry.Ca.AsSpan().SequenceEqual(ca)).Select(entry => (entry.First, entry.Last)));
         WriteSerials(section, ranges);
 
         var keyIds = _keyIds.Where(entry => entry.Ca.AsSpan().SequenceEqual(ca)).Select(entry => entry.KeyId).Distinct().Order(StringComparer.Ordinal).ToList();
@@ -335,21 +335,6 @@ public record SshKrlBuilder
         }
         writer.WriteByte(type);
         writer.WriteString(data.GetBytes());
-    }
-
-
-    /// <summary>Sorts ranges and merges those that overlap or touch.</summary>
-    private static List<(ulong First, ulong Last)> GetMergedRanges(IEnumerable<(ulong First, ulong Last)> ranges)
-    {
-        var merged = new List<(ulong First, ulong Last)>();
-        foreach (var range in ranges.OrderBy(range => range.First)) {
-            if (merged.Count > 0 && (merged[^1].Last == UInt64.MaxValue || range.First <= merged[^1].Last + 1)) {
-                merged[^1] = (merged[^1].First, Math.Max(merged[^1].Last, range.Last));
-            } else {
-                merged.Add(range);
-            }
-        }
-        return merged;
     }
 
 

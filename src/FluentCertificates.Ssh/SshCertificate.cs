@@ -27,11 +27,11 @@ public sealed class SshCertificate : IDisposable
     {
         var reader = new SshReader(rawData);
         KeyType = reader.ReadUtf8String();
-        if (!KeyType.EndsWith(CertificateKeyTypeSuffix, StringComparison.Ordinal)) {
+        if (!KeyType.EndsWith(SshKeyTypes.CertificateSuffix, StringComparison.Ordinal)) {
             throw new NotSupportedException($"'{KeyType}' is not an OpenSSH certificate key type");
         }
 
-        var publicKeyType = KeyType[..^CertificateKeyTypeSuffix.Length];
+        var publicKeyType = KeyType[..^SshKeyTypes.CertificateSuffix.Length];
         SshKeyTypes.ThrowIfUnsupported(publicKeyType);
 
         reader.ReadString(); //The nonce
@@ -173,21 +173,10 @@ public sealed class SshCertificate : IDisposable
     {
         ArgumentNullException.ThrowIfNull(line);
 
-        var parts = line.Split(' ', 3);
-        if (parts.Length < 2 || parts[0].Length == 0 || parts[1].Length == 0) {
-            throw new FormatException("An OpenSSH certificate line must be '<type> <base64> [comment]'");
-        }
-
-        byte[] rawData;
-        try {
-            rawData = Convert.FromBase64String(parts[1]);
-        } catch (FormatException ex) {
-            throw new FormatException("The OpenSSH certificate is not valid base64", ex);
-        }
-
-        var certificate = new SshCertificate(rawData, parts.Length == 3 ? parts[2] : null, null);
-        if (certificate.KeyType != parts[0]) {
-            throw new FormatException($"The line names key type '{parts[0]}' but its certificate is '{certificate.KeyType}'");
+        var (keyType, rawData, comment) = SshLine.ParseLine(line, "OpenSSH certificate");
+        var certificate = new SshCertificate(rawData, comment, null);
+        if (certificate.KeyType != keyType) {
+            throw new FormatException($"The line names key type '{keyType}' but its certificate is '{certificate.KeyType}'");
         }
 
         return certificate;
@@ -234,14 +223,7 @@ public sealed class SshCertificate : IDisposable
     /// Formats the certificate as a <c>-cert.pub</c> line: <c>&lt;type&gt; &lt;base64&gt; [comment]</c>.
     /// </summary>
     public override string ToString()
-    {
-        var builder = new StringBuilder(KeyType).Append(' ').Append(Convert.ToBase64String(_rawData));
-        if (Comment != null) {
-            builder.Append(' ').Append(Comment);
-        }
-
-        return builder.ToString();
-    }
+        => SshLine.FormatLine(KeyType, _rawData, Comment);
 
 
     /// <summary>Releases <see cref="Key"/>, if there is one.</summary>
@@ -295,14 +277,8 @@ public sealed class SshCertificate : IDisposable
 
 
     private static DateTimeOffset? GetTime(ulong unixSeconds, ulong unbounded)
-        => unixSeconds == unbounded ? null
-            : unixSeconds > MaxUnixSeconds ? DateTimeOffset.MaxValue
-            : DateTimeOffset.FromUnixTimeSeconds((long)unixSeconds);
+        => unixSeconds == unbounded ? null : SshReader.ConvertFromUnixSeconds(unixSeconds);
 
-
-    private static readonly ulong MaxUnixSeconds = (ulong)DateTimeOffset.MaxValue.ToUnixTimeSeconds();
-
-    private const string CertificateKeyTypeSuffix = "-cert-v01@openssh.com";
 
     private readonly byte[] _rawData;
     private readonly int _signedLength;

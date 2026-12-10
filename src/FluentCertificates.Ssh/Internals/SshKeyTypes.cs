@@ -18,6 +18,9 @@ internal static class SshKeyTypes
     public const int Ed25519KeySize = 32;
     public const int Ed25519SignatureSize = 64;
 
+    /// <summary>The suffix that turns a key type into its OpenSSH certificate type.</summary>
+    public const string CertificateSuffix = "-cert-v01@openssh.com";
+
 
     /// <summary>
     /// An SSH elliptic curve: its RFC 5656 identifier, field size in bytes, the .NET named curve, and the hash
@@ -34,7 +37,7 @@ internal static class SshKeyTypes
     /// <exception cref="NotSupportedException">Thrown when <paramref name="keyType"/> is a certificate or unsupported.</exception>
     public static void ThrowIfUnsupported(string keyType)
     {
-        if (keyType.EndsWith("-cert-v01@openssh.com", StringComparison.Ordinal)) {
+        if (keyType.EndsWith(CertificateSuffix, StringComparison.Ordinal)) {
             throw new NotSupportedException($"'{keyType}' is an OpenSSH certificate, not a public key");
         }
 
@@ -42,6 +45,12 @@ internal static class SshKeyTypes
             throw new NotSupportedException($"SSH key type '{keyType}' is not supported");
         }
     }
+
+
+    /// <summary>Creates the exception for a key algorithm SSH does not support.</summary>
+    /// <param name="algorithm">The algorithm, as the message names it.</param>
+    public static NotSupportedException CreateUnsupportedAlgorithmException(string algorithm)
+        => new($"SSH supports RSA, ECDSA and Ed25519 keys, not {algorithm}");
 
 
     /// <summary>

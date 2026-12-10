@@ -63,10 +63,10 @@ public record SshCertificateBuilder
     /// Gets the critical options by name. A <see langword="null"/> value is a flag; any other value is written
     /// as an SSH string within the option's data, as <c>ssh-keygen</c> writes one.
     /// </summary>
-    public IReadOnlyDictionary<string, string?> CriticalOptions => _criticalOptions;
+    public ImmutableDictionary<string, string?> CriticalOptions { get; private init; } = ImmutableDictionary.Create<string, string?>(StringComparer.Ordinal);
 
     /// <summary>Gets the extensions by name, valued as in <see cref="CriticalOptions"/>. Defaults to none.</summary>
-    public IReadOnlyDictionary<string, string?> Extensions => _extensions;
+    public ImmutableDictionary<string, string?> Extensions { get; private init; } = ImmutableDictionary.Create<string, string?>(StringComparer.Ordinal);
 
     /// <summary>
     /// Gets the subject public key the certificate is for, or <see langword="null"/> to generate a key pair
@@ -199,7 +199,7 @@ public record SshCertificateBuilder
     public SshCertificateBuilder SetForceCommand(string command)
     {
         ArgumentNullException.ThrowIfNull(command);
-        return this with { _criticalOptions = _criticalOptions.SetItem(SshCriticalOptions.ForceCommand, command) };
+        return this with { CriticalOptions = CriticalOptions.SetItem(SshCriticalOptions.ForceCommand, command) };
     }
 
 
@@ -220,7 +220,7 @@ public record SshCertificateBuilder
             throw new ArgumentException("Give at least one address, and no null or empty ones", nameof(addresses));
         }
 
-        return this with { _criticalOptions = _criticalOptions.SetItem(SshCriticalOptions.SourceAddress, String.Join(',', list)) };
+        return this with { CriticalOptions = CriticalOptions.SetItem(SshCriticalOptions.SourceAddress, String.Join(',', list)) };
     }
 
 
@@ -229,9 +229,9 @@ public record SshCertificateBuilder
     /// <returns>A new instance of <see cref="SshCertificateBuilder"/> with or without the option.</returns>
     public SshCertificateBuilder SetVerifyRequired(bool required = true)
         => this with {
-            _criticalOptions = required
-                ? _criticalOptions.SetItem(SshCriticalOptions.VerifyRequired, null)
-                : _criticalOptions.Remove(SshCriticalOptions.VerifyRequired)
+            CriticalOptions = required
+                ? CriticalOptions.SetItem(SshCriticalOptions.VerifyRequired, null)
+                : CriticalOptions.Remove(SshCriticalOptions.VerifyRequired)
         };
 
 
@@ -248,7 +248,7 @@ public record SshCertificateBuilder
     /// same name and value again changes nothing.
     /// </exception>
     public SshCertificateBuilder AddCriticalOption(string name, string? value = null)
-        => this with { _criticalOptions = AddOption(_criticalOptions, name, value, "critical option") };
+        => this with { CriticalOptions = AddOption(CriticalOptions, name, value, "critical option") };
 
 
     /// <summary>Adds an extension. An SSH implementation ignores an extension it does not recognise.</summary>
@@ -261,7 +261,7 @@ public record SshCertificateBuilder
     /// same name and value again changes nothing.
     /// </exception>
     public SshCertificateBuilder AddExtension(string name, string? value = null)
-        => this with { _extensions = AddOption(_extensions, name, value, "extension") };
+        => this with { Extensions = AddOption(Extensions, name, value, "extension") };
 
 
     /// <summary>Adds extensions that are flags, such as those in <see cref="SshCertificateExtensions"/>.</summary>
@@ -316,7 +316,7 @@ public record SshCertificateBuilder
                 SshKeyTypes.GetCurve(algorithm.Curve!.Value);
                 break;
             default:
-                throw new NotSupportedException($"SSH supports RSA, ECDSA and Ed25519 keys, not {algorithm.Name}");
+                throw SshKeyTypes.CreateUnsupportedAlgorithmException(algorithm.Name);
         }
 
         return this with { KeyAlgorithm = algorithm };
@@ -399,7 +399,7 @@ public record SshCertificateBuilder
         var generated = PublicKey == null ? GenerateKey() : null;
         try {
             var subject = generated?.PublicKey ?? PublicKey!;
-            var keyType = subject.KeyType + CertificateKeyTypeSuffix;
+            var keyType = subject.KeyType + SshKeyTypes.CertificateSuffix;
 
             var writer = new SshWriter();
             writer.WriteString(keyType);
@@ -412,8 +412,8 @@ public record SshCertificateBuilder
             writer.WriteString(GetPackedStrings(Principals));
             writer.WriteUInt64(validAfter);
             writer.WriteUInt64(validBefore);
-            writer.WriteString(GetPackedOptions(_criticalOptions));
-            writer.WriteString(GetPackedOptions(_extensions));
+            writer.WriteString(GetPackedOptions(CriticalOptions));
+            writer.WriteString(GetPackedOptions(Extensions));
             writer.WriteString(ReadOnlySpan<byte>.Empty);
             writer.WriteString(ca.PublicKey.Blob.Span);
 
@@ -509,13 +509,8 @@ public record SshCertificateBuilder
 
     private SshKey? CaKey { get; init; }
 
-    private ImmutableDictionary<string, string?> _criticalOptions { get; init; } = ImmutableDictionary.Create<string, string?>(StringComparer.Ordinal);
-
-    private ImmutableDictionary<string, string?> _extensions { get; init; } = ImmutableDictionary.Create<string, string?>(StringComparer.Ordinal);
-
 
     private static readonly Comparer<byte[]> Utf8Order = Comparer<byte[]>.Create((x, y) => x.AsSpan().SequenceCompareTo(y));
 
-    private const string CertificateKeyTypeSuffix = "-cert-v01@openssh.com";
     private const int NonceSize = 32;
 }

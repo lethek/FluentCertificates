@@ -54,7 +54,7 @@ public sealed class SshKey : IDisposable
                 break;
 
             default:
-                throw new NotSupportedException($"SSH supports RSA, ECDSA and Ed25519 keys, not {key.Family}");
+                throw SshKeyTypes.CreateUnsupportedAlgorithmException(key.Family.ToString());
         }
 
         _key = key;
@@ -87,7 +87,7 @@ public sealed class SshKey : IDisposable
         return algorithm.Family switch {
             KeyAlgorithmFamily.Rsa => new SshKey(new CertificateKey(RSA.Create(algorithm.KeyLength!.Value))),
             KeyAlgorithmFamily.ECDsa => new SshKey(new CertificateKey(ECDsa.Create(SshKeyTypes.GetCurve(algorithm.Curve!.Value).NamedCurve))),
-            _ => throw new NotSupportedException($"SSH supports RSA, ECDSA and Ed25519 keys, not {algorithm.Name}")
+            _ => throw SshKeyTypes.CreateUnsupportedAlgorithmException(algorithm.Name)
         };
     }
 
@@ -316,7 +316,7 @@ public sealed class SshKey : IDisposable
                 return new SshKey(key!);
 
             default:
-                throw new NotSupportedException($"SSH supports RSA, ECDSA and Ed25519 keys, not the key algorithm {algorithm}");
+                throw SshKeyTypes.CreateUnsupportedAlgorithmException($"the key algorithm {algorithm}");
         }
     }
 

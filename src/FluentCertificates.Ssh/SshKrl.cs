@@ -27,7 +27,7 @@ public sealed class SshKrl
         }
 
         Version = reader.ReadUInt64();
-        GeneratedDate = DateTimeOffset.UnixEpoch.AddSeconds(Math.Min(reader.ReadUInt64(), MaxUnixSeconds));
+        GeneratedDate = SshReader.ConvertFromUnixSeconds(reader.ReadUInt64());
         reader.ReadUInt64(); //flags, none defined
         reader.ReadString(); //reserved
         Comment = ReadCString(ref reader);
@@ -284,8 +284,11 @@ public sealed class SshKrl
     }
 
 
-    /// <summary>Sorts ranges and merges those that overlap or touch, so a lookup can binary search them.</summary>
-    private static List<(ulong First, ulong Last)> GetMergedRanges(List<(ulong First, ulong Last)> ranges)
+    /// <summary>
+    /// Sorts ranges and merges those that overlap or touch, so a lookup can binary search them and a writer
+    /// encodes each serial once.
+    /// </summary>
+    internal static List<(ulong First, ulong Last)> GetMergedRanges(IEnumerable<(ulong First, ulong Last)> ranges)
     {
         var merged = new List<(ulong First, ulong Last)>();
         foreach (var range in ranges.OrderBy(range => range.First)) {
@@ -321,8 +324,6 @@ public sealed class SshKrl
 
     //The empty CA blob stands for any CA
     private static readonly string AnyCa = GetLookupKey([]);
-
-    private static readonly ulong MaxUnixSeconds = (ulong)DateTimeOffset.MaxValue.ToUnixTimeSeconds();
 
     private readonly byte[] _rawData;
     private readonly Dictionary<string, List<(ulong First, ulong Last)>> _serials = [];

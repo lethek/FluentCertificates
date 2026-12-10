@@ -83,6 +83,14 @@ internal ref struct SshReader(ReadOnlySpan<byte> data)
     }
 
 
+    /// <summary>
+    /// Converts a time in seconds since the Unix epoch, as SSH carries one in a <c>uint64</c>. A time later than
+    /// <see cref="DateTimeOffset.MaxValue"/> converts to that value.
+    /// </summary>
+    public static DateTimeOffset ConvertFromUnixSeconds(ulong unixSeconds)
+        => unixSeconds > MaxUnixSeconds ? DateTimeOffset.MaxValue : DateTimeOffset.FromUnixTimeSeconds((long)unixSeconds);
+
+
     private ReadOnlySpan<byte> TakeBytes(int count)
     {
         if (count > _data.Length) {
@@ -94,6 +102,8 @@ internal ref struct SshReader(ReadOnlySpan<byte> data)
         return taken;
     }
 
+
+    private static readonly ulong MaxUnixSeconds = (ulong)DateTimeOffset.MaxValue.ToUnixTimeSeconds();
 
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
