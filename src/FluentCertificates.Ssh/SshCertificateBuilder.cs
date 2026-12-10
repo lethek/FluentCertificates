@@ -189,7 +189,8 @@ public record SshCertificateBuilder
 
 
     /// <summary>
-    /// Sets the <c>force-command</c> critical option, replacing any earlier value. <c>sshd</c> runs
+    /// Sets the <c>force-command</c> critical option, replacing any earlier value, including one given to
+    /// <see cref="AddCriticalOption"/>. <c>sshd</c> runs
     /// <paramref name="command"/> in place of whatever the user asks for. It has no effect in a host certificate.
     /// </summary>
     /// <param name="command">The command line to run.</param>
@@ -203,8 +204,8 @@ public record SshCertificateBuilder
 
 
     /// <summary>
-    /// Sets the <c>source-address</c> critical option, replacing any earlier value, to limit the client
-    /// addresses the certificate may be used from.
+    /// Sets the <c>source-address</c> critical option, replacing any earlier value, including one given to
+    /// <see cref="AddCriticalOption"/>, to limit the client addresses the certificate may be used from.
     /// </summary>
     /// <param name="addresses">Addresses or networks in CIDR form, such as <c>10.0.0.0/8</c> or <c>::1</c>.</param>
     /// <returns>A new instance of <see cref="SshCertificateBuilder"/> with the specified source addresses.</returns>
