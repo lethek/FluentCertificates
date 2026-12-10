@@ -6,7 +6,7 @@
 [![Build & Publish](https://github.com/lethek/FluentCertificates/actions/workflows/dotnet.yml/badge.svg)](https://github.com/lethek/FluentCertificates/actions/workflows/dotnet.yml)
 [![GitHub license](https://img.shields.io/github/license/lethek/FluentCertificates)](https://github.com/lethek/FluentCertificates/blob/main/LICENSE)
 
-FluentCertificates is a library for creating, finding, and exporting certificates, built around an immutable fluent builder pattern. Use it to generate your own certificate chains, or just stand-alone self-signed certificates.
+FluentCertificates is a library for creating, finding, and exporting certificates, built around an immutable fluent builder pattern. Use it to generate your own X.509 certificate chains or stand-alone self-signed certificates, or to issue OpenSSH user and host certificates.
 
 ## NuGet packages
 
@@ -17,6 +17,7 @@ This project is published in several NuGet packages:
 * [FluentCertificates.Builder](https://www.nuget.org/packages/FluentCertificates.Builder): Provides `CertificateBuilder` for building certificates and also includes a bunch of convenient extension methods. [Examples below](#certificatebuilder-examples)
 * [FluentCertificates.Extensions](https://www.nuget.org/packages/FluentCertificates.Extensions): Provides certificate exporting via `Export()`, plus additional extension methods. [Examples below](#exporting-certificates)
 * [FluentCertificates.Finder](https://www.nuget.org/packages/FluentCertificates.Finder): Provides `CertificateFinder` for finding certificates across X509Stores, directories, certificates you already hold, and sources of your own. [Examples below](#certificatefinder-examples)
+* [FluentCertificates.Ssh](https://www.nuget.org/packages/FluentCertificates.Ssh): Provides `SshCertificateBuilder` for OpenSSH user and host certificates, plus SSH keys, certificate parsing and key revocation lists. The top-level `FluentCertificates` package does not include it. It depends on [NSec](https://www.nuget.org/packages/NSec.Cryptography), which brings the native libsodium library. [Examples below](#ssh-certificate-examples)
 
 Documentation is incomplete. More examples can be found in the project's [unit tests](https://github.com/lethek/FluentCertificates/tree/main/tests).
 
@@ -1524,4 +1525,328 @@ These extension methods require the [FluentCertificates.Extensions](https://www.
 |`ToPemString()`|Exports the `CertificateRequest` to a PEM string.|
 |`ExportAsPem(string path)`|Exports the `CertificateRequest` to the specified PEM file.|
 |`ExportAsPem(TextWriter writer)`|Exports the `CertificateRequest` in PEM format to the given `TextWriter`.|
+
+---
+
+## SSH certificate examples
+
+The SSH types require the [FluentCertificates.Ssh](https://www.nuget.org/packages/FluentCertificates.Ssh) package and are found under the `FluentCertificates` namespace. The top-level `FluentCertificates` package does not include it, so install it separately.
+
+The package issues and parses OpenSSH user and host certificates, as OpenSSH's `PROTOCOL.certkeys` specifies them. It also builds and parses key revocation lists (KRLs). It supports RSA keys, ECDSA keys on nistp256, nistp384 and nistp521, and Ed25519 keys.
+
+### Create a key
+
+```csharp
+using var ed25519 = SshKey.CreateEd25519();
+using var ecdsa = SshKey.Create(KeyAlgorithm.ECDsa(ECCurve.NamedCurves.nistP256));
+using var rsa = SshKey.Create(KeyAlgorithm.RSA(3072));
+
+//Wrapping a key you already hold hands it to the SshKey, which disposes it
+using var wrapped = new SshKey(new CertificateKey(ECDsa.Create(ECCurve.NamedCurves.nistP384)));
+
+Console.WriteLine(ed25519.PublicKey);   //ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA...
+```
+
+`SshKey.Create` takes the same `KeyAlgorithm` as `CertificateBuilder`. Ed25519 has its own method because
+`KeyAlgorithm` has no Ed25519 value. An RSA key signs with `rsa-sha2-512` unless told otherwise. It never
+signs with SHA-1 `ssh-rsa`.
+
+### Read a public key
+
+```csharp
+var key = SshPublicKey.Parse(File.ReadAllText("id_ed25519.pub").Trim());
+
+Console.WriteLine(key.KeyType);          //ssh-ed25519
+Console.WriteLine(key.Comment);          //alice@laptop
+Console.WriteLine(key.GetFingerprint()); //SHA256:..., as ssh-keygen -l prints it
+Console.WriteLine(key);                  //the line exactly as it was parsed
+```
+
+`SshPublicKey.Parse` reads one line of a `.pub` or `authorized_keys` file, without its line ending. It does
+not accept a line that starts with `authorized_keys` options.
+
+### Save and load a private key
+
+Private keys are written and read as PKCS#8 PEM, either plain or encrypted with a password. `ssh`, `ssh-add`
+and `ssh-keygen` load this format directly.
+
+```csharp
+using var userCa = SshKey.CreateEd25519();
+
+File.WriteAllText("user_ca.pem", userCa.ExportEncryptedPkcs8PrivateKeyPem(
+    "correct horse battery staple",
+    new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 600_000)));
+File.WriteAllText("user_ca.pub", userCa.PublicKey + "\n");
+
+using var loaded = SshKey.ImportFromEncryptedPem(File.ReadAllText("user_ca.pem"), "correct horse battery staple");
+```
+
+`ExportPkcs8PrivateKeyPem` and `ImportFromPem` do the same without a password. Each import reads the first
+`PRIVATE KEY` or `ENCRYPTED PRIVATE KEY` block and skips any other. OpenSSH's own `OPENSSH PRIVATE KEY`
+format is not read. `ssh-keygen -p -m PKCS8 -f <key>` converts an RSA or ECDSA key to PKCS#8 in place.
+OpenSSH 10.2 leaves an Ed25519 key in its own format when asked to do the same.
+
+An Ed25519 key in PKCS#8 needs OpenSSH 9.9 or later. See
+[OpenSSH version compatibility](#openssh-version-compatibility).
+
+### Issue a user certificate
+
+The subject's `.pub` key is usually all you receive from the user, much like a signing request. The
+principals, validity and extensions are yours to decide.
+
+```csharp
+//userCa is the CA's SshKey, loaded as above
+using var cert = new SshCertificateBuilder()
+    .SetCertificateAuthority(userCa)
+    .SetPublicKey(File.ReadAllText("id_ed25519.pub").Trim())
+    .SetKeyId("alice@example.com")
+    .AddPrincipals("alice", "deploy")
+    .SetValidity(DateTimeOffset.UtcNow.AddMinutes(-5), TimeSpan.FromHours(8))
+    .AddExtensions(SshCertificateExtensions.PermitPty, SshCertificateExtensions.PermitAgentForwarding)
+    .Create();
+
+File.WriteAllText("id_ed25519-cert.pub", cert + "\n");
+```
+
+Name the certificate file after the private key with `-cert.pub` appended. `ssh -i id_ed25519` then finds
+`id_ed25519-cert.pub` and presents it with no further configuration.
+
+The two-argument `SetValidity` backdates the start here to tolerate clock skew. Without any validity, a
+certificate is valid from an hour before the builder was created until an hour after. Without `SetSerial`,
+each certificate gets a random serial number. The key ID is a free-form label that `sshd` writes to its logs.
+
+### Issue a certificate with a new key
+
+When no public key is set, `Create` generates an Ed25519 key pair and returns it in `SshCertificate.Key`.
+`SetKeyAlgorithm` generates an RSA or ECDSA key instead.
+
+```csharp
+using var cert = new SshCertificateBuilder()
+    .SetCertificateAuthority(userCa)
+    .AddPrincipal("alice")
+    .AddExtension(SshCertificateExtensions.PermitPty)
+    .SetValidity(TimeSpan.FromHours(8))
+    .Create();
+
+//ssh refuses a private key file that other users can read
+File.WriteAllText("id_alice", cert.Key!.ExportPkcs8PrivateKeyPem());
+if (!OperatingSystem.IsWindows()) {
+    File.SetUnixFileMode("id_alice", UnixFileMode.UserRead | UnixFileMode.UserWrite);
+}
+File.WriteAllText("id_alice-cert.pub", cert + "\n");
+```
+
+Connect with `ssh -i id_alice alice@server1.example.com`. The certificate owns the generated key, so export
+the key before disposing the certificate.
+
+### Issue a host certificate
+
+```csharp
+using var hostCert = new SshCertificateBuilder()
+    .SetCertificateType(SshCertificateType.Host)
+    .SetCertificateAuthority(hostCa)
+    .SetPublicKey(File.ReadAllText("ssh_host_ed25519_key.pub").Trim())
+    .AddPrincipals("server1.example.com", "server1")
+    .SetValidity(DateTimeOffset.UtcNow.AddMinutes(-5), TimeSpan.FromDays(90))
+    .Create();
+
+File.WriteAllText("ssh_host_ed25519_key-cert.pub", hostCert + "\n");
+```
+
+The principals of a host certificate are the names clients connect to it by.
+
+### Restrict a certificate to one command
+
+This certificate is for an unattended backup job, so it never expires. `sshd` runs the forced command
+whatever the client asks for. `source-address` limits the client addresses the certificate may be used
+from. The CA is an RSA key, which signs with `rsa-sha2-512` unless `SetRsaHashAlgorithm` asks for
+`rsa-sha2-256`.
+
+```csharp
+using var cert = new SshCertificateBuilder()
+    .SetCertificateAuthority(rsaCa)
+    .SetRsaHashAlgorithm(HashAlgorithmName.SHA256)   //rsa-sha2-256 in place of rsa-sha2-512
+    .SetPublicKey(File.ReadAllText("backup.pub").Trim())
+    .SetKeyId("nightly-backup")
+    .SetSerial(1001)
+    .AddPrincipal("backup")
+    .SetValidForever()
+    .SetForceCommand("/usr/local/bin/run-backup")
+    .SetSourceAddresses("192.0.2.10", "198.51.100.0/24")
+    .Create();
+
+File.WriteAllText("backup-cert.pub", cert + "\n");
+```
+
+`SetValidForever` matches `ssh-keygen -V always:forever`. A later `SetNotBefore` or `SetNotAfter` bounds
+one end again. `SetVerifyRequired` adds the third critical option OpenSSH defines, and `AddCriticalOption`
+adds any other. An SSH implementation refuses a certificate carrying a critical option it does not
+recognise.
+
+### Configure sshd and ssh
+
+Write each CA's public key to a file, as `user_ca.pub` is written above. Then point `sshd` at the files:
+
+```text
+# sshd_config
+TrustedUserCAKeys /etc/ssh/user_ca.pub
+HostKey /etc/ssh/ssh_host_ed25519_key
+HostCertificate /etc/ssh/ssh_host_ed25519_key-cert.pub
+RevokedKeys /etc/ssh/revoked.krl
+```
+
+Clients trust host certificates through a `@cert-authority` line in `known_hosts`. It names the hosts the CA
+may vouch for, followed by the host CA's public key:
+
+```text
+@cert-authority *.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA...
+```
+
+`sshd` refuses public key authentication for every user when it cannot read its `RevokedKeys` file. A
+client reads a KRL of revoked host keys through `RevokedHostKeys` in `ssh_config`.
+
+### How this differs from ssh-keygen
+
+`ssh-keygen -s` grants all five `permit-*` extensions unless told otherwise. `SshCertificateBuilder` adds no
+extensions of its own, so a user certificate grants only what you name. Without `permit-pty`, `sshd` will
+not allocate a terminal, which an interactive login needs. To grant what `ssh-keygen` grants by default:
+
+```csharp
+var interactive = new SshCertificateBuilder()
+    .SetCertificateAuthority(userCa)
+    .AddExtensions(
+        SshCertificateExtensions.PermitX11Forwarding,
+        SshCertificateExtensions.PermitAgentForwarding,
+        SshCertificateExtensions.PermitPortForwarding,
+        SshCertificateExtensions.PermitPty,
+        SshCertificateExtensions.PermitUserRc);
+```
+
+Two defaults differ as well. `ssh-keygen` makes a certificate valid forever, while the builder's default
+lasts two hours. `ssh-keygen` uses serial 0, while the builder draws a random serial.
+
+### Parse and verify a certificate
+
+```csharp
+var trustedCa = SshPublicKey.Parse(File.ReadAllText("user_ca.pub").Trim());
+using var cert = SshCertificate.Parse(File.ReadAllText("id_ed25519-cert.pub").Trim());
+
+if (!cert.VerifySignature(trustedCa)) {
+    throw new InvalidOperationException("Not signed by the trusted user CA");
+}
+
+Console.WriteLine($"{cert.CertificateType} certificate {cert.KeyId}, serial {cert.Serial}");
+Console.WriteLine($"Principals: {String.Join(", ", cert.Principals)}");
+Console.WriteLine($"Valid from {cert.NotBefore?.ToString() ?? "always"} to {cert.NotAfter?.ToString() ?? "forever"}");
+foreach (var option in cert.CriticalOptions.Concat(cert.Extensions)) {
+    Console.WriteLine($"{option.Name} {option.Value}");
+}
+```
+
+`VerifySignature` returns `true` only when the certificate names the CA you passed and that CA's signature
+over it is valid. It checks nothing else. Validity, principals, critical options and revocation are yours to
+check against your own policy.
+
+A certificate signed with SHA-1 `ssh-rsa` still parses, so you can read it and revoke it. Its
+`SignatureAlgorithm` reads `ssh-rsa`, and `VerifySignature` always returns `false` for it. Reissue such a
+certificate with `rsa-sha2-256` or `rsa-sha2-512`.
+
+The parser accepts what OpenSSH accepts, including text that is not valid UTF-8. `KeyId`, `Principals`, and
+each option's `Name` and `Value` decode such bytes as U+FFFD. `RawKeyId`, `RawPrincipals`, `RawName` and
+`Data` hold the bytes exactly. `Value` is `null` for a flag, and for data that is not a single SSH string.
+`SshCertificate.Load` and `RawData` take and give the binary form without the base64 line around it.
+
+### Revoke keys and certificates
+
+`SshKrlBuilder` builds a KRL for `sshd`'s `RevokedKeys`. It revokes certificates by serial number or key ID,
+and it revokes keys outright.
+
+```csharp
+var userCa = SshPublicKey.Parse(File.ReadAllText("user_ca.pub").Trim());
+
+var krl = new SshKrlBuilder()
+    .SetVersion(42)                                      //raise it with every KRL you publish
+    .SetComment("User CA revocations")
+    .AddRevokedSerial(userCa, 1001)
+    .AddRevokedSerials(userCa, 2000, 2099)
+    .AddRevokedKeyId(userCa, "mallory@example.com")
+    .AddRevokedKey(SshPublicKey.Parse(File.ReadAllText("stolen.pub").Trim()))
+    .Create();
+
+File.WriteAllBytes("revoked.krl", krl.RawData.ToArray());
+```
+
+Passing `null` as the CA revokes the serial or key ID for certificates from any CA. Revoking a key also
+revokes every certificate for it. Revoking a CA's key revokes every certificate that CA signed.
+`AddRevokedFingerprint` revokes a key by its hash, for when only its fingerprint is to hand. The builder
+keeps no record between publications, so pass in the full set of revocations each time.
+
+Serial 0 is refused with an `ArgumentOutOfRangeException`. OpenSSH refuses a whole KRL that revokes serial
+0, which leaves `sshd` refusing every key login. Revoke a certificate with serial 0 by key ID or by key.
+
+The KRL is not signed. OpenSSH 9.4 removed KRL signatures, and current versions skip a signature section
+without checking it. Protect the file by other means, as you protect `sshd_config`.
+
+`SshKrl.Load` reads a KRL from this builder or from `ssh-keygen -k`:
+
+```csharp
+var krl = SshKrl.Load(File.ReadAllBytes("revoked.krl"));
+using var cert = SshCertificate.Parse(File.ReadAllText("id_ed25519-cert.pub").Trim());
+
+bool revoked = krl.IsRevoked(cert);
+```
+
+`IsRevoked` decides as OpenSSH does. A certificate is revoked by its serial number or key ID under its own
+CA or under any CA, by the key it certifies, or by its CA's key. `IsRevoked` does not verify the
+certificate's signature. `Load` refuses what OpenSSH refuses, so a KRL that loads here revokes the same
+things for `sshd`.
+
+### OpenSSH version compatibility
+
+- OpenSSH 9.9 and later load an Ed25519 private key in PKCS#8 PEM. OpenSSH 9.6 and 9.7 refuse it, and 9.8
+  is untested. Ubuntu 24.04 ships 9.6. For an older client, generate an ECDSA or RSA key instead, for
+  example with `SetKeyAlgorithm(KeyAlgorithm.ECDsa(ECCurve.NamedCurves.nistP256))`.
+- The net8.0 build references NSec 25.4.0, the last NSec release with a net8.0 build. The net9.0 and net10.0
+  builds reference NSec 26.4.0. Each pulls in a different libsodium version.
+- Under Native AOT, libsodium is emitted as a native library beside the executable. Deploy it with the
+  executable.
+
+### Key ownership for SSH keys
+
+`SshKey` and `SshCertificate` are disposable. `SshPublicKey`, `SshKrl` and the two builders are not.
+
+* An `SshKey` owns the key it wraps and disposes it. `new SshKey(certificateKey)` hands your
+  `CertificateKey` over to it.
+* Keys from `SshKey.Create`, `CreateEd25519`, `ImportFromPem` and `ImportFromEncryptedPem` are yours to
+  dispose.
+* `SetCertificateAuthority` never disposes the CA key, whichever overload you use. A `CertificateKey` or
+  `AsymmetricAlgorithm` passed to it stays yours.
+* An `SshCertificate` owns the key pair the builder generated for it, exposed as `Key`. Disposing the
+  certificate disposes that key. A certificate issued for a public key you supplied, or one that was
+  parsed, has no `Key`, and disposing it does nothing.
+
+### What the SSH builder is responsible for
+
+`SshCertificateBuilder` follows the same boundary as `CertificateBuilder`. Everything it consumes is yours
+except the subject's public key, which plays the part of a signing request. Principals, validity, critical
+options and extensions are your policy, and the builder does not judge them.
+
+`Create` throws an `InvalidOperationException` in four cases:
+
+- No certificate authority is set.
+- The validity period does not end after it starts, or it starts or ends before 1970.
+- `SetKeyAlgorithm` is set alongside a public key. The algorithm would otherwise be ignored.
+- `SetRsaHashAlgorithm` is set for a CA that is not RSA. The hash would otherwise be ignored.
+
+`AddExtension` and `AddCriticalOption` throw an `ArgumentException` for a name already present with a
+different value. Adding the same name and value again changes nothing. Options and extensions are written
+sorted by name, as `PROTOCOL.certkeys` requires, whatever order you added them in.
+
+Two hazards are left with you:
+
+- **An empty principal list.** `PROTOCOL.certkeys` defines it to mean the certificate is valid for any
+  principal of its type. A host certificate with no principals is accepted for every host name its CA is
+  trusted for. Name the principals unless that is what you intend.
+- **User-only options in a host certificate.** `force-command` and the `permit-*` extensions have no effect
+  in a host certificate, because OpenSSH ignores them there. The builder does not refuse them.
 
