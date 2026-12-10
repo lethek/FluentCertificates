@@ -13,12 +13,14 @@
     <Project Path="src/FluentCertificates.Common/FluentCertificates.Common.csproj" />
     <Project Path="src/FluentCertificates.Extensions/FluentCertificates.Extensions.csproj" />
     <Project Path="src/FluentCertificates.Finder/FluentCertificates.Finder.csproj" />
+    <Project Path="src/FluentCertificates.Ssh/FluentCertificates.Ssh.csproj" />
     <Project Path="src/FluentCertificates/FluentCertificates.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/FluentCertificates.Builder.Tests/FluentCertificates.Builder.Tests.csproj" />
     <Project Path="tests/FluentCertificates.Extensions.Tests/FluentCertificates.Extensions.Tests.csproj" />
     <Project Path="tests/FluentCertificates.Finder.Tests/FluentCertificates.Finder.Tests.csproj" />
+    <Project Path="tests/FluentCertificates.Ssh.Tests/FluentCertificates.Ssh.Tests.csproj" />
     <Project Path="tests/FluentCertificates.TestSupport/FluentCertificates.TestSupport.csproj" />
   </Folder>
 </Solution>

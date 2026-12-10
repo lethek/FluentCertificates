@@ -1,0 +1,95 @@
+using System.Security.Cryptography;
+
+
+namespace FluentCertificates;
+
+/// <summary>The SSH key types the package supports, and what each one implies.</summary>
+internal static class SshKeyTypes
+{
+    public const string Rsa = "ssh-rsa";
+    public const string Ed25519 = "ssh-ed25519";
+    public const string NistP256 = "ecdsa-sha2-nistp256";
+    public const string NistP384 = "ecdsa-sha2-nistp384";
+    public const string NistP521 = "ecdsa-sha2-nistp521";
+
+    public const string RsaSha256 = "rsa-sha2-256";
+    public const string RsaSha512 = "rsa-sha2-512";
+
+    public const int Ed25519KeySize = 32;
+    public const int Ed25519SignatureSize = 64;
+
+
+    /// <summary>
+    /// An SSH elliptic curve: its RFC 5656 identifier, field size in bytes, the .NET named curve, and the hash
+    /// its signatures use.
+    /// </summary>
+    public sealed record Curve(string KeyType, string Identifier, int FieldSize, ECCurve NamedCurve, HashAlgorithmName Hash);
+
+
+    public static readonly Curve P256 = new(NistP256, "nistp256", 32, ECCurve.NamedCurves.nistP256, HashAlgorithmName.SHA256);
+    public static readonly Curve P384 = new(NistP384, "nistp384", 48, ECCurve.NamedCurves.nistP384, HashAlgorithmName.SHA384);
+    public static readonly Curve P521 = new(NistP521, "nistp521", 66, ECCurve.NamedCurves.nistP521, HashAlgorithmName.SHA512);
+
+
+    /// <exception cref="NotSupportedException">Thrown when <paramref name="keyType"/> is a certificate or unsupported.</exception>
+    public static void ThrowIfUnsupported(string keyType)
+    {
+        if (keyType.EndsWith("-cert-v01@openssh.com", StringComparison.Ordinal)) {
+            throw new NotSupportedException($"'{keyType}' is an OpenSSH certificate, not a public key");
+        }
+
+        if (keyType is not (Rsa or Ed25519 or NistP256 or NistP384 or NistP521)) {
+            throw new NotSupportedException($"SSH key type '{keyType}' is not supported");
+        }
+    }
+
+
+    /// <summary>
+    /// Gets the RSA signature format for a hash, or <see langword="null"/> for any hash other than SHA-256 and
+    /// SHA-512. SHA-1 <c>ssh-rsa</c> is deliberately absent.
+    /// </summary>
+    public static string? GetRsaSignatureFormat(HashAlgorithmName hash)
+        => hash == HashAlgorithmName.SHA256 ? RsaSha256
+            : hash == HashAlgorithmName.SHA512 ? RsaSha512
+            : null;
+
+
+    /// <summary>The inverse of <see cref="GetRsaSignatureFormat"/>.</summary>
+    public static HashAlgorithmName? GetRsaSignatureHash(string format)
+        => format switch {
+            RsaSha256 => HashAlgorithmName.SHA256,
+            RsaSha512 => HashAlgorithmName.SHA512,
+            _ => null
+        };
+
+
+    public static Curve GetCurve(string keyType)
+        => keyType switch {
+            NistP256 => P256,
+            NistP384 => P384,
+            NistP521 => P521,
+            _ => throw new NotSupportedException($"SSH key type '{keyType}' is not an elliptic-curve type")
+        };
+
+
+    /// <summary>
+    /// Finds the SSH curve for a .NET named curve, matching on its OID value or, where the platform gives
+    /// only a friendly name, on that.
+    /// </summary>
+    /// <exception cref="NotSupportedException">Thrown when the curve is not nistP256, nistP384 or nistP521.</exception>
+    public static Curve GetCurve(ECCurve curve)
+    {
+        if (curve.IsNamed) {
+            foreach (var candidate in (Curve[])[P256, P384, P521]) {
+                var named = candidate.NamedCurve.Oid;
+                if ((curve.Oid.Value != null && curve.Oid.Value == named.Value)
+                    || String.Equals(curve.Oid.FriendlyName, named.FriendlyName, StringComparison.OrdinalIgnoreCase)) {
+                    return candidate;
+                }
+            }
+        }
+
+        var name = curve.IsNamed ? curve.Oid.FriendlyName ?? curve.Oid.Value : "explicit";
+        throw new NotSupportedException($"SSH supports ECDSA keys on nistP256, nistP384 and nistP521 only, not {name}");
+    }
+}

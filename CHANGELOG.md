@@ -13,6 +13,10 @@ release rather than record it as it happened.
 
 ## [Unreleased]
 
+### Added
+
+- `FluentCertificates.Ssh` package with `SshKey` (RSA, ECDSA and Ed25519 keys and SSH signatures) and `SshPublicKey` (OpenSSH public key parsing, formatting and SHA-256 fingerprints).
+
 ## [0.28.0] - 2026-12-09
 
 ### Changed

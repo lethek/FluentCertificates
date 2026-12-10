@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IsAotCompatible>true</IsAotCompatible>
+    <RootNamespace>FluentCertificates</RootNamespace>
+
+    <Authors>Michael Monsour</Authors>
+    <Copyright>Copyright © Michael Monsour 2026</Copyright>
+    <Description>FluentCertificates.Ssh is part of the FluentCertificates package. This library provides OpenSSH keys and public key parsing and formatting. It is not included in the top-level FluentCertificates package.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageTags>certificate;certs;fluent;ssh;openssh;ed25519;ecdsa;rsa</PackageTags>
+    <PackageProjectUrl>https://github.com/lethek/FluentCertificates</PackageProjectUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
+    <RepositoryUrl>https://github.com/lethek/FluentCertificates</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="LINQPadQuery" />
+    <InternalsVisibleTo Include="FluentCertificates.Ssh.Tests" />
+  </ItemGroup>
+
+  <!-- NSec 26.x targets net9.0 only, so net8.0 stays on 25.4.0, the last release with a net8.0 build -->
+  <Choose>
+    <When Condition="'$(TargetFramework)' == 'net8.0'">
+      <ItemGroup>
+        <PackageReference Include="NSec.Cryptography" Version="25.4.0" />
+      </ItemGroup>
+    </When>
+    <Otherwise>
+      <ItemGroup>
+        <PackageReference Include="NSec.Cryptography" Version="26.4.0" />
+      </ItemGroup>
+    </Otherwise>
+  </Choose>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" Visible="false" PackagePath="" />
+    <None Include="..\..\assets\icon.png" Pack="true" Visible="false" PackagePath="" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FluentCertificates.Extensions\FluentCertificates.Extensions.csproj" />
+  </ItemGroup>
+
+</Project>

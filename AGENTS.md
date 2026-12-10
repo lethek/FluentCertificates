@@ -3,8 +3,13 @@
 ## Project overview
 
 FluentCertificates is a .NET library for X.509 certificate creation, discovery and export, published as
-five NuGet packages from `src/`. Every project under `src/` is published; there are no internal-only
+six NuGet packages from `src/`. Every project under `src/` is published; there are no internal-only
 projects.
+
+The top-level `FluentCertificates` package aggregates `Builder`, `Extensions` and `Finder`. It must not
+reference `FluentCertificates.Ssh`, which depends on NSec and its native libsodium for Ed25519; callers
+install `Ssh` explicitly. NSec 26.x builds for net9.0 only, so `Ssh` takes NSec 25.4.0 on net8.0. NSec
+types stay out of the public API.
 
 All code uses the root namespace `FluentCertificates` regardless of which package it is in.
 
@@ -154,7 +159,8 @@ to the config.
    `using`. Check this whenever adding such a call.
 
 `CertificateKey` owns the key it wraps, so dispose it rather than anything reached through
-`AsAsymmetricAlgorithm` / `AsMLDsa`.
+`AsAsymmetricAlgorithm` / `AsMLDsa`. `SshKey` follows the same rules: it owns the `CertificateKey` or
+NSec key it wraps.
 
 `FilterPrivateKeys` and `X509ChainBuilder.Export()` are the exceptions: both emit a mix of caller-owned
 originals and library-created copies that the caller cannot tell apart, so their elements must not be
