@@ -13,7 +13,7 @@
 
     <Authors>Michael Monsour</Authors>
     <Copyright>Copyright © Michael Monsour 2026</Copyright>
-    <Description>FluentCertificates.Ssh is part of the FluentCertificates package. This library provides OpenSSH keys and public key parsing and formatting. It is not included in the top-level FluentCertificates package.</Description>
+    <Description>FluentCertificates.Ssh is part of the FluentCertificates package. This library provides OpenSSH keys, public key parsing and formatting, user and host certificate issuing, parsing and verification, and key revocation lists. It is not included in the top-level FluentCertificates package.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageTags>certificate;certs;fluent;ssh;openssh;ed25519;ecdsa;rsa</PackageTags>
     <PackageProjectUrl>https://github.com/lethek/FluentCertificates</PackageProjectUrl>

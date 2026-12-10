@@ -2,7 +2,8 @@
 
 ## Project overview
 
-FluentCertificates is a .NET library for X.509 certificate creation, discovery and export, published as
+FluentCertificates is a .NET library for X.509 certificate creation, discovery and export, and for
+OpenSSH keys, certificates and key revocation lists, published as
 six NuGet packages from `src/`. Every project under `src/` is published; there are no internal-only
 projects.
 
