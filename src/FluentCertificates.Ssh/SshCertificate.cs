@@ -27,18 +27,19 @@ public sealed class SshCertificate : IDisposable
     {
         var reader = new SshReader(rawData);
         KeyType = reader.ReadUtf8String();
-        if (!KeyType.EndsWith(SshKeyTypes.CertificateSuffix, StringComparison.Ordinal)) {
-            throw new NotSupportedException($"'{KeyType}' is not an OpenSSH certificate key type");
+        var publicKeyType = SshKeyTypes.GetCertifiedKeyType(KeyType);
+        if (publicKeyType == null) {
+            if (KeyType.EndsWith(SshKeyTypes.CertificateSuffix, StringComparison.Ordinal)) {
+                SshKeyTypes.ThrowIfUnsupported(KeyType[..^SshKeyTypes.CertificateSuffix.Length]);
+            }
+            throw new NotSupportedException($"'{KeyType}' is not a supported OpenSSH certificate key type");
         }
-
-        var publicKeyType = KeyType[..^SshKeyTypes.CertificateSuffix.Length];
-        SshKeyTypes.ThrowIfUnsupported(publicKeyType);
 
         reader.ReadString(); //The nonce
         //The subject key's fields follow the nonce as they follow the key type in a plain public key blob
         var publicKey = new SshWriter();
         publicKey.WriteString(publicKeyType);
-        for (var i = publicKeyType == SshKeyTypes.Ed25519 ? 1 : 2; i > 0; i--) {
+        for (var i = SshKeyTypes.GetPublicKeyFieldCount(publicKeyType); i > 0; i--) {
             publicKey.WriteString(reader.ReadString());
         }
         PublicKey = SshPublicKey.FromBlob(publicKey.GetBytes(), null);
@@ -73,7 +74,10 @@ public sealed class SshCertificate : IDisposable
     }
 
 
-    /// <summary>Gets the certificate key type, such as <c>ssh-ed25519-cert-v01@openssh.com</c>.</summary>
+    /// <summary>
+    /// Gets the certificate key type, such as <c>ssh-ed25519-cert-v01@openssh.com</c>, or
+    /// <c>ssh-mldsa44-ed25519-cert</c> for a hybrid key.
+    /// </summary>
     public string KeyType { get; }
 
 
@@ -220,6 +224,10 @@ public sealed class SshCertificate : IDisposable
     /// <see cref="SshPublicKey.Verify"/> does not accept, such as SHA-1 <c>ssh-rsa</c>.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="certificateAuthority"/> is <see langword="null"/>.</exception>
+    /// <exception cref="PlatformNotSupportedException">
+    /// Thrown when the CA is an <c>ssh-mldsa44-ed25519</c> key and ML-DSA-44 is not available. See
+    /// <see cref="SshPublicKey.Verify"/>.
+    /// </exception>
     public bool VerifySignature(SshPublicKey certificateAuthority)
     {
         ArgumentNullException.ThrowIfNull(certificateAuthority);
