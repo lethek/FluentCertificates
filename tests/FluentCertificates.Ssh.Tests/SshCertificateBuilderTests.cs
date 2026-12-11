@@ -6,8 +6,8 @@ namespace FluentCertificates;
 
 public class SshCertificateBuilderTests
 {
-    private static readonly SshKey Ca = SshKey.CreateEd25519();
-    private static readonly SshKey Subject = SshKey.CreateEd25519();
+    private static readonly SshKey Ca = SshKey.Create(SshKeyAlgorithm.Ed25519);
+    private static readonly SshKey Subject = SshKey.Create(SshKeyAlgorithm.Ed25519);
 
 
     private static SshCertificateBuilder CreateBuilder()
@@ -350,10 +350,23 @@ public class SshCertificateBuilderTests
     {
         using var certificate = new SshCertificateBuilder()
             .SetCertificateAuthority(Ca)
-            .SetKeyAlgorithm(KeyAlgorithm.ECDsa(ECCurve.NamedCurves.nistP256))
+            .SetKeyAlgorithm(SshKeyAlgorithm.ECDsaP256)
             .Create();
 
         await Assert.That(certificate.Key!.PublicKey.KeyType).IsEqualTo("ecdsa-sha2-nistp256");
+        await Assert.That(CertificateFields.Decode(certificate).PublicKeyBlob).IsEquivalentTo(certificate.Key.PublicKey.Blob.ToArray(), CollectionOrdering.Matching);
+    }
+
+
+    [Test]
+    public async Task Create_WithEd25519Set_GeneratesAnEd25519Key()
+    {
+        using var certificate = new SshCertificateBuilder()
+            .SetCertificateAuthority(Ca)
+            .SetKeyAlgorithm(SshKeyAlgorithm.Ed25519)
+            .Create();
+
+        await Assert.That(certificate.Key!.PublicKey.KeyType).IsEqualTo("ssh-ed25519");
         await Assert.That(CertificateFields.Decode(certificate).PublicKeyBlob).IsEquivalentTo(certificate.Key.PublicKey.Blob.ToArray(), CollectionOrdering.Matching);
     }
 
@@ -396,7 +409,7 @@ public class SshCertificateBuilderTests
     [Test]
     public async Task Create_WithAnRsaCa_SignsWithRsaSha2_512ByDefault()
     {
-        using var ca = SshKey.Create(KeyAlgorithm.RSA(2048));
+        using var ca = SshKey.Create(SshKeyAlgorithm.RSA(2048));
         var fields = CreateAndDecode(CreateBuilder().SetCertificateAuthority(ca));
 
         await Assert.That(ReadSignatureFormat(fields.Signature)).IsEqualTo("rsa-sha2-512");
@@ -407,7 +420,7 @@ public class SshCertificateBuilderTests
     [Test]
     public async Task SetRsaHashAlgorithm_Sha256_SignsWithRsaSha2_256()
     {
-        using var ca = SshKey.Create(KeyAlgorithm.RSA(2048));
+        using var ca = SshKey.Create(SshKeyAlgorithm.RSA(2048));
         var fields = CreateAndDecode(CreateBuilder().SetCertificateAuthority(ca).SetRsaHashAlgorithm(HashAlgorithmName.SHA256));
 
         await Assert.That(ReadSignatureFormat(fields.Signature)).IsEqualTo("rsa-sha2-256");

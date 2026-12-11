@@ -1537,9 +1537,9 @@ The package issues and parses OpenSSH user and host certificates, as OpenSSH's `
 ### Create a key
 
 ```csharp
-using var ed25519 = SshKey.CreateEd25519();
-using var ecdsa = SshKey.Create(KeyAlgorithm.ECDsa(ECCurve.NamedCurves.nistP256));
-using var rsa = SshKey.Create(KeyAlgorithm.RSA(3072));
+using var ed25519 = SshKey.Create(SshKeyAlgorithm.Ed25519);
+using var ecdsa = SshKey.Create(SshKeyAlgorithm.ECDsaP256);
+using var rsa = SshKey.Create(SshKeyAlgorithm.RSA(3072));
 
 //Wrapping a key you already hold hands it to the SshKey, which disposes it
 using var wrapped = new SshKey(new CertificateKey(ECDsa.Create(ECCurve.NamedCurves.nistP384)));
@@ -1547,9 +1547,9 @@ using var wrapped = new SshKey(new CertificateKey(ECDsa.Create(ECCurve.NamedCurv
 Console.WriteLine(ed25519.PublicKey);   //ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA...
 ```
 
-`SshKey.Create` takes the same `KeyAlgorithm` as `CertificateBuilder`. Ed25519 has its own method because
-`KeyAlgorithm` has no Ed25519 value. An RSA key signs with `rsa-sha2-512` unless told otherwise. It never
-signs with SHA-1 `ssh-rsa`.
+`SshKeyAlgorithm` names only key types OpenSSH supports: `Ed25519`, `ECDsaP256`, `ECDsaP384`, `ECDsaP521`,
+and `RSA(keyLength)`, which defaults to 4096 bits. An RSA key signs with `rsa-sha2-512` unless told
+otherwise. It never signs with SHA-1 `ssh-rsa`.
 
 ### Read a public key
 
@@ -1571,7 +1571,7 @@ Private keys are written and read as PKCS#8 PEM, either plain or encrypted with 
 and `ssh-keygen` load this format directly.
 
 ```csharp
-using var userCa = SshKey.CreateEd25519();
+using var userCa = SshKey.Create(SshKeyAlgorithm.Ed25519);
 
 File.WriteAllText("user_ca.pem", userCa.ExportEncryptedPkcs8PrivateKeyPem(
     "correct horse battery staple",
@@ -1618,9 +1618,8 @@ each certificate gets a random serial number. The key ID is a free-form label th
 ### Issue a certificate with a new key
 
 When no public key is set, `Create` generates a key pair and returns it in `SshCertificate.Key`. The key is
-ECDSA on nistp384, the same default as `CertificateBuilder`. `SetKeyAlgorithm` chooses an RSA key or another
-curve instead. For an Ed25519 key, create one with `SshKey.CreateEd25519()` and pass its public key to
-`SetPublicKey`.
+ECDSA on nistp384, the same default as `CertificateBuilder`. `SetKeyAlgorithm` chooses another, such as
+`SshKeyAlgorithm.Ed25519`.
 
 ```csharp
 using var cert = new SshCertificateBuilder()
@@ -1819,8 +1818,7 @@ things for `sshd`.
 
 * An `SshKey` owns the key it wraps and disposes it. `new SshKey(certificateKey)` hands your
   `CertificateKey` over to it.
-* Keys from `SshKey.Create`, `CreateEd25519`, `ImportFromPem` and `ImportFromEncryptedPem` are yours to
-  dispose.
+* Keys from `SshKey.Create`, `ImportFromPem` and `ImportFromEncryptedPem` are yours to dispose.
 * `SetCertificateAuthority` never disposes the CA key, whichever overload you use. A `CertificateKey` or
   `AsymmetricAlgorithm` passed to it stays yours.
 * An `SshCertificate` owns the key pair the builder generated for it, exposed as `Key`. Disposing the

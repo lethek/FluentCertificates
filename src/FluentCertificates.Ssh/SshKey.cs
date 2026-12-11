@@ -73,28 +73,19 @@ public sealed class SshKey : IDisposable
     }
 
 
-    /// <summary>Generates a new RSA or ECDSA key.</summary>
-    /// <param name="algorithm">
-    /// An RSA algorithm, or ECDSA on nistP256, nistP384 or nistP521. Use <see cref="CreateEd25519"/> for an
-    /// Ed25519 key.
-    /// </param>
+    /// <summary>Generates a new key.</summary>
+    /// <param name="algorithm">The algorithm to generate a key for.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="algorithm"/> is <see langword="null"/>.</exception>
-    /// <exception cref="NotSupportedException">Thrown when the algorithm is not one SSH supports.</exception>
-    public static SshKey Create(KeyAlgorithm algorithm)
+    public static SshKey Create(SshKeyAlgorithm algorithm)
     {
         ArgumentNullException.ThrowIfNull(algorithm);
 
-        return algorithm.Family switch {
-            KeyAlgorithmFamily.Rsa => new SshKey(new CertificateKey(RSA.Create(algorithm.KeyLength!.Value))),
-            KeyAlgorithmFamily.ECDsa => new SshKey(new CertificateKey(ECDsa.Create(SshKeyTypes.GetCurve(algorithm.Curve!.Value).NamedCurve))),
-            _ => throw SshKeyTypes.CreateUnsupportedAlgorithmException(algorithm.Name)
+        return algorithm.KeyType switch {
+            SshKeyTypes.Ed25519 => new SshKey(new NSecKey(NSecAlgorithm.Ed25519, new NSecKeyCreationParameters { ExportPolicy = Ed25519ExportPolicy })),
+            SshKeyTypes.Rsa => new SshKey(new CertificateKey(RSA.Create(algorithm.KeyLength!.Value))),
+            _ => new SshKey(new CertificateKey(ECDsa.Create(SshKeyTypes.GetCurve(algorithm.KeyType).NamedCurve)))
         };
     }
-
-
-    /// <summary>Generates a new Ed25519 key.</summary>
-    public static SshKey CreateEd25519()
-        => new(new NSecKey(NSecAlgorithm.Ed25519, new NSecKeyCreationParameters { ExportPolicy = Ed25519ExportPolicy }));
 
 
     /// <summary>

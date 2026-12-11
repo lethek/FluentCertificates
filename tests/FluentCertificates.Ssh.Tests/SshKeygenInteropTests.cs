@@ -64,7 +64,7 @@ public class SshKeygenInteropTests
     [Test]
     public async Task SshKeygen_VerifiesAnRsaSha256SignatureFromSshKey()
     {
-        using var key = SshKey.Create(KeyAlgorithm.RSA(2048));
+        using var key = SshKey.Create(SshKeyAlgorithm.RSA(2048));
 
         await AssertSshKeygenVerifiesAsync(key.PublicKey, data => key.Sign(data, HashAlgorithmName.SHA256));
     }

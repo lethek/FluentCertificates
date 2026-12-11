@@ -189,14 +189,14 @@ public class SshKrlInteropTests
 
     private sealed class Keys : IDisposable
     {
-        public SshKey Ca { get; } = SshKey.CreateEd25519();
-        public SshKey EcdsaCa { get; } = SshKey.Create(KeyAlgorithm.ECDsa(ECCurve.NamedCurves.nistP256));
-        public SshKey RevokedCa { get; } = SshKey.Create(KeyAlgorithm.RSA(2048));
-        public SshKey ExplicitKey { get; } = SshKey.CreateEd25519();
-        public SshKey Sha1Key { get; } = SshKey.Create(KeyAlgorithm.ECDsa(ECCurve.NamedCurves.nistP384));
-        public SshKey Sha256Key { get; } = SshKey.Create(KeyAlgorithm.RSA(2048));
-        public SshKey FingerprintKey { get; } = SshKey.Create(KeyAlgorithm.ECDsa(ECCurve.NamedCurves.nistP521));
-        public SshKey KeptKey { get; } = SshKey.CreateEd25519();
+        public SshKey Ca { get; } = SshKey.Create(SshKeyAlgorithm.Ed25519);
+        public SshKey EcdsaCa { get; } = SshKey.Create(SshKeyAlgorithm.ECDsaP256);
+        public SshKey RevokedCa { get; } = SshKey.Create(SshKeyAlgorithm.RSA(2048));
+        public SshKey ExplicitKey { get; } = SshKey.Create(SshKeyAlgorithm.Ed25519);
+        public SshKey Sha1Key { get; } = SshKey.Create(SshKeyAlgorithm.ECDsaP384);
+        public SshKey Sha256Key { get; } = SshKey.Create(SshKeyAlgorithm.RSA(2048));
+        public SshKey FingerprintKey { get; } = SshKey.Create(SshKeyAlgorithm.ECDsaP521);
+        public SshKey KeptKey { get; } = SshKey.Create(SshKeyAlgorithm.Ed25519);
 
         public void Dispose()
         {

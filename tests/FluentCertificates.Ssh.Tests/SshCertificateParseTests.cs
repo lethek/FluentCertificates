@@ -113,7 +113,7 @@ public class SshCertificateParseTests
         var notAfter = new DateTimeOffset(2026, 9, 8, 7, 6, 5, TimeSpan.Zero);
         using var created = new SshCertificateBuilder()
             .SetCertificateAuthority(ca)
-            .SetKeyAlgorithm(KeyAlgorithm.ECDsa())
+            .SetKeyAlgorithm(SshKeyAlgorithm.ECDsaP384)
             .SetCertificateType(SshCertificateType.Host)
             .SetKeyId("round trip")
             .SetSerial(UInt64.MaxValue)
@@ -387,8 +387,8 @@ public class SshCertificateParseTests
         => await Assert.That(() => SshCertificate.Parse(line)).Throws<FormatException>();
 
 
-    internal static readonly SshKey Ca = SshKey.CreateEd25519();
-    private static readonly SshKey Subject = SshKey.CreateEd25519();
+    internal static readonly SshKey Ca = SshKey.Create(SshKeyAlgorithm.Ed25519);
+    private static readonly SshKey Subject = SshKey.Create(SshKeyAlgorithm.Ed25519);
 
 
     /// <summary>Writes a certificate field by field, as <c>PROTOCOL.certkeys</c> lays it out, and signs it with <see cref="Ca"/>.</summary>

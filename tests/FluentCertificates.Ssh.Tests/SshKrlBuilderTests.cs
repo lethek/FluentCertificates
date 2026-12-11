@@ -7,8 +7,8 @@ public class SshKrlBuilderTests
     [Test]
     public async Task Create_RevokingASerial_RevokesThatCertificateFromThatCaOnly()
     {
-        using var ca = SshKey.CreateEd25519();
-        using var otherCa = SshKey.CreateEd25519();
+        using var ca = SshKey.Create(SshKeyAlgorithm.Ed25519);
+        using var otherCa = SshKey.Create(SshKeyAlgorithm.Ed25519);
 
         var krl = new SshKrlBuilder()
             .AddRevokedSerial(ca.PublicKey, 5)
@@ -56,7 +56,7 @@ public class SshKrlBuilderTests
     [Test]
     public async Task Create_RevokingSerialsUpToTheLargest_RevokesTheLargest()
     {
-        using var ca = SshKey.CreateEd25519();
+        using var ca = SshKey.Create(SshKeyAlgorithm.Ed25519);
         var krl = new SshKrlBuilder()
             .AddRevokedSerials(ca.PublicKey, UInt64.MaxValue - 1, UInt64.MaxValue)
             .Create();
@@ -72,7 +72,7 @@ public class SshKrlBuilderTests
     [Test]
     public async Task AddRevokedSerial_Zero_IsRefused()
     {
-        using var ca = SshKey.CreateEd25519();
+        using var ca = SshKey.Create(SshKeyAlgorithm.Ed25519);
         var builder = new SshKrlBuilder();
 
         await Assert.That(() => builder.AddRevokedSerial(ca.PublicKey, 0)).Throws<ArgumentOutOfRangeException>();
@@ -111,7 +111,7 @@ public class SshKrlBuilderTests
     [Test]
     public async Task AddRevokedFingerprint_WithAnUnsupportedHash_IsRefused()
     {
-        using var key = SshKey.CreateEd25519();
+        using var key = SshKey.Create(SshKeyAlgorithm.Ed25519);
 
         await Assert.That(() => new SshKrlBuilder().AddRevokedFingerprint(key.PublicKey, HashAlgorithmName.SHA512)).Throws<ArgumentException>();
     }
@@ -120,8 +120,8 @@ public class SshKrlBuilderTests
     [Test]
     public async Task AddRevokedFingerprint_FromAPaddedSha1String_RevokesTheKey()
     {
-        using var key = SshKey.CreateEd25519();
-        using var other = SshKey.CreateEd25519();
+        using var key = SshKey.Create(SshKeyAlgorithm.Ed25519);
+        using var other = SshKey.Create(SshKeyAlgorithm.Ed25519);
         var fingerprint = "SHA1:" + Convert.ToBase64String(SHA1.HashData(key.PublicKey.Blob.Span));
 
         var krl = new SshKrlBuilder().AddRevokedFingerprint(fingerprint).Create();
@@ -134,7 +134,7 @@ public class SshKrlBuilderTests
     [Test]
     public async Task Create_ALongRunOfSerials_StaysSmall()
     {
-        using var ca = SshKey.CreateEd25519();
+        using var ca = SshKey.Create(SshKeyAlgorithm.Ed25519);
         var empty = GetCaSectionSize(new SshKrlBuilder(), ca);
 
         var size = GetCaSectionSize(new SshKrlBuilder().AddRevokedSerials(ca.PublicKey, 1, 1_000_000), ca);
@@ -147,7 +147,7 @@ public class SshKrlBuilderTests
     [Test]
     public async Task Create_DenseScatteredSerials_StaySmallerThanAList()
     {
-        using var ca = SshKey.CreateEd25519();
+        using var ca = SshKey.Create(SshKeyAlgorithm.Ed25519);
         var builder = Enumerable.Range(0, 1000).Aggregate(new SshKrlBuilder(), (b, i) => b.AddRevokedSerial(ca.PublicKey, 1 + 2 * (ulong)i));
         var empty = GetCaSectionSize(new SshKrlBuilder(), ca);
 
@@ -161,8 +161,8 @@ public class SshKrlBuilderTests
     [Test]
     public async Task Create_RevokingTheSameThingsTwice_WritesThemOnce()
     {
-        using var ca = SshKey.CreateEd25519();
-        using var key = SshKey.CreateEd25519();
+        using var ca = SshKey.Create(SshKeyAlgorithm.Ed25519);
+        using var key = SshKey.Create(SshKeyAlgorithm.Ed25519);
         SshKrlBuilder Revoke(SshKrlBuilder builder)
             => builder
                 .AddRevokedSerials(ca.PublicKey, 10, 20)
@@ -181,7 +181,7 @@ public class SshKrlBuilderTests
     [Test]
     public async Task Builder_IsImmutable()
     {
-        using var ca = SshKey.CreateEd25519();
+        using var ca = SshKey.Create(SshKeyAlgorithm.Ed25519);
         using var certificate = IssueCertificate(ca, 5);
         var original = new SshKrlBuilder();
 

@@ -7,11 +7,11 @@ public class SshKeyTests
 {
     public static IEnumerable<Func<(Func<SshKey> Create, string KeyType, string SignatureFormat)>> Keys()
     {
-        yield return () => (() => SshKey.Create(KeyAlgorithm.RSA(2048)), "ssh-rsa", "rsa-sha2-512");
-        yield return () => (() => SshKey.Create(KeyAlgorithm.ECDsa(ECCurve.NamedCurves.nistP256)), "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp256");
-        yield return () => (() => SshKey.Create(KeyAlgorithm.ECDsa(ECCurve.NamedCurves.nistP384)), "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp384");
-        yield return () => (() => SshKey.Create(KeyAlgorithm.ECDsa(ECCurve.NamedCurves.nistP521)), "ecdsa-sha2-nistp521", "ecdsa-sha2-nistp521");
-        yield return () => (SshKey.CreateEd25519, "ssh-ed25519", "ssh-ed25519");
+        yield return () => (() => SshKey.Create(SshKeyAlgorithm.RSA(2048)), "ssh-rsa", "rsa-sha2-512");
+        yield return () => (() => SshKey.Create(SshKeyAlgorithm.ECDsaP256), "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp256");
+        yield return () => (() => SshKey.Create(SshKeyAlgorithm.ECDsaP384), "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp384");
+        yield return () => (() => SshKey.Create(SshKeyAlgorithm.ECDsaP521), "ecdsa-sha2-nistp521", "ecdsa-sha2-nistp521");
+        yield return () => (() => SshKey.Create(SshKeyAlgorithm.Ed25519), "ssh-ed25519", "ssh-ed25519");
     }
 
 
@@ -47,7 +47,7 @@ public class SshKeyTests
     [Arguments("SHA512", "rsa-sha2-512")]
     public async Task Sign_WithAnRsaHash_UsesTheMatchingRsaSha2Format(string hash, string signatureFormat)
     {
-        using var key = SshKey.Create(KeyAlgorithm.RSA(2048));
+        using var key = SshKey.Create(SshKeyAlgorithm.RSA(2048));
 
         var signature = key.Sign("data"u8, new HashAlgorithmName(hash));
 
@@ -62,7 +62,7 @@ public class SshKeyTests
     [Arguments("SHA384")]
     public async Task Sign_WithAnRsaHashOtherThanSha256OrSha512_Throws(string hash)
     {
-        using var key = SshKey.Create(KeyAlgorithm.RSA(2048));
+        using var key = SshKey.Create(SshKeyAlgorithm.RSA(2048));
 
         await Assert.That(() => key.Sign("data"u8, new HashAlgorithmName(hash))).Throws<ArgumentException>();
     }
@@ -71,7 +71,7 @@ public class SshKeyTests
     [Test]
     public async Task Sign_WithAnRsaHash_ThrowsForANonRsaKey()
     {
-        using var key = SshKey.CreateEd25519();
+        using var key = SshKey.Create(SshKeyAlgorithm.Ed25519);
 
         await Assert.That(() => key.Sign("data"u8, HashAlgorithmName.SHA256)).Throws<InvalidOperationException>();
     }
@@ -95,8 +95,8 @@ public class SshKeyTests
     [Test]
     public async Task Verify_RefusesASignatureFromAnotherKeyType()
     {
-        using var p256 = SshKey.Create(KeyAlgorithm.ECDsa(ECCurve.NamedCurves.nistP256));
-        using var p384 = SshKey.Create(KeyAlgorithm.ECDsa(ECCurve.NamedCurves.nistP384));
+        using var p256 = SshKey.Create(SshKeyAlgorithm.ECDsaP256);
+        using var p384 = SshKey.Create(SshKeyAlgorithm.ECDsaP384);
 
         await Assert.That(p384.Verify("data"u8, p256.Sign("data"u8))).IsFalse();
     }
@@ -107,17 +107,9 @@ public class SshKeyTests
     [Arguments(new byte[] { 0, 0, 0, 0xff })]
     public async Task Verify_ReturnsFalseForAMalformedSignature(byte[] signature)
     {
-        using var key = SshKey.CreateEd25519();
+        using var key = SshKey.Create(SshKeyAlgorithm.Ed25519);
 
         await Assert.That(key.Verify("data"u8, signature)).IsFalse();
-    }
-
-
-    [Test]
-    public async Task Create_RefusesAnUnsupportedAlgorithm()
-    {
-        await Assert.That(() => SshKey.Create(KeyAlgorithm.ECDsa(ECCurve.NamedCurves.brainpoolP256r1))).Throws<NotSupportedException>();
-        await Assert.That(() => SshKey.Create(KeyAlgorithm.ECDiffieHellman())).Throws<NotSupportedException>();
     }
 
 

@@ -30,7 +30,7 @@ internal static class SshKeygen
             return false;
         }
 
-        using var key = SshKey.CreateEd25519();
+        using var key = SshKey.Create(SshKeyAlgorithm.Ed25519);
         using var directory = new TemporaryDirectory();
         var path = directory.WritePrivateKey("probe.pem", key.ExportPkcs8PrivateKeyPem());
 

@@ -26,7 +26,7 @@ public class SshKrlTests
     [Test]
     public async Task Load_ABitmap_RevokesTheSerialsItsBitsName()
     {
-        using var ca = SshKey.CreateEd25519();
+        using var ca = SshKey.Create(SshKeyAlgorithm.Ed25519);
         //Bit N from the least significant bit revokes 10 + N: 0x0105 sets bits 0, 2 and 8
         var krl = SshKrl.Load(GetKrl(GetCertificateSection(ca.PublicKey, SshKrl.SerialBitmap, data => {
             data.WriteUInt64(10);
@@ -48,7 +48,7 @@ public class SshKrlTests
     [Test]
     public async Task Load_SkipsASignatureSectionUnverified()
     {
-        using var ca = SshKey.CreateEd25519();
+        using var ca = SshKey.Create(SshKeyAlgorithm.Ed25519);
         using var certificate = SshKrlBuilderTests.IssueCertificate(ca, 7);
         var serial = GetCertificateSection(ca.PublicKey, SshKrl.SerialList, data => data.WriteUInt64(7));
 
@@ -132,7 +132,7 @@ public class SshKrlTests
     [MethodDataSource(nameof(MalformedKrls))]
     public async Task Load_RefusesWhatOpenSshRefuses(string name, Func<SshPublicKey, byte[]> createKrl)
     {
-        using var ca = SshKey.CreateEd25519();
+        using var ca = SshKey.Create(SshKeyAlgorithm.Ed25519);
         var data = createKrl(ca.PublicKey);
 
         await Assert.That(() => SshKrl.Load(data)).Throws<FormatException>();
@@ -157,7 +157,7 @@ public class SshKrlTests
     public async Task Load_BitmapOf2048BytesAfterALeadingZero_RevokesItsTopSerial()
     {
         //OpenSSH accepts a 2048-byte bitmap with the zero byte its top bit set needs, and nothing larger
-        using var ca = SshKey.CreateEd25519();
+        using var ca = SshKey.Create(SshKeyAlgorithm.Ed25519);
         var data = GetKrl(GetCertificateSection(ca.PublicKey, SshKrl.SerialBitmap, bitmap => {
             bitmap.WriteUInt64(1);
             bitmap.WriteString([0x00, 0x80, ..new byte[2047]]);

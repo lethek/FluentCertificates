@@ -76,9 +76,9 @@ public record SshCertificateBuilder
 
     /// <summary>
     /// Gets the algorithm of the key pair generated when no <see cref="PublicKey"/> is set, or
-    /// <see langword="null"/> for ECDSA on nistP384, the library's default.
+    /// <see langword="null"/> for <see cref="SshKeyAlgorithm.ECDsaP384"/>, the library's default.
     /// </summary>
-    public KeyAlgorithm? KeyAlgorithm { get; init; }
+    public SshKeyAlgorithm? KeyAlgorithm { get; init; }
 
     /// <summary>
     /// Gets the hash an RSA certificate authority signs with, or <see langword="null"/> for SHA-512
@@ -298,28 +298,15 @@ public record SshCertificateBuilder
 
 
     /// <summary>
-    /// Sets the algorithm of the key pair generated when no public key is set. Without this, an ECDSA key on
-    /// nistP384 is generated. For an Ed25519 key, create one with <see cref="SshKey.CreateEd25519"/> and pass
-    /// its public key to <see cref="SetPublicKey(SshPublicKey)"/>.
+    /// Sets the algorithm of the key pair generated when no public key is set. Without this, an
+    /// <see cref="SshKeyAlgorithm.ECDsaP384"/> key is generated.
     /// </summary>
-    /// <param name="algorithm">An RSA algorithm, or ECDSA on nistP256, nistP384 or nistP521.</param>
+    /// <param name="algorithm">The algorithm to generate a key for.</param>
     /// <returns>A new instance of <see cref="SshCertificateBuilder"/> with the specified key algorithm.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="algorithm"/> is <see langword="null"/>.</exception>
-    /// <exception cref="NotSupportedException">Thrown when the algorithm is not one SSH supports.</exception>
-    public SshCertificateBuilder SetKeyAlgorithm(KeyAlgorithm algorithm)
+    public SshCertificateBuilder SetKeyAlgorithm(SshKeyAlgorithm algorithm)
     {
         ArgumentNullException.ThrowIfNull(algorithm);
-
-        switch (algorithm.Family) {
-            case KeyAlgorithmFamily.Rsa:
-                break;
-            case KeyAlgorithmFamily.ECDsa:
-                SshKeyTypes.GetCurve(algorithm.Curve!.Value);
-                break;
-            default:
-                throw SshKeyTypes.CreateUnsupportedAlgorithmException(algorithm.Name);
-        }
-
         return this with { KeyAlgorithm = algorithm };
     }
 
@@ -433,7 +420,7 @@ public record SshCertificateBuilder
 
 
     private SshKey GenerateKey()
-        => SshKey.Create(KeyAlgorithm ?? KeyAlgorithm.ECDsa());
+        => SshKey.Create(KeyAlgorithm ?? SshKeyAlgorithm.ECDsaP384);
 
 
     private static ulong GetUnixSeconds(DateTimeOffset? time, ulong unbounded)

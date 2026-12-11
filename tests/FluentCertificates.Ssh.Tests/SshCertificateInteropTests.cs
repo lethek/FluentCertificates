@@ -60,7 +60,7 @@ public class SshCertificateInteropTests
     [Test]
     public async Task SshKeygen_ListsAHostCertificateValidForever()
     {
-        using var ca = SshKey.CreateEd25519();
+        using var ca = SshKey.Create(SshKeyAlgorithm.Ed25519);
         using var certificate = new SshCertificateBuilder()
             .SetCertificateAuthority(ca)
             .SetCertificateType(SshCertificateType.Host)
@@ -81,7 +81,7 @@ public class SshCertificateInteropTests
     [Test]
     public async Task SshKeygen_ListsArbitraryOptionsAsItWritesThemItself()
     {
-        using var ca = SshKey.CreateEd25519();
+        using var ca = SshKey.Create(SshKeyAlgorithm.Ed25519);
         using var certificate = new SshCertificateBuilder()
             .SetCertificateAuthority(ca)
             .AddCriticalOption("crit@example.com", "cv")
@@ -103,7 +103,7 @@ public class SshCertificateInteropTests
     [Test]
     public async Task SshKeygen_ListsAnRsaSha256Signature()
     {
-        using var ca = SshKey.Create(KeyAlgorithm.RSA(2048));
+        using var ca = SshKey.Create(SshKeyAlgorithm.RSA(2048));
         using var certificate = new SshCertificateBuilder()
             .SetCertificateAuthority(ca)
             .SetRsaHashAlgorithm(HashAlgorithmName.SHA256)

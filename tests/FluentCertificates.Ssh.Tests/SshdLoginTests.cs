@@ -17,7 +17,7 @@ public class SshdLoginTests
     public async Task UserAndHostCertificates_AreAcceptedBySshdAndSsh(Func<SshKey> createUserCa, string keyType, string signatureFormat)
     {
         using var userCa = createUserCa();
-        using var hostCa = SshKey.CreateEd25519();
+        using var hostCa = SshKey.Create(SshKeyAlgorithm.Ed25519);
         await using var sshd = await SshdContainer.StartAsync();
 
         await IssueHostCertificateAsync(sshd, hostCa);
@@ -34,7 +34,7 @@ public class SshdLoginTests
     [Test]
     public async Task UserCertificate_SignedWithRsaSha2_256_IsAcceptedBySshd()
     {
-        using var userCa = SshKey.Create(KeyAlgorithm.RSA(2048));
+        using var userCa = SshKey.Create(SshKeyAlgorithm.RSA(2048));
         await using var sshd = await SshdContainer.StartAsync();
 
         await IssueUserCertificateAsync(sshd, new SshCertificateBuilder()
@@ -52,8 +52,8 @@ public class SshdLoginTests
     [Test]
     public async Task UserCertificate_FromACaSshdDoesNotTrust_IsRefused()
     {
-        using var userCa = SshKey.CreateEd25519();
-        using var otherCa = SshKey.CreateEd25519();
+        using var userCa = SshKey.Create(SshKeyAlgorithm.Ed25519);
+        using var otherCa = SshKey.Create(SshKeyAlgorithm.Ed25519);
         await using var sshd = await SshdContainer.StartAsync();
 
         await IssueUserCertificateAsync(sshd, new SshCertificateBuilder().SetCertificateAuthority(otherCa));
@@ -68,9 +68,9 @@ public class SshdLoginTests
     [Test]
     public async Task HostCertificate_FromACaTheClientDoesNotTrust_IsRefused()
     {
-        using var userCa = SshKey.CreateEd25519();
-        using var hostCa = SshKey.CreateEd25519();
-        using var otherCa = SshKey.CreateEd25519();
+        using var userCa = SshKey.Create(SshKeyAlgorithm.Ed25519);
+        using var hostCa = SshKey.Create(SshKeyAlgorithm.Ed25519);
+        using var otherCa = SshKey.Create(SshKeyAlgorithm.Ed25519);
         await using var sshd = await SshdContainer.StartAsync();
 
         await IssueHostCertificateAsync(sshd, hostCa);
@@ -87,7 +87,7 @@ public class SshdLoginTests
     [Test]
     public async Task GeneratedKey_ExportedAsPkcs8_LogsInWithItsCertificate()
     {
-        using var userCa = SshKey.CreateEd25519();
+        using var userCa = SshKey.Create(SshKeyAlgorithm.Ed25519);
         using var certificate = new SshCertificateBuilder()
             .SetCertificateAuthority(userCa)
             .AddPrincipal(SshdContainer.User)
@@ -110,7 +110,7 @@ public class SshdLoginTests
     public async Task UserCertificate_RevokedInABuilderKrl_IsRefusedWhileAnotherIsAccepted()
     {
         const string revokedIdentityPath = "/root/revoked";
-        using var userCa = SshKey.CreateEd25519();
+        using var userCa = SshKey.Create(SshKeyAlgorithm.Ed25519);
         await using var sshd = await SshdContainer.StartAsync();
 
         await IssueUserCertificateAsync(sshd, new SshCertificateBuilder().SetCertificateAuthority(userCa).SetSerial(1));

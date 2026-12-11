@@ -35,7 +35,7 @@ public class SshKeyPemTests
     [Test]
     public async Task ImportFromEncryptedPem_ThrowsForTheWrongPassword()
     {
-        using var original = SshKey.CreateEd25519();
+        using var original = SshKey.Create(SshKeyAlgorithm.Ed25519);
         var pem = original.ExportEncryptedPkcs8PrivateKeyPem(Password, new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 1000));
 
         await Assert.That(() => SshKey.ImportFromEncryptedPem(pem, "wrong password")).Throws<CryptographicException>();
@@ -45,7 +45,7 @@ public class SshKeyPemTests
     [Test]
     public async Task ImportFromPem_SkipsOtherBlocksBeforeThePrivateKey()
     {
-        using var original = SshKey.Create(KeyAlgorithm.ECDsa(ECCurve.NamedCurves.nistP256));
+        using var original = SshKey.Create(SshKeyAlgorithm.ECDsaP256);
         using var other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var pem = other.ExportSubjectPublicKeyInfoPem() + "\n" + original.ExportPkcs8PrivateKeyPem();
 
@@ -58,7 +58,7 @@ public class SshKeyPemTests
     [Test]
     public async Task ImportFromPem_ThrowsForAnEncryptedKey()
     {
-        using var original = SshKey.CreateEd25519();
+        using var original = SshKey.Create(SshKeyAlgorithm.Ed25519);
         var pem = original.ExportEncryptedPkcs8PrivateKeyPem(Password, new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 1000));
 
         await Assert.That(() => SshKey.ImportFromPem(pem)).Throws<ArgumentException>();
@@ -68,7 +68,7 @@ public class SshKeyPemTests
     [Test]
     public async Task ImportFromEncryptedPem_ThrowsForAnUnencryptedKey()
     {
-        using var original = SshKey.CreateEd25519();
+        using var original = SshKey.Create(SshKeyAlgorithm.Ed25519);
 
         await Assert.That(() => SshKey.ImportFromEncryptedPem(original.ExportPkcs8PrivateKeyPem(), Password)).Throws<ArgumentException>();
     }
