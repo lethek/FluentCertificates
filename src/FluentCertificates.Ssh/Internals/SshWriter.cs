@@ -9,8 +9,22 @@ namespace FluentCertificates;
 /// <summary>
 /// Writes the SSH wire data types defined in RFC 4251 s5.
 /// </summary>
-internal sealed class SshWriter
+/// <param name="initialCapacity">
+/// The bytes to reserve. A buffer that never has to grow leaves no copy of its contents behind, so a writer
+/// for secret data reserves all it will need and is cleared with <see cref="Clear"/>.
+/// </param>
+internal sealed class SshWriter(int initialCapacity = 256)
 {
+    /// <summary>Gets what has been written so far, without copying it.</summary>
+    public ReadOnlySpan<byte> WrittenSpan => _buffer.WrittenSpan;
+
+
+    /// <summary>Zeroes what has been written and starts again.</summary>
+    public void Clear()
+        => _buffer.Clear();
+
+
+
     public void WriteByte(byte value)
         => _buffer.Write([value]);
 
@@ -84,5 +98,5 @@ internal sealed class SshWriter
         => _buffer.WrittenSpan.ToArray();
 
 
-    private readonly ArrayBufferWriter<byte> _buffer = new();
+    private readonly ArrayBufferWriter<byte> _buffer = new(initialCapacity);
 }

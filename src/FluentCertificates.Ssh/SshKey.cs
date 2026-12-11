@@ -62,7 +62,7 @@ public sealed class SshKey : IDisposable
     }
 
 
-    private SshKey(NSecKey key)
+    internal SshKey(NSecKey key)
     {
         var writer = new SshWriter();
         writer.WriteString(SshKeyTypes.Ed25519);
@@ -89,51 +89,79 @@ public sealed class SshKey : IDisposable
 
 
     /// <summary>
-    /// Imports an RSA, ECDSA or Ed25519 private key from the first unencrypted PKCS#8 <c>PRIVATE KEY</c> block
-    /// in <paramref name="input"/>, as <see cref="ExportPkcs8PrivateKeyPem"/> and <c>openssl genpkey</c> write it.
-    /// Other PEM blocks are skipped. OpenSSH's own <c>OPENSSH PRIVATE KEY</c> format is not read.
+    /// Imports an RSA, ECDSA or Ed25519 private key from the first block in <paramref name="input"/> that is
+    /// either an unencrypted PKCS#8 <c>PRIVATE KEY</c>, as <see cref="ExportPkcs8PrivateKeyPem"/> and
+    /// <c>openssl genpkey</c> write it, or an unencrypted <c>OPENSSH PRIVATE KEY</c>, as
+    /// <see cref="ExportOpenSshPrivateKeyPem"/> and <c>ssh-keygen</c> without a passphrase write it. Other PEM
+    /// blocks are skipped. An OpenSSH key's comment is discarded.
     /// </summary>
     /// <param name="input">The PEM text.</param>
     /// <returns>A new key, which the caller owns and must dispose.</returns>
-    /// <exception cref="ArgumentException">Thrown when <paramref name="input"/> holds no <c>PRIVATE KEY</c> block.</exception>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <paramref name="input"/> holds neither block, or the <c>OPENSSH PRIVATE KEY</c> block is encrypted.
+    /// </exception>
     /// <exception cref="CryptographicException">Thrown when the block is not a well-formed private key.</exception>
-    /// <exception cref="NotSupportedException">Thrown when the key is of a type or curve SSH does not support.</exception>
+    /// <exception cref="NotSupportedException">
+    /// Thrown when the key is of a type or curve SSH does not support, or the <c>OPENSSH PRIVATE KEY</c> block
+    /// holds more than one key.
+    /// </exception>
     public static SshKey ImportFromPem(ReadOnlySpan<char> input)
     {
-        var pkcs8 = DecodePemBlock(input, PrivateKeyLabel)
-            ?? throw new ArgumentException($"The input contains no '{PrivateKeyLabel}' PEM block", nameof(input));
+        var (data, isOpenSsh) = DecodePemBlock(input, PrivateKeyLabel)
+            ?? throw new ArgumentException($"The input contains no '{PrivateKeyLabel}' or '{OpenSshPrivateKeyFile.Label}' PEM block", nameof(input));
         try {
-            return ImportPkcs8PrivateKey(pkcs8);
+            return isOpenSsh
+                ? OpenSshPrivateKeyFile.Import(data, [], encrypted: false)
+                : ImportPkcs8PrivateKey(data);
         } finally {
-            CryptographicOperations.ZeroMemory(pkcs8);
+            CryptographicOperations.ZeroMemory(data);
         }
     }
 
 
     /// <summary>
-    /// Imports an RSA, ECDSA or Ed25519 private key from the first encrypted PKCS#8
-    /// <c>ENCRYPTED PRIVATE KEY</c> block in <paramref name="input"/>, as
-    /// <see cref="ExportEncryptedPkcs8PrivateKeyPem"/> and <c>openssl genpkey</c> with a cipher write it.
-    /// Other PEM blocks are skipped.
+    /// Imports an RSA, ECDSA or Ed25519 private key from the first block in <paramref name="input"/> that is
+    /// either an encrypted PKCS#8 <c>ENCRYPTED PRIVATE KEY</c>, as <see cref="ExportEncryptedPkcs8PrivateKeyPem"/>
+    /// and <c>openssl genpkey</c> with a cipher write it, or an encrypted <c>OPENSSH PRIVATE KEY</c>, as
+    /// <see cref="ExportEncryptedOpenSshPrivateKeyPem"/> and <c>ssh-keygen</c> with a passphrase write it. Other
+    /// PEM blocks are skipped. An OpenSSH key's comment is discarded.
     /// </summary>
+    /// <remarks>
+    /// An <c>OPENSSH PRIVATE KEY</c> block must be encrypted with <c>aes256-ctr</c> under a <c>bcrypt</c> key
+    /// derivation, which is what <c>ssh-keygen</c> writes unless told otherwise with <c>-Z</c>.
+    /// </remarks>
     /// <param name="input">The PEM text.</param>
     /// <param name="password">The password the key is encrypted with.</param>
     /// <returns>A new key, which the caller owns and must dispose.</returns>
-    /// <exception cref="ArgumentException">Thrown when <paramref name="input"/> holds no <c>ENCRYPTED PRIVATE KEY</c> block.</exception>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <paramref name="input"/> holds neither block, or the <c>OPENSSH PRIVATE KEY</c> block is not
+    /// encrypted.
+    /// </exception>
     /// <exception cref="CryptographicException">
     /// Thrown when the password is wrong or the block is not a well-formed private key.
     /// </exception>
-    /// <exception cref="NotSupportedException">Thrown when the key is of a type or curve SSH does not support.</exception>
+    /// <exception cref="NotSupportedException">
+    /// Thrown when the key is of a type or curve SSH does not support, or the <c>OPENSSH PRIVATE KEY</c> block
+    /// uses another cipher or key derivation or holds more than one key.
+    /// </exception>
     public static SshKey ImportFromEncryptedPem(ReadOnlySpan<char> input, ReadOnlySpan<char> password)
     {
-        var encrypted = DecodePemBlock(input, EncryptedPrivateKeyLabel)
-            ?? throw new ArgumentException($"The input contains no '{EncryptedPrivateKeyLabel}' PEM block", nameof(input));
-
-        var pkcs8 = Pkcs8PrivateKeyInfo.DecryptAndDecode(password, encrypted, out _).Encode();
+        var (data, isOpenSsh) = DecodePemBlock(input, EncryptedPrivateKeyLabel)
+            ?? throw new ArgumentException($"The input contains no '{EncryptedPrivateKeyLabel}' or '{OpenSshPrivateKeyFile.Label}' PEM block", nameof(input));
         try {
-            return ImportPkcs8PrivateKey(pkcs8);
+            if (isOpenSsh) {
+                return OpenSshPrivateKeyFile.Import(data, password, encrypted: true);
+            }
+
+            var pkcs8 = Pkcs8PrivateKeyInfo.DecryptAndDecode(password, data, out _).Encode();
+            try {
+                return ImportPkcs8PrivateKey(pkcs8);
+            } finally {
+                CryptographicOperations.ZeroMemory(pkcs8);
+            }
         } finally {
-            CryptographicOperations.ZeroMemory(pkcs8);
+            //Zeroed in case it is an unencrypted OpenSSH key, refused above
+            CryptographicOperations.ZeroMemory(data);
         }
     }
 
@@ -246,6 +274,39 @@ public sealed class SshKey : IDisposable
     }
 
 
+    /// <summary>
+    /// Exports the private key, unencrypted, in OpenSSH's own <c>OPENSSH PRIVATE KEY</c> format, as
+    /// <c>ssh-keygen</c> writes a key without a passphrase. Unlike PKCS#8, every OpenSSH release that supports
+    /// the key type loads it, so it suits an Ed25519 key for OpenSSH releases before 9.9.
+    /// </summary>
+    /// <remarks>The key's comment is empty.</remarks>
+    /// <exception cref="ObjectDisposedException">Thrown when this key has been disposed.</exception>
+    public string ExportOpenSshPrivateKeyPem()
+        => OpenSshPrivateKeyFile.ExportPem(this, [], encrypt: false);
+
+
+    /// <summary>
+    /// Exports the private key in OpenSSH's own <c>OPENSSH PRIVATE KEY</c> format, encrypted as
+    /// <c>ssh-keygen</c> encrypts it by default: <c>aes256-ctr</c>, keyed by <c>bcrypt_pbkdf</c> from the
+    /// password with a random 16-byte salt and 24 rounds.
+    /// </summary>
+    /// <remarks>
+    /// The key's comment is empty. 24 rounds is the default of OpenSSH 9.9 to 10.2; the number is stored in
+    /// the file, so any OpenSSH release reads it.
+    /// </remarks>
+    /// <param name="password">The password to encrypt with, as UTF-8.</param>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="password"/> is empty.</exception>
+    /// <exception cref="ObjectDisposedException">Thrown when this key has been disposed.</exception>
+    public string ExportEncryptedOpenSshPrivateKeyPem(ReadOnlySpan<char> password)
+    {
+        if (password.IsEmpty) {
+            throw new ArgumentException($"An encrypted key needs a password; use {nameof(ExportOpenSshPrivateKeyPem)} for an unencrypted one", nameof(password));
+        }
+
+        return OpenSshPrivateKeyFile.ExportPem(this, password, encrypt: true);
+    }
+
+
     /// <summary>Releases the wrapped key.</summary>
     public void Dispose()
         => _key.Dispose();
@@ -272,14 +333,19 @@ public sealed class SshKey : IDisposable
     }
 
 
-    /// <summary>Decodes the first PEM block labelled <paramref name="label"/>, or returns <see langword="null"/> if there is none.</summary>
-    private static byte[]? DecodePemBlock(ReadOnlySpan<char> input, string label)
+    /// <summary>
+    /// Decodes the first PEM block labelled <paramref name="label"/> or <c>OPENSSH PRIVATE KEY</c>, saying which
+    /// it was, or returns <see langword="null"/> if there is neither.
+    /// </summary>
+    private static (byte[] Data, bool IsOpenSsh)? DecodePemBlock(ReadOnlySpan<char> input, string label)
     {
         while (PemEncoding.TryFind(input, out var fields)) {
-            if (input[fields.Label].SequenceEqual(label)) {
+            var found = input[fields.Label];
+            var isOpenSsh = found.SequenceEqual(OpenSshPrivateKeyFile.Label);
+            if (isOpenSsh || found.SequenceEqual(label)) {
                 var data = new byte[fields.DecodedDataLength];
                 Convert.TryFromBase64Chars(input[fields.Base64Data], data, out _);
-                return data;
+                return (data, isOpenSsh);
             }
             input = input[fields.Location.End..];
         }
@@ -337,7 +403,10 @@ public sealed class SshKey : IDisposable
     private const string EncryptedPrivateKeyLabel = "ENCRYPTED PRIVATE KEY";
 
     //An Ed25519 key must allow export, or it could never be saved
-    private const NSecKeyExportPolicies Ed25519ExportPolicy = NSecKeyExportPolicies.AllowPlaintextExport;
+    internal const NSecKeyExportPolicies Ed25519ExportPolicy = NSecKeyExportPolicies.AllowPlaintextExport;
+
+    /// <summary>Gets the wrapped key: a <see cref="CertificateKey"/>, or an NSec key for Ed25519.</summary>
+    internal IDisposable WrappedKey => _key;
 
     private readonly IDisposable _key;
 }

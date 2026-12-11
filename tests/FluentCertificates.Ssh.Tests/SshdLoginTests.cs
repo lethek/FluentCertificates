@@ -107,6 +107,38 @@ public class SshdLoginTests
 
 
     [Test]
+    [MethodDataSource(typeof(SshKeygenInteropTests), nameof(SshKeygenInteropTests.SshKeygenTypes))]
+    public async Task EncryptedKeyFromSshKeygen_ImportedAndReExportedAsOpenSsh_LogsInWithItsCertificate(string type, string bits)
+    {
+        const string passphrase = "sshd passphrase";
+        var bitsArgument = bits.Length == 0 ? "" : $"-b {bits}";
+        using var userCa = SshKey.Create(SshKeyAlgorithm.Ed25519);
+        await using var sshd = await SshdContainer.StartAsync();
+
+        var (generateExitCode, generated, generateError) = await sshd.ExecAsync(
+            $"ssh-keygen -q -t {type} {bitsArgument} -N '{passphrase}' -C '' -f /root/generated && cat /root/generated");
+        await Assert.That(generateExitCode).IsEqualTo(0).Because(generateError);
+
+        using var key = SshKey.ImportFromEncryptedPem(generated, passphrase);
+        using var certificate = new SshCertificateBuilder()
+            .SetCertificateAuthority(userCa)
+            .SetPublicKey(key.PublicKey)
+            .AddPrincipal(SshdContainer.User)
+            .SetValidity(DateTimeOffset.UtcNow.AddMinutes(-5), TimeSpan.FromMinutes(15))
+            .Create();
+
+        await sshd.WriteFileAsync(IdentityPath, key.ExportOpenSshPrivateKeyPem(), isPrivate: true);
+        await sshd.WriteFileAsync(IdentityPath + "-cert.pub", certificate + "\n");
+        await sshd.StartSshdAsync(userCa.PublicKey);
+
+        var (exitCode, output, error) = await sshd.LoginAsync(IdentityPath, null);
+
+        await Assert.That(exitCode).IsEqualTo(0).Because(error);
+        await Assert.That(output.Trim()).IsEqualTo("authenticated");
+    }
+
+
+    [Test]
     public async Task UserCertificate_RevokedInABuilderKrl_IsRefusedWhileAnotherIsAccepted()
     {
         const string revokedIdentityPath = "/root/revoked";
