@@ -10,6 +10,7 @@ namespace FluentCertificates;
 public class SshHybridInteropTests
 {
     private const string IdentityPath = "/root/id";
+    private const string Passphrase = "interop passphrase";
 
 
     [Test]
@@ -104,6 +105,70 @@ public class SshHybridInteropTests
         await using var container = await SshdContainer.StartAsync(SshdContainer.AlpineEdge);
 
         await container.WriteFileAsync(IdentityPath, certificate.Key!.ExportPkcs8PrivateKeyPem(), isPrivate: true);
+        await container.WriteFileAsync(IdentityPath + "-cert.pub", certificate + "\n");
+        await container.StartSshdAsync(userCa.PublicKey);
+
+        var (exitCode, output, error) = await container.LoginAsync(IdentityPath, null);
+
+        await Assert.That(exitCode).IsEqualTo(0).Because(error);
+        await Assert.That(output.Trim()).IsEqualTo("authenticated");
+    }
+
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task SshKeygen_DerivesThePublicKeyFromAHybridOpenSshExport(bool encrypted)
+    {
+        PostQuantumGate.SkipUnlessSupported(KeyAlgorithm.MLDsa44);
+        using var key = SshKey.Create(SshKeyAlgorithm.MLDsa44WithEd25519);
+        await using var container = await SshdContainer.StartAsync(SshdContainer.AlpineEdge);
+        await container.WriteFileAsync(IdentityPath, encrypted ? key.ExportEncryptedOpenSshPrivateKeyPem(Passphrase) : key.ExportOpenSshPrivateKeyPem(), isPrivate: true);
+
+        var (exitCode, output, error) = await container.ExecAsync($"ssh-keygen -y -P '{(encrypted ? Passphrase : "")}' -f {IdentityPath}");
+
+        await Assert.That(exitCode).IsEqualTo(0).Because(error);
+        await Assert.That(output.TrimEnd('\r', '\n')).IsEqualTo(key.PublicKey.ToString());
+    }
+
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ImportFromPem_ReadsAHybridKeyFromSshKeygen(bool encrypted)
+    {
+        PostQuantumGate.SkipUnlessSupported(KeyAlgorithm.MLDsa44);
+        await using var container = await SshdContainer.StartAsync(SshdContainer.AlpineEdge);
+        var (exitCode, output, error) = await container.ExecAsync($"""
+            set -e
+            ssh-keygen -q -t mldsa44-ed25519 -N '{(encrypted ? Passphrase : "")}' -C '' -f /root/generated
+            cat /root/generated.pub
+            cat /root/generated
+            """);
+        await Assert.That(exitCode).IsEqualTo(0).Because(error);
+        var publicLine = output[..output.IndexOf('\n')];
+
+        using var key = encrypted ? SshKey.ImportFromEncryptedPem(output, Passphrase) : SshKey.ImportFromPem(output);
+
+        await Assert.That(key.PublicKey.ToString()).IsEqualTo(SshPublicKey.Parse(publicLine.Trim()).ToString());
+        await Assert.That(SshPublicKey.Parse(publicLine.Trim()).Verify("data"u8, key.Sign("data"u8))).IsTrue();
+    }
+
+
+    [Test]
+    public async Task Sshd_AcceptsALoginWithAHybridUserKeySavedAsOpenSshPrivateKey()
+    {
+        PostQuantumGate.SkipUnlessSupported(KeyAlgorithm.MLDsa44);
+        using var userCa = SshKey.Create(SshKeyAlgorithm.MLDsa44WithEd25519);
+        using var certificate = new SshCertificateBuilder()
+            .SetCertificateAuthority(userCa)
+            .SetKeyAlgorithm(SshKeyAlgorithm.MLDsa44WithEd25519)
+            .AddPrincipal(SshdContainer.User)
+            .SetValidity(DateTimeOffset.UtcNow.AddMinutes(-5), TimeSpan.FromMinutes(15))
+            .Create();
+        await using var container = await SshdContainer.StartAsync(SshdContainer.AlpineEdge);
+
+        await container.WriteFileAsync(IdentityPath, certificate.Key!.ExportOpenSshPrivateKeyPem(), isPrivate: true);
         await container.WriteFileAsync(IdentityPath + "-cert.pub", certificate + "\n");
         await container.StartSshdAsync(userCa.PublicKey);
 

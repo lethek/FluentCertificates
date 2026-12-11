@@ -73,7 +73,7 @@ public sealed class SshKey : IDisposable
     }
 
 
-    private SshKey(SshMLDsa44Ed25519Key key)
+    internal SshKey(SshMLDsa44Ed25519Key key)
     {
         var writer = new SshWriter();
         writer.WriteString(SshKeyTypes.MLDsa44Ed25519);
@@ -296,10 +296,10 @@ public sealed class SshKey : IDisposable
     /// <summary>
     /// Exports the private key, unencrypted, in OpenSSH's own <c>OPENSSH PRIVATE KEY</c> format, as
     /// <c>ssh-keygen</c> writes a key without a passphrase. Unlike PKCS#8, every OpenSSH release that supports
-    /// the key type loads it, so it suits an Ed25519 key for OpenSSH releases before 9.9.
+    /// the key type loads it, so it suits an Ed25519 key for OpenSSH releases before 9.9. It is the only format
+    /// OpenSSH reads an <c>ssh-mldsa44-ed25519</c> key from.
     /// </summary>
     /// <remarks>The key's comment is empty.</remarks>
-    /// <exception cref="NotSupportedException">Thrown for an <c>ssh-mldsa44-ed25519</c> key.</exception>
     /// <exception cref="ObjectDisposedException">Thrown when this key has been disposed.</exception>
     public string ExportOpenSshPrivateKeyPem()
         => OpenSshPrivateKeyFile.ExportPem(this, [], encrypt: false);
@@ -316,7 +316,6 @@ public sealed class SshKey : IDisposable
     /// </remarks>
     /// <param name="password">The password to encrypt with, as UTF-8.</param>
     /// <exception cref="ArgumentException">Thrown when <paramref name="password"/> is empty.</exception>
-    /// <exception cref="NotSupportedException">Thrown for an <c>ssh-mldsa44-ed25519</c> key.</exception>
     /// <exception cref="ObjectDisposedException">Thrown when this key has been disposed.</exception>
     public string ExportEncryptedOpenSshPrivateKeyPem(ReadOnlySpan<char> password)
     {

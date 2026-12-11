@@ -1532,7 +1532,7 @@ These extension methods require the [FluentCertificates.Extensions](https://www.
 
 The SSH types require the [FluentCertificates.Ssh](https://www.nuget.org/packages/FluentCertificates.Ssh) package and are found under the `FluentCertificates` namespace. The top-level `FluentCertificates` package does not include it, so install it separately.
 
-The package issues and parses OpenSSH user and host certificates, as OpenSSH's `PROTOCOL.certkeys` specifies them. It also builds and parses key revocation lists (KRLs). It supports RSA keys, ECDSA keys on nistp256, nistp384 and nistp521, and Ed25519 keys.
+The package issues and parses OpenSSH user and host certificates, as OpenSSH's `PROTOCOL.certkeys` specifies them. It also builds and parses key revocation lists (KRLs). It supports RSA keys, ECDSA keys on nistp256, nistp384 and nistp521, Ed25519 keys, and the experimental ML-DSA-44 + Ed25519 hybrid.
 
 ### Create a key
 
@@ -1567,27 +1567,26 @@ not accept a line that starts with `authorized_keys` options.
 
 ### Save and load a private key
 
-Private keys are written and read as PKCS#8 PEM, either plain or encrypted with a password. `ssh`, `ssh-add`
-and `ssh-keygen` load this format directly.
+Private keys are written in OpenSSH's own `OPENSSH PRIVATE KEY` format, the one `ssh-keygen` writes. It can
+be plain or encrypted with a password. `ssh`, `ssh-add` and `ssh-keygen` load it for every key type.
 
 ```csharp
 using var userCa = SshKey.Create(SshKeyAlgorithm.Ed25519);
 
-File.WriteAllText("user_ca.pem", userCa.ExportEncryptedPkcs8PrivateKeyPem(
-    "correct horse battery staple",
-    new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 600_000)));
+File.WriteAllText("user_ca", userCa.ExportEncryptedOpenSshPrivateKeyPem("correct horse battery staple"));
 File.WriteAllText("user_ca.pub", userCa.PublicKey + "\n");
 
-using var loaded = SshKey.ImportFromEncryptedPem(File.ReadAllText("user_ca.pem"), "correct horse battery staple");
+using var loaded = SshKey.ImportFromEncryptedPem(File.ReadAllText("user_ca"), "correct horse battery staple");
 ```
 
-`ExportPkcs8PrivateKeyPem` and `ImportFromPem` do the same without a password. Each import reads the first
-`PRIVATE KEY` or `ENCRYPTED PRIVATE KEY` block and skips any other. OpenSSH's own `OPENSSH PRIVATE KEY`
-format is not read. `ssh-keygen -p -m PKCS8 -f <key>` converts an RSA or ECDSA key to PKCS#8 in place.
-OpenSSH 10.2 leaves an Ed25519 key in its own format when asked to do the same.
+`ExportOpenSshPrivateKeyPem` and `ImportFromPem` do the same without a password. An encrypted key uses what
+`ssh-keygen` uses by default: `aes256-ctr`, keyed by `bcrypt_pbkdf` with 32 rounds. Import refuses any other
+cipher.
 
-An Ed25519 key in PKCS#8 needs OpenSSH 9.9 or later. See
-[OpenSSH version compatibility](#openssh-version-compatibility).
+PKCS#8 PEM also works, through `ExportPkcs8PrivateKeyPem` and `ExportEncryptedPkcs8PrivateKeyPem`.
+`ImportFromPem` and `ImportFromEncryptedPem` read either format and take the first private key block they
+find. An Ed25519 key in PKCS#8 needs OpenSSH 9.9 or later, and a hybrid key cannot be saved as PKCS#8 at all.
+See [OpenSSH version compatibility](#openssh-version-compatibility).
 
 ### Issue a user certificate
 
@@ -1630,7 +1629,7 @@ using var cert = new SshCertificateBuilder()
     .Create();
 
 //ssh refuses a private key file that other users can read
-File.WriteAllText("id_alice", cert.Key!.ExportPkcs8PrivateKeyPem());
+File.WriteAllText("id_alice", cert.Key!.ExportOpenSshPrivateKeyPem());
 if (!OperatingSystem.IsWindows()) {
     File.SetUnixFileMode("id_alice", UnixFileMode.UserRead | UnixFileMode.UserWrite);
 }
@@ -1639,6 +1638,32 @@ File.WriteAllText("id_alice-cert.pub", cert + "\n");
 
 Connect with `ssh -i id_alice alice@server1.example.com`. The certificate owns the generated key, so export
 the key before disposing the certificate.
+
+### Use a post-quantum hybrid key
+
+`SshKeyAlgorithm.MLDsa44WithEd25519` is OpenSSH's `ssh-mldsa44-ed25519`. Each signature pairs ML-DSA-44 with
+Ed25519, and it is valid only if both halves are. It works as a subject key or a CA key, and needs OpenSSH
+10.6p1 or later. Like the X.509 post-quantum API, it reports `FLUENTCERT001` until you opt in.
+
+```csharp
+#pragma warning disable FLUENTCERT001
+if (SshKeyAlgorithm.MLDsa44WithEd25519.IsSupported) {
+    using var hybridCa = SshKey.Create(SshKeyAlgorithm.MLDsa44WithEd25519);
+    File.WriteAllText("hybrid_ca", hybridCa.ExportEncryptedOpenSshPrivateKeyPem("correct horse battery staple"));
+
+    using var cert = new SshCertificateBuilder()
+        .SetCertificateAuthority(hybridCa)
+        .SetKeyAlgorithm(SshKeyAlgorithm.MLDsa44WithEd25519)
+        .AddPrincipal("alice")
+        .Create();
+}
+#pragma warning restore FLUENTCERT001
+```
+
+ML-DSA comes from .NET 10, so the hybrid needs net10.0 and a platform that provides ML-DSA-44, such as
+Windows or Linux with OpenSSL 3.5 or later. Elsewhere `IsSupported` is false, and creating a key or checking
+a hybrid signature throws `PlatformNotSupportedException`. OpenSSH saves hybrid keys only in its own format,
+so `ExportPkcs8PrivateKeyPem` refuses them.
 
 ### Issue a host certificate
 
@@ -1804,9 +1829,12 @@ things for `sshd`.
 
 ### OpenSSH version compatibility
 
+- OpenSSH has read the `OPENSSH PRIVATE KEY` format since 6.5. The library's output is tested against
+  OpenSSH 10.2 and 10.6p2.
 - OpenSSH 9.9 and later load an Ed25519 private key in PKCS#8 PEM. OpenSSH 9.6 and 9.7 refuse it, and 9.8
-  is untested. Ubuntu 24.04 ships 9.6. For an older client, use an ECDSA or RSA key. OpenSSH 9.6 loads an
-  ECDSA key in PKCS#8 PEM, and the builder's generated keys are ECDSA by default.
+  is untested. Ubuntu 24.04 ships 9.6.
+- `ssh-mldsa44-ed25519` needs OpenSSH 10.6p1 or later on both ends. OpenSSH 10.4p1 and 10.5p1 used the name
+  `ssh-mldsa44-ed25519@openssh.com`, which the library does not read or write.
 - The net8.0 build references NSec 25.4.0, the last NSec release with a net8.0 build. The net9.0 and net10.0
   builds reference NSec 26.4.0. Each pulls in a different libsodium version.
 - Under Native AOT, libsodium is emitted as a native library beside the executable. Deploy it with the

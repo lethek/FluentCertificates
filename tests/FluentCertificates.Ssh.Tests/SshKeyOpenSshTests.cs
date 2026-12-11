@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 
+using TUnit.Assertions.Enums;
+
 namespace FluentCertificates;
 
 /// <summary>OpenSSH's own private key format, <c>openssh-key-v1</c>, as OpenSSH's <c>PROTOCOL.key</c> describes it.</summary>
@@ -83,15 +85,21 @@ public class SshKeyOpenSshTests
 
 
     [Test]
-    public async Task ExportOpenSshPrivateKeyPem_ThrowsNotSupportedForAHybridKey()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ExportOpenSshPrivateKeyPem_RoundTripsAHybridKey(bool encrypted)
     {
 #pragma warning disable FLUENTCERT001 // The hybrid key is the case under test
         PostQuantumGate.SkipUnlessSupported(KeyAlgorithm.MLDsa44);
-        using var key = SshKey.Create(SshKeyAlgorithm.MLDsa44WithEd25519);
+        using var original = SshKey.Create(SshKeyAlgorithm.MLDsa44WithEd25519);
 #pragma warning restore FLUENTCERT001
 
-        await Assert.That(() => key.ExportOpenSshPrivateKeyPem()).Throws<NotSupportedException>();
-        await Assert.That(() => key.ExportEncryptedOpenSshPrivateKeyPem(Password)).Throws<NotSupportedException>();
+        using var imported = encrypted
+            ? SshKey.ImportFromEncryptedPem(original.ExportEncryptedOpenSshPrivateKeyPem(Password), Password)
+            : SshKey.ImportFromPem(original.ExportOpenSshPrivateKeyPem());
+
+        await Assert.That(imported.PublicKey.Blob.ToArray()).IsEquivalentTo(original.PublicKey.Blob.ToArray(), CollectionOrdering.Matching);
+        await Assert.That(original.Verify("data"u8, imported.Sign("data"u8))).IsTrue();
     }
 
 

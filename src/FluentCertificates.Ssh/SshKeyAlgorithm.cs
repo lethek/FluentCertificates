@@ -32,9 +32,9 @@ public sealed record SshKeyAlgorithm
     /// </summary>
     /// <remarks>
     /// Generating a key needs ML-DSA-44, which .NET 10 provides where the platform does; check
-    /// <see cref="KeyAlgorithm.IsSupported"/> on <see cref="KeyAlgorithm.MLDsa44"/>. Elsewhere, including every
-    /// framework before .NET 10, <see cref="SshKey.Create"/> throws <see cref="PlatformNotSupportedException"/>.
-    /// OpenSSH keeps such a key only in its own private key format, so it cannot be exported as PKCS#8.
+    /// <see cref="IsSupported"/>. Elsewhere, including every framework before .NET 10, <see cref="SshKey.Create"/>
+    /// throws <see cref="PlatformNotSupportedException"/>. OpenSSH keeps such a key only in its own private key
+    /// format, so save it with <see cref="SshKey.ExportOpenSshPrivateKeyPem"/>, not as PKCS#8.
     /// </remarks>
     [Experimental(Experiments.PostQuantumCryptography)]
     public static readonly SshKeyAlgorithm MLDsa44WithEd25519 = new(SshKeyTypes.MLDsa44Ed25519);
@@ -63,4 +63,19 @@ public sealed record SshKeyAlgorithm
 
     /// <summary>Gets the key length in bits for RSA, or <see langword="null"/> for the other algorithms.</summary>
     public int? KeyLength { get; private init; }
+
+    /// <summary>
+    /// Gets whether keys of this algorithm can be generated, and their signatures checked, on this runtime and
+    /// platform. Only <see cref="MLDsa44WithEd25519"/> can be unavailable: it needs ML-DSA-44, which .NET 10
+    /// provides where the platform does.
+    /// </summary>
+    public bool IsSupported
+    {
+        get
+        {
+#pragma warning disable FLUENTCERT001 // Checking availability is not use of the experimental surface
+            return KeyType != SshKeyTypes.MLDsa44Ed25519 || KeyAlgorithm.MLDsa44.IsSupported;
+#pragma warning restore FLUENTCERT001
+        }
+    }
 }

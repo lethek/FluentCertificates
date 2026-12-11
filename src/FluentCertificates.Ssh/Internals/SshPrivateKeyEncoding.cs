@@ -39,8 +39,12 @@ internal static class SshPrivateKeyEncoding
                 WriteEd25519(writer, ed25519);
                 break;
 
+            case SshMLDsa44Ed25519Key hybrid:
+                WriteMLDsa44Ed25519(writer, hybrid);
+                break;
+
             default:
-                //The ssh-mldsa44-ed25519 hybrid, which has no encoding here yet
+                //Unreachable: SshKey wraps only the key kinds above
                 throw new NotSupportedException($"A {key.PublicKey.KeyType} private key cannot be written in OpenSSH's private key format");
         }
     }
@@ -57,6 +61,7 @@ internal static class SshPrivateKeyEncoding
             SshKeyTypes.Rsa => ReadRsa(ref reader),
             SshKeyTypes.NistP256 or SshKeyTypes.NistP384 or SshKeyTypes.NistP521 => ReadEcdsa(ref reader, SshKeyTypes.GetCurve(keyType)),
             SshKeyTypes.Ed25519 => ReadEd25519(ref reader),
+            SshKeyTypes.MLDsa44Ed25519 => ReadMLDsa44Ed25519(ref reader),
             _ => throw new NotSupportedException($"SSH key type '{keyType}' is not supported in a private key")
         };
     }
@@ -196,6 +201,41 @@ internal static class SshPrivateKeyEncoding
         }
 
         return sshKey;
+    }
+
+
+    /// <summary>
+    /// <c>string pk, string sk</c>: the composite public key, then the ML-DSA-44 seed and the Ed25519 seed, as
+    /// <c>ssh-mldsa-eddsa.c</c> in OpenSSH lays them out.
+    /// </summary>
+    private static void WriteMLDsa44Ed25519(SshWriter writer, SshMLDsa44Ed25519Key key)
+    {
+        var seeds = key.ExportPrivateSeeds();
+        try {
+            writer.WriteString(key.ExportPublicKey());
+            writer.WriteString(seeds);
+        } finally {
+            CryptographicOperations.ZeroMemory(seeds);
+        }
+    }
+
+
+    /// <remarks>OpenSSH loads the seeds without checking them against the stored public key; this does check.</remarks>
+    private static SshKey ReadMLDsa44Ed25519(ref SshReader reader)
+    {
+        var publicKey = reader.ReadString();
+        var seeds = reader.ReadString();
+        if (publicKey.Length != SshMLDsa44Ed25519Key.PublicKeySize) {
+            throw new FormatException($"An {SshKeyTypes.MLDsa44Ed25519} public key must be {SshMLDsa44Ed25519Key.PublicKeySize} bytes");
+        }
+
+        var key = SshMLDsa44Ed25519Key.ImportPrivateSeeds(seeds);
+        if (!key.ExportPublicKey().AsSpan().SequenceEqual(publicKey)) {
+            key.Dispose();
+            throw new CryptographicException($"The {SshKeyTypes.MLDsa44Ed25519} private key does not match its public key");
+        }
+
+        return new SshKey(key);
     }
 
 

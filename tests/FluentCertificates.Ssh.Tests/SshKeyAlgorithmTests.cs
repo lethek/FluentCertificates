@@ -24,6 +24,21 @@ public class SshKeyAlgorithmTests
 
 
     [Test]
+    [MethodDataSource(nameof(Algorithms))]
+    public async Task IsSupported_IsTrueForTheClassicalAlgorithms(SshKeyAlgorithm algorithm, string keyType)
+        => await Assert.That(algorithm.IsSupported).IsTrue();
+
+
+    [Test]
+    public async Task IsSupported_ForTheHybrid_FollowsMLDsa44()
+    {
+#pragma warning disable FLUENTCERT001 // The hybrid is the case under test
+        await Assert.That(SshKeyAlgorithm.MLDsa44WithEd25519.IsSupported).IsEqualTo(KeyAlgorithm.MLDsa44.IsSupported);
+#pragma warning restore FLUENTCERT001
+    }
+
+
+    [Test]
     public async Task RSA_DefaultsTo4096Bits()
         => await Assert.That(SshKeyAlgorithm.RSA().KeyLength).IsEqualTo(4096);
 

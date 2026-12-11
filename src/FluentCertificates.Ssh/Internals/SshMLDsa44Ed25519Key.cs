@@ -39,6 +39,11 @@ internal sealed class SshMLDsa44Ed25519Key : IDisposable
     public const int PublicKeySize = SshKeyTypes.MLDsa44KeySize + SshKeyTypes.Ed25519KeySize;
     public const int SignatureSize = SshKeyTypes.MLDsa44SignatureSize + SshKeyTypes.Ed25519SignatureSize;
 
+    /// <summary>The size of each seed: the FIPS 204 seed for ML-DSA-44, and the RFC 8032 seed for Ed25519.</summary>
+    private const int SeedSize = 32;
+
+    public const int PrivateKeySize = 2 * SeedSize;
+
 
     /// <exception cref="PlatformNotSupportedException">Thrown when ML-DSA-44 is not available here.</exception>
     public static void ThrowIfUnsupported()
@@ -77,6 +82,55 @@ internal sealed class SshMLDsa44Ed25519Key : IDisposable
     {
 #if NET10_0_OR_GREATER
         return [.._mlDsa.ExportMLDsaPublicKey(), .._ed25519.PublicKey.Export(NSecKeyBlobFormat.RawPublicKey)];
+#else
+        throw new System.Diagnostics.UnreachableException();
+#endif
+    }
+
+
+    /// <summary>
+    /// Exports the private key as OpenSSH stores it: the 32-byte ML-DSA-44 seed followed by the 32-byte Ed25519
+    /// seed. The caller should zero the result when finished with it.
+    /// </summary>
+    public byte[] ExportPrivateSeeds()
+    {
+#if NET10_0_OR_GREATER
+        var mlDsaSeed = _mlDsa.ExportMLDsaPrivateSeed();
+        var ed25519Seed = _ed25519.Export(NSecKeyBlobFormat.RawPrivateKey);
+        try {
+            return [..mlDsaSeed, ..ed25519Seed];
+        } finally {
+            CryptographicOperations.ZeroMemory(mlDsaSeed);
+            CryptographicOperations.ZeroMemory(ed25519Seed);
+        }
+#else
+        throw new System.Diagnostics.UnreachableException();
+#endif
+    }
+
+
+    /// <summary>Imports a key from the two seeds, as <see cref="ExportPrivateSeeds"/> returns them.</summary>
+    /// <exception cref="PlatformNotSupportedException">Thrown when ML-DSA-44 is not available here.</exception>
+    /// <exception cref="FormatException">Thrown when <paramref name="seeds"/> is not two 32-byte seeds.</exception>
+    /// <exception cref="CryptographicException">Thrown when a seed is not a valid key.</exception>
+    public static SshMLDsa44Ed25519Key ImportPrivateSeeds(ReadOnlySpan<byte> seeds)
+    {
+        ThrowIfUnsupported();
+        if (seeds.Length != PrivateKeySize) {
+            throw new FormatException($"An {SshKeyTypes.MLDsa44Ed25519} private key is not two {SeedSize}-byte seeds");
+        }
+#if NET10_0_OR_GREATER
+        var mlDsa = MLDsa.ImportMLDsaPrivateSeed(MLDsaAlgorithm.MLDsa44, seeds[..SeedSize]);
+        try {
+            var creation = new NSecKeyCreationParameters { ExportPolicy = NSecKeyExportPolicies.AllowPlaintextExport };
+            if (!NSecKey.TryImport(NSecAlgorithm.Ed25519, seeds[SeedSize..], NSecKeyBlobFormat.RawPrivateKey, out var ed25519, creation)) {
+                throw new CryptographicException("The Ed25519 seed is not well formed");
+            }
+            return new SshMLDsa44Ed25519Key(mlDsa, ed25519!);
+        } catch {
+            mlDsa.Dispose();
+            throw;
+        }
 #else
         throw new System.Diagnostics.UnreachableException();
 #endif
