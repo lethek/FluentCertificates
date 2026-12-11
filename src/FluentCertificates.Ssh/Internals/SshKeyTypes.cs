@@ -12,14 +12,23 @@ internal static class SshKeyTypes
     public const string NistP384 = "ecdsa-sha2-nistp384";
     public const string NistP521 = "ecdsa-sha2-nistp521";
 
+    /// <summary>ML-DSA-44 + Ed25519, from draft-ietf-sshm-composite-sigs-01; OpenSSH 10.6p1 is the first release with this name.</summary>
+    public const string MLDsa44Ed25519 = "ssh-mldsa44-ed25519";
+
     public const string RsaSha256 = "rsa-sha2-256";
     public const string RsaSha512 = "rsa-sha2-512";
 
     public const int Ed25519KeySize = 32;
     public const int Ed25519SignatureSize = 64;
 
-    /// <summary>The suffix that turns a key type into its OpenSSH certificate type.</summary>
+    public const int MLDsa44KeySize = 1312;
+    public const int MLDsa44SignatureSize = 2420;
+
+    /// <summary>The suffix that turns a classical key type into its OpenSSH certificate type.</summary>
     public const string CertificateSuffix = "-cert-v01@openssh.com";
+
+    /// <summary>The suffix draft-ietf-sshm-composite-sigs-01 gives the hybrid types' certificate types instead.</summary>
+    public const string HybridCertificateSuffix = "-cert";
 
 
     /// <summary>
@@ -33,18 +42,43 @@ internal static class SshKeyTypes
     public static readonly Curve P384 = new(NistP384, "nistp384", 48, ECCurve.NamedCurves.nistP384, HashAlgorithmName.SHA384);
     public static readonly Curve P521 = new(NistP521, "nistp521", 66, ECCurve.NamedCurves.nistP521, HashAlgorithmName.SHA512);
 
+    private static readonly string[] SupportedKeyTypes = [Rsa, Ed25519, NistP256, NistP384, NistP521, MLDsa44Ed25519];
+
 
     /// <exception cref="NotSupportedException">Thrown when <paramref name="keyType"/> is a certificate or unsupported.</exception>
     public static void ThrowIfUnsupported(string keyType)
     {
-        if (keyType.EndsWith(CertificateSuffix, StringComparison.Ordinal)) {
+        if (keyType.EndsWith(CertificateSuffix, StringComparison.Ordinal) || GetCertifiedKeyType(keyType) != null) {
             throw new NotSupportedException($"'{keyType}' is an OpenSSH certificate, not a public key");
         }
 
-        if (keyType is not (Rsa or Ed25519 or NistP256 or NistP384 or NistP521)) {
+        if (!SupportedKeyTypes.Contains(keyType)) {
             throw new NotSupportedException($"SSH key type '{keyType}' is not supported");
         }
     }
+
+
+    /// <summary>Gets the certificate type for a supported key type.</summary>
+    public static string GetCertificateType(string keyType)
+        => keyType == MLDsa44Ed25519
+            ? keyType + HybridCertificateSuffix
+            : keyType + CertificateSuffix;
+
+
+    /// <summary>
+    /// Gets the key type a certificate type certifies, or <see langword="null"/> when it is not the certificate
+    /// type of a supported key type.
+    /// </summary>
+    public static string? GetCertifiedKeyType(string certificateType)
+        => SupportedKeyTypes.FirstOrDefault(keyType => GetCertificateType(keyType) == certificateType);
+
+
+    /// <summary>
+    /// Gets how many SSH strings follow the key type in a public key blob, which a certificate carries after
+    /// its nonce. An RSA key's two mpints and an ECDSA key's curve name and point count as two.
+    /// </summary>
+    public static int GetPublicKeyFieldCount(string keyType)
+        => keyType is Ed25519 or MLDsa44Ed25519 ? 1 : 2;
 
 
     /// <summary>Creates the exception for a key algorithm SSH does not support.</summary>

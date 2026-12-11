@@ -367,6 +367,10 @@ public record SshCertificateBuilder
     /// Thrown when no certificate authority is set, the validity period ends before it starts, a key algorithm
     /// is set alongside a public key, or an RSA hash is set for a CA that is not RSA.
     /// </exception>
+    /// <exception cref="PlatformNotSupportedException">
+    /// Thrown when the key to generate is <see cref="SshKeyAlgorithm.MLDsa44WithEd25519"/> and ML-DSA-44 is
+    /// not available.
+    /// </exception>
     public SshCertificate Create()
     {
         var ca = CaKey ?? throw new InvalidOperationException($"Call {nameof(SetCertificateAuthority)}(...) first to set the key that signs the certificate");
@@ -387,7 +391,7 @@ public record SshCertificateBuilder
         var generated = PublicKey == null ? GenerateKey() : null;
         try {
             var subject = generated?.PublicKey ?? PublicKey!;
-            var keyType = subject.KeyType + SshKeyTypes.CertificateSuffix;
+            var keyType = SshKeyTypes.GetCertificateType(subject.KeyType);
 
             var writer = new SshWriter();
             writer.WriteString(keyType);

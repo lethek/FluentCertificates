@@ -1,6 +1,17 @@
 #!/bin/sh
 # Regenerates the certificate fixtures with ssh-keygen. Run from this directory. Only public keys and
 # certificates are kept; the private keys are deleted. The checked-in fixtures came from OpenSSH_10.2p1.
+#
+# The pq_* fixtures are not made here. They came from OpenSSH_10.6p2 in alpine:edge, with TZ=UTC:
+#   ssh-keygen -q -t mldsa44-ed25519 -N '' -C ca-mldsa44 -f ca_mldsa44        (pq_ca_mldsa44.pub)
+#   ssh-keygen -q -t mldsa44-ed25519 -N '' -C user-mldsa44 -f user_mldsa44    (pq_subject_mldsa44.pub)
+#   ssh-keygen -q -t ecdsa -b 384 -N '' -C user-p384 -f user_p384             (pq_subject_p384.pub)
+#   ssh-keygen -q -t ed25519 -N '' -C ca-ed25519 -f ca_ed25519                (pq_ca_ed25519.pub)
+#   ssh-keygen -q -s <ca> -I <subject>-by-<ca> -n alice,bob -z <serial> -V 20260101000000Z:20370101000000Z \
+#       -O clear -O force-command=/bin/true -O extension:permit-pty <subject>.pub
+# with serial 101 for user_mldsa44 by ca_mldsa44, 102 for user_p384 by ca_mldsa44 and 103 for user_mldsa44
+# by ca_ed25519. pq_draft_mldsa44_ed25519.pub is the example key in draft-ietf-sshm-composite-sigs-01's
+# appendix.
 set -eu
 
 work=$(mktemp -d)

@@ -17,15 +17,15 @@ internal sealed class SshdContainer : IAsyncDisposable
     public const string HostName = "localhost";
     public const string RevokedKeysPath = "/etc/ssh/revoked.krl";
 
-    private const string Image = "fluentcertificates-ssh-tests-sshd:alpine-3.23";
+    /// <summary>Alpine 3.23, which ships OpenSSH 10.2p1, the version FC-126's interop findings were checked against.</summary>
+    public static readonly Image Alpine323 = new("alpine-3.23", "alpine:3.23");
 
-    //Alpine 3.23 ships OpenSSH 10.2p1, the version FC-126's interop findings were checked against
-    private const string Dockerfile = """
-        FROM alpine:3.23
-        RUN apk add --no-cache openssh-server openssh-client \
-         && adduser -D alice \
-         && sed -i 's/^alice:!:/alice:*:/' /etc/shadow
-        """;
+    /// <summary>
+    /// Alpine edge, which ships OpenSSH 10.6p2, the first Alpine with the <c>ssh-mldsa44-ed25519</c> names
+    /// and the first OpenSSH to trust that type as a user CA by default. Edge moves, so this tracks later
+    /// OpenSSH releases; move to the first stable Alpine with 10.6p2 or later once there is one.
+    /// </summary>
+    public static readonly Image AlpineEdge = new("alpine-edge", "alpine:edge");
 
     private static readonly TimeSpan CommandLimit = TimeSpan.FromSeconds(60);
 
@@ -38,11 +38,15 @@ internal sealed class SshdContainer : IAsyncDisposable
     public static string? DockerPath { get; } = ExternalTool.FindOnPath("docker");
 
 
-    /// <summary>Starts a container, building its image the first time. The container stops itself after ten minutes.</summary>
-    public static async Task<SshdContainer> StartAsync()
+    /// <summary>
+    /// Starts a container from <paramref name="image"/>, or <see cref="Alpine323"/> when it is
+    /// <see langword="null"/>, building the image the first time. The container stops itself after ten minutes.
+    /// </summary>
+    public static async Task<SshdContainer> StartAsync(Image? image = null)
     {
-        await BuiltImage.Value;
-        var (exitCode, output, error) = await RunDockerAsync(CommandLimit, null, "run", "-d", "--rm", Image, "sleep", "600");
+        image ??= Alpine323;
+        await image.Built.Value;
+        var (exitCode, output, error) = await RunDockerAsync(CommandLimit, null, "run", "-d", "--rm", image.Tag, "sleep", "600");
         if (exitCode != 0) {
             throw new InvalidOperationException($"docker run failed: {error}");
         }
@@ -68,12 +72,14 @@ internal sealed class SshdContainer : IAsyncDisposable
 
 
     /// <summary>
-    /// Generates an Ed25519 key pair inside the container with <c>ssh-keygen</c> and returns its public half,
-    /// as a subject would hand over its <c>.pub</c> file.
+    /// Generates a key pair inside the container with <c>ssh-keygen</c> and returns its public half, as a
+    /// subject would hand over its <c>.pub</c> file.
     /// </summary>
-    public async Task<SshPublicKey> GenerateKeyAsync(string path)
+    /// <param name="path">Where to write the private key; the public key goes beside it in <c>.pub</c>.</param>
+    /// <param name="type">The type, as <c>ssh-keygen -t</c> names it.</param>
+    public async Task<SshPublicKey> GenerateKeyAsync(string path, string type = "ed25519")
     {
-        var (exitCode, output, error) = await ExecAsync($"ssh-keygen -q -t ed25519 -N '' -C '' -f '{path}' && cat '{path}.pub'");
+        var (exitCode, output, error) = await ExecAsync($"ssh-keygen -q -t {type} -N '' -C '' -f '{path}' && cat '{path}.pub'");
         if (exitCode != 0) {
             throw new InvalidOperationException($"ssh-keygen failed in the container: {error}");
         }
@@ -178,12 +184,33 @@ internal sealed class SshdContainer : IAsyncDisposable
     });
 
 
-    private static readonly Lazy<Task> BuiltImage = new(async () => {
-        var (exitCode, _, error) = await RunDockerAsync(TimeSpan.FromMinutes(5), Dockerfile, "build", "-q", "-t", Image, "-");
-        if (exitCode != 0) {
-            throw new InvalidOperationException($"docker build failed: {error}");
+    /// <summary>An image with <c>sshd</c>, <c>ssh</c> and the user <see cref="User"/>, built from an Alpine base image.</summary>
+    public sealed class Image
+    {
+        public Image(string name, string baseImage)
+        {
+            Tag = $"fluentcertificates-ssh-tests-sshd:{name}";
+            var dockerfile = $"""
+                FROM {baseImage}
+                RUN apk add --no-cache openssh-server openssh-client \
+                 && adduser -D alice \
+                 && sed -i 's/^alice:!:/alice:*:/' /etc/shadow
+                """;
+
+            Built = new Lazy<Task>(async () => {
+                var (exitCode, _, error) = await RunDockerAsync(TimeSpan.FromMinutes(5), dockerfile, "build", "-q", "-t", Tag, "-");
+                if (exitCode != 0) {
+                    throw new InvalidOperationException($"docker build failed: {error}");
+                }
+            });
         }
-    });
+
+
+        public string Tag { get; }
+
+        /// <summary>Builds the image once, on first use.</summary>
+        public Lazy<Task> Built { get; }
+    }
 
 
     private static Task<(int ExitCode, string Output, string Error)> RunDockerAsync(TimeSpan limit, string? standardInput, params string[] arguments)

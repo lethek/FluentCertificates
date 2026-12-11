@@ -1,8 +1,11 @@
+using System.Diagnostics.CodeAnalysis;
+
+
 namespace FluentCertificates;
 
 /// <summary>
 /// An SSH key algorithm together with the parameters that make it concrete: Ed25519, ECDSA on one of the three
-/// NIST curves, or RSA with a key length.
+/// NIST curves, RSA with a key length, or the ML-DSA-44 + Ed25519 hybrid.
 /// </summary>
 /// <remarks>
 /// Every instance is a key type OpenSSH supports, so there is no way to name one it does not. Fixed choices are
@@ -22,6 +25,19 @@ public sealed record SshKeyAlgorithm
 
     /// <summary>ECDSA on nistp521 (<c>ecdsa-sha2-nistp521</c>).</summary>
     public static readonly SshKeyAlgorithm ECDsaP521 = new(SshKeyTypes.NistP521);
+
+    /// <summary>
+    /// The ML-DSA-44 + Ed25519 hybrid (<c>ssh-mldsa44-ed25519</c>) of draft-ietf-sshm-composite-sigs-01, which
+    /// OpenSSH 10.6p1 and later support. Its certificates are <c>ssh-mldsa44-ed25519-cert</c>.
+    /// </summary>
+    /// <remarks>
+    /// Generating a key needs ML-DSA-44, which .NET 10 provides where the platform does; check
+    /// <see cref="KeyAlgorithm.IsSupported"/> on <see cref="KeyAlgorithm.MLDsa44"/>. Elsewhere, including every
+    /// framework before .NET 10, <see cref="SshKey.Create"/> throws <see cref="PlatformNotSupportedException"/>.
+    /// OpenSSH keeps such a key only in its own private key format, so it cannot be exported as PKCS#8.
+    /// </remarks>
+    [Experimental(Experiments.PostQuantumCryptography)]
+    public static readonly SshKeyAlgorithm MLDsa44WithEd25519 = new(SshKeyTypes.MLDsa44Ed25519);
 
 
     /// <summary>RSA (<c>ssh-rsa</c>) with the default key length of 4096 bits.</summary>

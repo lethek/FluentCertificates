@@ -14,8 +14,10 @@ namespace FluentCertificates;
 /// </summary>
 /// <remarks>
 /// Supports <c>ssh-rsa</c>, <c>ecdsa-sha2-nistp256</c>, <c>ecdsa-sha2-nistp384</c>,
-/// <c>ecdsa-sha2-nistp521</c> and <c>ssh-ed25519</c> keys. The key type <c>ssh-rsa</c> names the key only;
-/// signatures by an RSA key use <c>rsa-sha2-256</c> or <c>rsa-sha2-512</c>.
+/// <c>ecdsa-sha2-nistp521</c>, <c>ssh-ed25519</c> and <c>ssh-mldsa44-ed25519</c> keys. The key type
+/// <c>ssh-rsa</c> names the key only; signatures by an RSA key use <c>rsa-sha2-256</c> or <c>rsa-sha2-512</c>.
+/// An <c>ssh-mldsa44-ed25519</c> key parses anywhere, but verifying its signatures needs ML-DSA-44; see
+/// <see cref="Verify"/>.
 /// </remarks>
 public sealed class SshPublicKey
 {
@@ -90,8 +92,16 @@ public sealed class SshPublicKey
     /// <c>rsa-sha2-256</c> or <c>rsa-sha2-512</c>; a SHA-1 <c>ssh-rsa</c> signature is never accepted.
     /// </returns>
     /// <exception cref="CryptographicException">Thrown when the platform cannot import this public key.</exception>
+    /// <exception cref="PlatformNotSupportedException">
+    /// Thrown for an <c>ssh-mldsa44-ed25519</c> key where ML-DSA-44 is not available, which includes every
+    /// framework before .NET 10, rather than report a signature it could not check as invalid.
+    /// </exception>
     public bool Verify(ReadOnlySpan<byte> data, ReadOnlySpan<byte> signature)
     {
+        if (KeyType == SshKeyTypes.MLDsa44Ed25519) {
+            SshMLDsa44Ed25519Key.ThrowIfUnsupported();
+        }
+
         string format;
         ReadOnlySpan<byte> value;
         try {
@@ -117,6 +127,9 @@ public sealed class SshPublicKey
                     && value.Length == SshKeyTypes.Ed25519SignatureSize
                     && NSecPublicKey.TryImport(NSecAlgorithm.Ed25519, key.ReadString(), NSecKeyBlobFormat.RawPublicKey, out var publicKey)
                     && NSecAlgorithm.Ed25519.Verify(publicKey!, data, value);
+
+            case SshKeyTypes.MLDsa44Ed25519:
+                return format == KeyType && SshMLDsa44Ed25519Key.Verify(key.ReadString(), data, value);
 
             default:
                 return format == KeyType && VerifyEcdsa(ref key, SshKeyTypes.GetCurve(KeyType), data, value);
@@ -148,6 +161,13 @@ public sealed class SshPublicKey
             case SshKeyTypes.Ed25519:
                 if (reader.ReadString().Length != SshKeyTypes.Ed25519KeySize) {
                     throw new FormatException($"An Ed25519 public key must be {SshKeyTypes.Ed25519KeySize} bytes");
+                }
+                break;
+
+            case SshKeyTypes.MLDsa44Ed25519:
+                //One string holding the ML-DSA-44 key and then the Ed25519 key, with no length prefix between them
+                if (reader.ReadString().Length != SshKeyTypes.MLDsa44KeySize + SshKeyTypes.Ed25519KeySize) {
+                    throw new FormatException($"An {keyType} public key must be {SshKeyTypes.MLDsa44KeySize + SshKeyTypes.Ed25519KeySize} bytes");
                 }
                 break;
 
