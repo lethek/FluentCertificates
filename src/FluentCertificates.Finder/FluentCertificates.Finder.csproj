@@ -51,7 +51,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="TestableIO.System.IO.Abstractions" Version="23.1.0" />
+    <PackageReference Include="TestableIO.System.IO.Abstractions" Version="23.1.1" />
     <PackageReference Include="TestableIO.System.IO.Abstractions.Wrappers" Version="23.1.0" />
   </ItemGroup>
 
