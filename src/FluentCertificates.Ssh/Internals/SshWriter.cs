@@ -24,7 +24,6 @@ internal sealed class SshWriter(int initialCapacity = 256)
         => _buffer.Clear();
 
 
-
     public void WriteByte(byte value)
         => _buffer.Write([value]);
 

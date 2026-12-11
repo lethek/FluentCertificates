@@ -299,6 +299,7 @@ public sealed class SshKey : IDisposable
     /// the key type loads it, so it suits an Ed25519 key for OpenSSH releases before 9.9.
     /// </summary>
     /// <remarks>The key's comment is empty.</remarks>
+    /// <exception cref="NotSupportedException">Thrown for an <c>ssh-mldsa44-ed25519</c> key.</exception>
     /// <exception cref="ObjectDisposedException">Thrown when this key has been disposed.</exception>
     public string ExportOpenSshPrivateKeyPem()
         => OpenSshPrivateKeyFile.ExportPem(this, [], encrypt: false);
@@ -307,14 +308,15 @@ public sealed class SshKey : IDisposable
     /// <summary>
     /// Exports the private key in OpenSSH's own <c>OPENSSH PRIVATE KEY</c> format, encrypted as
     /// <c>ssh-keygen</c> encrypts it by default: <c>aes256-ctr</c>, keyed by <c>bcrypt_pbkdf</c> from the
-    /// password with a random 16-byte salt and 24 rounds.
+    /// password with a random 16-byte salt and 32 rounds.
     /// </summary>
     /// <remarks>
-    /// The key's comment is empty. 24 rounds is the default of OpenSSH 9.9 to 10.2; the number is stored in
-    /// the file, so any OpenSSH release reads it.
+    /// The key's comment is empty. 32 rounds is the default since OpenSSH 10.6, and earlier releases used
+    /// fewer. The file records the number, so earlier releases read it too.
     /// </remarks>
     /// <param name="password">The password to encrypt with, as UTF-8.</param>
     /// <exception cref="ArgumentException">Thrown when <paramref name="password"/> is empty.</exception>
+    /// <exception cref="NotSupportedException">Thrown for an <c>ssh-mldsa44-ed25519</c> key.</exception>
     /// <exception cref="ObjectDisposedException">Thrown when this key has been disposed.</exception>
     public string ExportEncryptedOpenSshPrivateKeyPem(ReadOnlySpan<char> password)
     {
@@ -449,7 +451,10 @@ public sealed class SshKey : IDisposable
     //An Ed25519 key must allow export, or it could never be saved
     internal const NSecKeyExportPolicies Ed25519ExportPolicy = NSecKeyExportPolicies.AllowPlaintextExport;
 
-    /// <summary>Gets the wrapped key: a <see cref="CertificateKey"/>, or an NSec key for Ed25519.</summary>
+    /// <summary>
+    /// Gets the wrapped key: a <see cref="CertificateKey"/>, an NSec key for Ed25519, or an
+    /// <see cref="SshMLDsa44Ed25519Key"/>.
+    /// </summary>
     internal IDisposable WrappedKey => _key;
 
     private readonly IDisposable _key;

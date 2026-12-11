@@ -21,6 +21,7 @@ namespace FluentCertificates;
 internal static class SshPrivateKeyEncoding
 {
     /// <summary>Writes the key type and private key.</summary>
+    /// <exception cref="NotSupportedException">Thrown for a key type with no encoding here.</exception>
     /// <exception cref="ObjectDisposedException">Thrown when <paramref name="key"/> has been disposed.</exception>
     public static void WritePrivateKey(SshWriter writer, SshKey key)
     {
@@ -39,8 +40,8 @@ internal static class SshPrivateKeyEncoding
                 break;
 
             default:
-                //Unreachable: SshKey's constructors admit only the types above
-                throw new InvalidOperationException($"Cannot encode a {key.PublicKey.KeyType} private key");
+                //The ssh-mldsa44-ed25519 hybrid, which has no encoding here yet
+                throw new NotSupportedException($"A {key.PublicKey.KeyType} private key cannot be written in OpenSSH's private key format");
         }
     }
 

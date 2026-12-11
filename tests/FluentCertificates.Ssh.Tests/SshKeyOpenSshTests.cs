@@ -43,7 +43,8 @@ public class SshKeyOpenSshTests
         await Assert.That(first.Cipher).IsEqualTo("aes256-ctr");
         await Assert.That(first.Kdf).IsEqualTo("bcrypt");
         await Assert.That(first.Salt.Length).IsEqualTo(16);
-        await Assert.That(first.Rounds).IsEqualTo(24u);
+        //DEFAULT_ROUNDS in OpenSSH 10.6's sshkey.c
+        await Assert.That(first.Rounds).IsEqualTo(32u);
         await Assert.That(first.KeyCount).IsEqualTo(1u);
         await Assert.That(first.PublicKey).IsEquivalentTo(key.PublicKey.Blob.ToArray());
         await Assert.That(first.PrivateSection.Length % 16).IsEqualTo(0);
@@ -78,6 +79,19 @@ public class SshKeyOpenSshTests
         using var key = SshKey.Create(SshKeyAlgorithm.Ed25519);
 
         await Assert.That(() => key.ExportEncryptedOpenSshPrivateKeyPem("")).Throws<ArgumentException>();
+    }
+
+
+    [Test]
+    public async Task ExportOpenSshPrivateKeyPem_ThrowsNotSupportedForAHybridKey()
+    {
+#pragma warning disable FLUENTCERT001 // The hybrid key is the case under test
+        PostQuantumGate.SkipUnlessSupported(KeyAlgorithm.MLDsa44);
+        using var key = SshKey.Create(SshKeyAlgorithm.MLDsa44WithEd25519);
+#pragma warning restore FLUENTCERT001
+
+        await Assert.That(() => key.ExportOpenSshPrivateKeyPem()).Throws<NotSupportedException>();
+        await Assert.That(() => key.ExportEncryptedOpenSshPrivateKeyPem(Password)).Throws<NotSupportedException>();
     }
 
 

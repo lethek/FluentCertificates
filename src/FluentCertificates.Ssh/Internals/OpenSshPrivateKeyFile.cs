@@ -218,12 +218,15 @@ internal static class OpenSshPrivateKeyFile
     private const int UnencryptedBlockSize = 8;
     private const int SaltLength = 16;
 
-    /// <summary>The rounds <c>ssh-keygen</c> 9.9 to 10.2 write by default (<c>DEFAULT_ROUNDS</c> in <c>sshkey.c</c>).</summary>
-    private const uint DefaultRounds = 24;
+    /// <summary>
+    /// The rounds <c>ssh-keygen</c> writes by default since OpenSSH 10.6 (<c>DEFAULT_ROUNDS</c> in
+    /// <c>sshkey.c</c>). Releases from 9.5 or earlier to 10.5 wrote 24.
+    /// </summary>
+    private const uint DefaultRounds = 32;
 
     /// <summary>
-    /// The most rounds accepted, as OpenSSH's <c>MAX_KDF_ROUNDS</c>, so that a file asking for billions of rounds
-    /// fails instead of running for days.
+    /// The most rounds accepted, as OpenSSH 10.6's <c>MAX_KDF_ROUNDS</c>, so that a file asking for billions of
+    /// rounds fails instead of running for days.
     /// </summary>
     private const uint MaxRounds = 1 << 20;
 
