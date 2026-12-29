@@ -13,6 +13,10 @@ release rather than record it as it happened.
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `CertificateBuilder.KeyStorageFlags` is nullable, and an explicit `DefaultKeySet` is applied in place of being ignored.
+
 ## [0.28.0] - 2026-12-09
 
 ### Changed

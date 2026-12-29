@@ -264,7 +264,7 @@ certificate says about its holder.
 |`SetHashAlgorithm`|SHA-384|The hash the signature uses.|
 |`SetRSASignaturePadding`|`RSASignaturePadding.Pkcs1`|The padding for an RSA signature. Ignored for every other algorithm.|
 |`SetSerialNumberGenerator`|18 bytes, 8 of them random|Supplies the serial number. The delegate runs once for each certificate created.|
-|`SetKeyStorageFlags`|`DefaultKeySet`|How the platform stores the private key of the certificate you get back.|
+|`SetKeyStorageFlags`|Not set|How the platform stores the private key of the certificate you get back.|
 
 ```csharp
 using var cert = new CertificateBuilder()
@@ -281,8 +281,9 @@ throws `InvalidOperationException` from `Create()`.
 
 `SetKeyStorageFlags` takes the .NET `X509KeyStorageFlags`, and the flags that matter most are the Windows
 ones: whether the key is exportable, whether it is persisted in the key store, and whether it belongs to the
-current user or the machine. Anything other than the default makes `Create()` re-load the certificate from
-a PKCS#12 export with those flags, so the certificate you get back is not the instance that was signed.
+current user or the machine. Setting any value, including `DefaultKeySet`, makes `Create()` re-load the
+certificate from a PKCS#12 export with those flags, so the certificate you get back is not the instance that was
+signed.
 
 ```csharp
 using var persisted = new CertificateBuilder()
@@ -291,14 +292,14 @@ using var persisted = new CertificateBuilder()
     .Create();
 ```
 
-With the default, a key the builder generates stays in memory and is never written to disk, and a key you
+With nothing set, a key the builder generates stays in memory and is never written to disk, and a key you
 supply stays wherever it already is. Windows TLS refuses a key held in memory: using the certificate as
 `SslServerAuthenticationOptions.ServerCertificate` fails the handshake with "the platform does not support
 ephemeral keys". For a Windows TLS server certificate, set `X509KeyStorageFlags.UserKeySet`, which puts the
 key in the current user's key store. That key is removed when the certificate is disposed, unless
 `PersistKeySet` is also set, as in the example above. Add `Exportable` only if you need to export the key.
-`X509KeyStorageFlags.EphemeralKeySet` keeps the key in memory, so the handshake fails as it does with the
-default. `X509KeyStorageFlags.MachineKeySet` can fail in a process that is not elevated.
+`X509KeyStorageFlags.EphemeralKeySet` keeps the key in memory, so the handshake fails as it does with
+nothing set. `X509KeyStorageFlags.MachineKeySet` can fail in a process that is not elevated.
 
 `CreateCertificateRequest()` returns the .NET `CertificateRequest` for a configured builder when you want to
 sign it yourself. `AddExtensions` takes several extensions at once where `AddExtension` takes one, and each

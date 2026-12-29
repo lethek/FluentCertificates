@@ -170,11 +170,22 @@ public class CertificateBuilderEqualityTests
             "KeyAlgorithm" => baseline.SetKeyAlgorithm(KeyAlgorithm.RSA()),
             "HashAlgorithm" => baseline.SetHashAlgorithm(HashAlgorithmName.SHA512),
             "RSASignaturePadding" => baseline.SetRSASignaturePadding(RSASignaturePadding.Pss),
-            "KeyStorageFlags" => baseline.SetKeyStorageFlags(X509KeyStorageFlags.Exportable),
+            //DefaultKeySet is the zero value, so this also pins that setting it differs from setting nothing
+            "KeyStorageFlags" => baseline.SetKeyStorageFlags(X509KeyStorageFlags.DefaultKeySet),
             _ => throw new ArgumentOutOfRangeException(nameof(member), member, "Unhandled member")
         };
 
         await Assert.That(baseline.Equals(mutated)).IsFalse();
+    }
+
+
+    [Test]
+    public async Task GetHashCode_ExplicitDefaultKeySetAndNoKeyStorageFlags_Differ()
+    {
+        var unset = Fixed();
+        var explicitDefault = unset.SetKeyStorageFlags(X509KeyStorageFlags.DefaultKeySet);
+
+        await Assert.That(explicitDefault.GetHashCode()).IsNotEqualTo(unset.GetHashCode());
     }
 
 
