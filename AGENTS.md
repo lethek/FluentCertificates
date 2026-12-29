@@ -15,6 +15,8 @@ change breaks compatibility carries no weight against it. Never rank one design 
 compatibility grounds, never soften a design to preserve an existing signature, and never present the
 break as a cost when weighing an option up. Judge a feature, fix or refactor on its other merits alone.
 
+A change that only makes callers rebuild, such as a new optional parameter, is a break.
+
 Record the break in `CHANGELOG.md` under `### Changed` (or `### Removed` for a removal), one line, prefixed `**Breaking:**`.
 
 ## Responsibility boundary
@@ -65,6 +67,10 @@ Weigh two costs against any new refusal. It fires on every caller, so a rule tha
 case removes a capability from people who were doing nothing wrong. And a refusal asserts a standards
 claim: getting that claim wrong breaks working code, which is worse than not checking at all. Verify
 the clause before citing it.
+
+## Branches
+
+Each work item gets its own branch from `origin/main`, or from its parent epic's branch where the epic has one.
 
 ## Build and test
 
@@ -225,3 +231,17 @@ Locally on Windows, run PQC tests in Docker with `mcr.microsoft.com/dotnet/sdk:1
 `Oids.cs` holds the post-quantum OIDs, read out of generated keys rather than transcribed, and checked
 against draft-ietf-lamps-pq-composite-sigs-19 s7. SLH-DSA's arc is not in declaration order: SHA2 takes
 `.20`-`.25`, SHAKE takes `.26`-`.31`.
+
+## Agent skills
+
+### Issue tracker
+
+Issues are work items in the Plane project FC, reached through the Plane MCP tools. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default triage labels are used as-is. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context. See `docs/agents/domain.md`.
