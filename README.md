@@ -454,6 +454,41 @@ Dispose the `CertificateKey` rather than anything reached through them. The `Cer
 post-quantum types exist only when the library is built for .NET 10, and the export methods work on every
 target framework for a classical key.
 
+### Import a key from PEM or DER
+
+`CertificateKey` reads a key of any family it can wrap, so you don't need to know the family or use the .NET
+key types. The results are new keys which you own and should dispose.
+
+```csharp
+using var key = CertificateKey.ImportFromPem(pem);
+using var protectedKey = CertificateKey.ImportFromEncryptedPem(encryptedPem, "hunter2");
+using var publicKey = CertificateKey.ImportSubjectPublicKeyInfo(spkiBytes);
+```
+
+|Method|Reads|
+|---|---|
+|`ImportFromPem(pem, family?)`|`PRIVATE KEY`, `PUBLIC KEY`, `RSA PRIVATE KEY`, `EC PRIVATE KEY` and `RSA PUBLIC KEY` blocks.|
+|`ImportFromEncryptedPem(pem, password, family?)`|`ENCRYPTED PRIVATE KEY` blocks.|
+|`ImportPkcs8PrivateKey(source, family?)`|DER PKCS#8.|
+|`ImportEncryptedPkcs8PrivateKey(password, source, family?)`|DER encrypted PKCS#8.|
+|`ImportSubjectPublicKeyInfo(source, family?)`|DER public key.|
+
+Each returns exactly one key. Without a family the input must hold one key; with a family it must hold one
+key of that family. Otherwise the call throws `ArgumentException`. Other PEM blocks, such as certificates,
+are ignored.
+
+```csharp
+#pragma warning disable FLUENTCERT001
+
+//A file holding an ECDSA key and an ML-DSA key
+using var classical = CertificateKey.ImportFromEncryptedPem(pem, password, KeyAlgorithmFamily.ECDsa);
+using var postQuantum = CertificateKey.ImportFromEncryptedPem(pem, password, KeyAlgorithmFamily.MLDsa);
+```
+
+Elliptic-curve keys are read as ECDSA unless you ask for `KeyAlgorithmFamily.ECDiffieHellman`.
+`HasPrivateKey` is `false` for a public key, which cannot sign, export a private key or be attached to a
+certificate.
+
 ### Advanced: signing with a key held in an HSM, TPM or cloud KMS
 
 When the private key can't leave the device, supply the public key to certify with `SetPublicKey` and

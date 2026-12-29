@@ -90,7 +90,7 @@ public static class X509Certificate2Extensions
             _ => throw new NotSupportedException($"Unsupported key algorithm OID {oid}")
         }) ?? throw new CryptographicException($"Private key not found for OID {oid}");
 
-        return new CertificateKey(key);
+        return new CertificateKey(key) { KnownHasPrivateKey = true };
     }
 
 
