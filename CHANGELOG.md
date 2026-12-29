@@ -13,6 +13,10 @@ release rather than record it as it happened.
 
 ## [Unreleased]
 
+### Added
+
+- `CertificateDirectorySource.KeyStorageFlags`, and a `keyStorageFlags` parameter on `CertificateFinder.AddDirectory` and `AddDirectories`, for loading PKCS#12 files.
+
 ### Changed
 
 - **Breaking:** `CertificateBuilder.KeyStorageFlags` is nullable, and an explicit `DefaultKeySet` is applied in place of being ignored.

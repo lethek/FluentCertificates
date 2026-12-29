@@ -2171,6 +2171,49 @@ public class CertificateFinderTests
 
 
     /// <summary>
+    /// The platform refuses this pair of flags on every OS, so a report of that refusal shows the source's
+    /// flags reach the loader, which loading a key anywhere but Windows would not.
+    /// </summary>
+    [Test]
+    public async Task EnumerateCertificates_Pkcs12_IsLoadedWithTheSourcesKeyStorageFlags()
+    {
+        using var cert = CreateSelfSignedCertificate("Flagged");
+        var fs = CreateEmptyMockFileSystem();
+        fs.AddFile("/flagged/cert.pfx", new MockFileData(cert.Export(X509ContentType.Pkcs12)));
+
+        var failures = new List<Exception>();
+        var results = new CertificateFinder(fs)
+            .AddSource(new CertificateDirectorySource("/flagged", false, fs) {
+                KeyStorageFlags = X509KeyStorageFlags.EphemeralKeySet | X509KeyStorageFlags.PersistKeySet,
+                OnLoadFailure = (_, ex) => failures.Add(ex)
+            })
+            .ToList();
+
+        await Assert.That(results).IsEmpty();
+        await Assert.That(failures.Single()).IsTypeOf<ArgumentException>();
+    }
+
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AddDirectory_WithKeyStorageFlags_LoadsPkcs12WithThem(bool several)
+    {
+        using var cert = CreateSelfSignedCertificate("Flagged");
+        var fs = CreateEmptyMockFileSystem();
+        fs.AddFile("/flagged/cert.pfx", new MockFileData(cert.Export(X509ContentType.Pkcs12)));
+
+        //Refused on every OS, so the file is skipped only if the flags arrive
+        const X509KeyStorageFlags refused = X509KeyStorageFlags.EphemeralKeySet | X509KeyStorageFlags.PersistKeySet;
+        var finder = several
+            ? new CertificateFinder(fs).AddDirectories(["/flagged"], keyStorageFlags: refused)
+            : new CertificateFinder(fs).AddDirectory("/flagged", keyStorageFlags: refused);
+
+        await Assert.That(finder.ToList()).IsEmpty();
+    }
+
+
+    /// <summary>
     /// A <see cref="CertificateFinderResult"/> carries the source it came from, so printing a result would
     /// otherwise print the directory's password with it.
     /// </summary>
@@ -2186,6 +2229,7 @@ public class CertificateFinderTests
         await Assert.That(printed).Contains("Password = ***");
         await Assert.That(printed).Contains("Path = /protected");
         await Assert.That(printed).Contains("SearchPattern = *");
+        await Assert.That(printed).Contains("KeyStorageFlags = DefaultKeySet");
 
         //A source with no password says so rather than hiding that too
         await Assert.That((source with { Password = null }).ToString()).Contains("Password = null");
