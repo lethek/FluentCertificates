@@ -18,6 +18,10 @@ release rather than record it as it happened.
 - **Breaking:** `CertificateFinder.AddDirectory` and `AddDirectories` take a `keyStorageFlags` parameter for loading PKCS#12 files, also available as `CertificateDirectorySource.KeyStorageFlags`.
 - **Breaking:** `CertificateBuilder.KeyStorageFlags` is nullable, and an explicit `DefaultKeySet` is applied in place of being ignored.
 
+### Security
+
+- Bumped `System.Security.Cryptography.Pkcs` to 10.0.16 for net9.0 and net10.0.
+
 ## [0.28.0] - 2026-12-09
 
 ### Changed
