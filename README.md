@@ -291,11 +291,12 @@ using var persisted = new CertificateBuilder()
     .Create();
 ```
 
-With the default, the private key stays in memory and nothing is written to disk. Windows TLS refuses such a
-key: using the certificate as `SslServerAuthenticationOptions.ServerCertificate` fails the handshake with
-"the platform does not support ephemeral keys". A server certificate for Windows TLS needs flags that put
-the key in the Windows key store, such as `X509KeyStorageFlags.Exportable`. That key is removed when the
-certificate is disposed, unless `PersistKeySet` is also set, as in the example above.
+With the default, a key the builder generates stays in memory and is never written to disk, and a key you
+supply stays wherever it already is. Windows TLS refuses a key held in memory: using the certificate as
+`SslServerAuthenticationOptions.ServerCertificate` fails the handshake with "the platform does not support
+ephemeral keys". For a Windows TLS server certificate, set `X509KeyStorageFlags.UserKeySet`, which puts the
+key in the current user's key store. That key is removed when the certificate is disposed, unless
+`PersistKeySet` is also set, as in the example above. Add `Exportable` only if you need to export the key.
 `X509KeyStorageFlags.EphemeralKeySet` keeps the key in memory, so the handshake fails as it does with the
 default. `X509KeyStorageFlags.MachineKeySet` can fail in a process that is not elevated.
 
