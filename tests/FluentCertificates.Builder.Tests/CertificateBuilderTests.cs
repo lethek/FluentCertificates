@@ -28,6 +28,40 @@ public class CertificateBuilderTests
 
 
     [Test]
+    public async Task KeyStorageFlags_OnANewBuilder_AreNull()
+    {
+        await Assert.That(new CertificateBuilder().KeyStorageFlags).IsNull();
+    }
+
+
+    //CngKey.IsEphemeral tells whether Create() left the generated key in memory or reloaded it into the
+    //key store. Nothing on other platforms is known to show the difference.
+    [Test]
+    [SupportedOSPlatform("windows")]
+    public async Task Create_WithoutKeyStorageFlags_LeavesTheGeneratedKeyInMemory()
+    {
+        using var cert = new CertificateBuilder().SetSubject("CN=No Key Storage Flags").Create();
+        using var key = (ECDsaCng)cert.GetECDsaPrivateKey()!;
+
+        await Assert.That(key.Key.IsEphemeral).IsTrue();
+    }
+
+
+    [Test]
+    [SupportedOSPlatform("windows")]
+    public async Task Create_WithDefaultKeySet_PutsTheGeneratedKeyInTheKeyStore()
+    {
+        using var cert = new CertificateBuilder()
+            .SetSubject("CN=Default Key Set")
+            .SetKeyStorageFlags(X509KeyStorageFlags.DefaultKeySet)
+            .Create();
+        using var key = (ECDsaCng)cert.GetECDsaPrivateKey()!;
+
+        await Assert.That(key.Key.IsEphemeral).IsFalse();
+    }
+
+
+    [Test]
     public async Task Build_Certificate_WithSubject()
     {
         const string testName = nameof(Build_Certificate_WithSubject);

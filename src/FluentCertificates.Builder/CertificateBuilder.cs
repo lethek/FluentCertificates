@@ -75,8 +75,9 @@ public record CertificateBuilder
     /// <summary>Gets the signature generator used to sign the certificate or certificate-request, or <see langword="null"/> to derive one from the signing key.</summary>
     public X509SignatureGenerator? SignatureGenerator { get; init; }
 
-    /// <summary>Gets the key storage flags for the certificate.</summary>
-    public X509KeyStorageFlags KeyStorageFlags { get; init; }
+    /// <summary>Gets the key storage flags <see cref="Create"/> reloads the certificate with, or <see langword="null"/>
+    /// if not set, which leaves the key as it is.</summary>
+    public X509KeyStorageFlags? KeyStorageFlags { get; init; }
     
     /// <summary>Gets the custom serial number generator function for certificate creation.</summary>
     public Func<byte[]>? SerialNumberGenerator { get; init; }
@@ -599,11 +600,13 @@ public record CertificateBuilder
 
 
     /// <summary>Sets the key storage flags for the certificate.</summary>
-    /// <remarks>With the default flags a generated key stays in memory, and a supplied key stays wherever it
-    /// already is. Windows TLS refuses a key held in memory, so for a Windows TLS server certificate set
-    /// <see cref="X509KeyStorageFlags.UserKeySet"/>, which has <c>Create()</c> reload the certificate through
-    /// PKCS#12 and puts the key in the current user's key store. That key is removed when the certificate is
-    /// disposed, unless <see cref="X509KeyStorageFlags.PersistKeySet"/> is also set.
+    /// <remarks>Any value set here, including <see cref="X509KeyStorageFlags.DefaultKeySet"/>, has <c>Create()</c>
+    /// reload the certificate through PKCS#12 with exactly those flags. When none is set, a generated key stays
+    /// in memory, and a supplied key stays wherever it already is. Windows TLS refuses a key held in memory, so
+    /// for a Windows TLS server certificate set
+    /// <see cref="X509KeyStorageFlags.UserKeySet"/>, which puts the key in the current user's key store. That
+    /// key is removed when the certificate is disposed, unless <see cref="X509KeyStorageFlags.PersistKeySet"/> is
+    /// also set.
     /// <see cref="X509KeyStorageFlags.EphemeralKeySet"/> keeps the key in memory, and
     /// <see cref="X509KeyStorageFlags.MachineKeySet"/> can fail in a process that is not elevated.</remarks>
     /// <param name="value">The key storage flags.</param>
@@ -834,9 +837,9 @@ public record CertificateBuilder
                 cert.FriendlyName = builder.FriendlyName;
             }
 
-            if (builder.KeyStorageFlags != X509KeyStorageFlags.DefaultKeySet) {
+            if (builder.KeyStorageFlags is { } keyStorageFlags) {
                 using (cert) {
-                    return CertTools.LoadPkcs12(cert.Export(X509ContentType.Pkcs12), (string?)null, builder.KeyStorageFlags);
+                    return CertTools.LoadPkcs12(cert.Export(X509ContentType.Pkcs12), (string?)null, keyStorageFlags);
                 }
             } else {
                 return cert;
@@ -1524,7 +1527,8 @@ public record CertificateBuilder
         hash.Add(_keyAlgorithm);
         hash.Add(HashAlgorithm);
         hash.Add(RSASignaturePadding);
-        hash.Add(KeyStorageFlags);
+        //HashCode.Add takes null as zero, which is also DefaultKeySet
+        hash.Add((int?)KeyStorageFlags ?? -1);
         hash.Add(Subject);
         if (_publicKeySpki is not null) {
             hash.AddBytes(_publicKeySpki);
