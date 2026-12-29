@@ -599,6 +599,13 @@ public record CertificateBuilder
 
 
     /// <summary>Sets the key storage flags for the certificate.</summary>
+    /// <remarks>With the default flags a generated key stays in memory, and a supplied key stays wherever it
+    /// already is. Windows TLS refuses a key held in memory, so for a Windows TLS server certificate set
+    /// <see cref="X509KeyStorageFlags.UserKeySet"/>, which has <c>Create()</c> reload the certificate through
+    /// PKCS#12 and puts the key in the current user's key store. That key is removed when the certificate is
+    /// disposed, unless <see cref="X509KeyStorageFlags.PersistKeySet"/> is also set.
+    /// <see cref="X509KeyStorageFlags.EphemeralKeySet"/> keeps the key in memory, and
+    /// <see cref="X509KeyStorageFlags.MachineKeySet"/> can fail in a process that is not elevated.</remarks>
     /// <param name="value">The key storage flags.</param>
     /// <returns>A new instance of <see cref="CertificateBuilder"/> with the specified flags.</returns>
     public CertificateBuilder SetKeyStorageFlags(X509KeyStorageFlags value)
