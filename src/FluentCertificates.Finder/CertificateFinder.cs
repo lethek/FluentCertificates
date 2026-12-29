@@ -468,11 +468,13 @@ public record CertificateFinder : IEnumerable<CertificateFinderResult>
     /// <param name="recurse">Whether to search subdirectories.</param>
     /// <param name="searchPattern">Which file names to read. See <see cref="CertificateDirectorySource.SearchPattern"/>.</param>
     /// <param name="password">The password protecting the PKCS#12 files. See <see cref="CertificateDirectorySource.Password"/>.</param>
+    /// <param name="keyStorageFlags">The flags the PKCS#12 files are loaded with. See <see cref="CertificateDirectorySource.KeyStorageFlags"/>.</param>
     /// <returns>A new <see cref="CertificateFinder"/> instance with the directory added.</returns>
-    public CertificateFinder AddDirectory(string dir, bool recurse = false, string searchPattern = "*", string? password = null)
+    public CertificateFinder AddDirectory(string dir, bool recurse = false, string searchPattern = "*", string? password = null, X509KeyStorageFlags keyStorageFlags = X509KeyStorageFlags.DefaultKeySet)
         => AddSource(new CertificateDirectorySource(dir, recurse, _fileSystem) {
             SearchPattern = searchPattern,
-            Password = password
+            Password = password,
+            KeyStorageFlags = keyStorageFlags
         });
 
 
@@ -481,17 +483,19 @@ public record CertificateFinder : IEnumerable<CertificateFinderResult>
     /// <param name="recurse">Whether to search subdirectories.</param>
     /// <param name="searchPattern">Which file names to read in every one of these directories.</param>
     /// <param name="password">The password protecting the PKCS#12 files in every one of these directories.</param>
+    /// <param name="keyStorageFlags">The flags the PKCS#12 files in every one of these directories are loaded with. See <see cref="CertificateDirectorySource.KeyStorageFlags"/>.</param>
     /// <returns>A new <see cref="CertificateFinder"/> instance with the directories added.</returns>
-    public CertificateFinder AddDirectories(IEnumerable<string> dirs, bool recurse = false, string searchPattern = "*", string? password = null)
+    public CertificateFinder AddDirectories(IEnumerable<string> dirs, bool recurse = false, string searchPattern = "*", string? password = null, X509KeyStorageFlags keyStorageFlags = X509KeyStorageFlags.DefaultKeySet)
         => AddSources(dirs.Select(dir => new CertificateDirectorySource(dir, recurse, _fileSystem) {
             SearchPattern = searchPattern,
-            Password = password
+            Password = password,
+            KeyStorageFlags = keyStorageFlags
         }));
 
 
     /// <summary>
     /// Adds multiple directories as certificate sources. Subdirectories are not searched; use
-    /// <see cref="AddDirectories(IEnumerable{string},bool,string,string)"/> for that.
+    /// <see cref="AddDirectories(IEnumerable{string},bool,string,string,X509KeyStorageFlags)"/> for that.
     /// </summary>
     /// <param name="dirs">The directory paths.</param>
     /// <returns>A new <see cref="CertificateFinder"/> instance with the directories added.</returns>

@@ -1007,6 +1007,20 @@ the directory, and a file it does not open is skipped like any other unreadable 
 var finder = new CertificateFinder().AddDirectory("/opt/deploy/certs", password: pfxPassword);
 ```
 
+PKCS#12 files are loaded with `X509KeyStorageFlags.DefaultKeySet`. Pass `keyStorageFlags` to choose other
+flags, as a Windows service may need to:
+
+```csharp
+var finder = new CertificateFinder().AddDirectory(
+    "/opt/deploy/certs",
+    password: pfxPassword,
+    keyStorageFlags: X509KeyStorageFlags.MachineKeySet);
+```
+
+On Windows, with `PersistKeySet`, each search leaves a stored key behind for every PKCS#12 key it loads, including
+those of certificates that don't match and are disposed. Flags the platform rejects make every PKCS#12 file
+be skipped, like one the password does not open.
+
 A source that is not there contributes nothing rather than failing the search: a store that does not
 exist, a directory that does not exist, a directory or subdirectory that cannot be read, and a file that
 cannot be parsed are all skipped. To see what a directory search skipped, give the source a handler:

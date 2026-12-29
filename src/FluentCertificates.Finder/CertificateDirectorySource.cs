@@ -56,6 +56,16 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
     public string? Password { get; init; }
 
 
+    /// <summary>The key storage flags every PKCS#12 file in this directory is loaded with.</summary>
+    /// <remarks>
+    /// Defaults to <see cref="X509KeyStorageFlags.DefaultKeySet"/>. On Windows, with
+    /// <see cref="X509KeyStorageFlags.PersistKeySet"/>, each search leaves a stored key behind for every
+    /// PKCS#12 key it loads, including those of certificates that don't match and are disposed. Flags the
+    /// platform rejects make every PKCS#12 file be skipped and reported to <see cref="OnLoadFailure"/>.
+    /// </remarks>
+    public X509KeyStorageFlags KeyStorageFlags { get; init; } = X509KeyStorageFlags.DefaultKeySet;
+
+
     /// <summary>Called with the path and the exception each time this source skips what it cannot read.</summary>
     /// <remarks>An exception thrown here is not caught and will end the search.</remarks>
     public Action<string, Exception>? OnLoadFailure { get; init; }
@@ -79,6 +89,7 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
         builder.Append(", SearchPattern = ").Append(SearchPattern);
         builder.Append(", FileSystem = ").Append(FileSystem);
         builder.Append(", Password = ").Append(Password is null ? "null" : "***");
+        builder.Append(", KeyStorageFlags = ").Append(KeyStorageFlags);
         builder.Append(", OnLoadFailure = ").Append(OnLoadFailure);
         return true;
     }
@@ -187,7 +198,7 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
     {
         switch (format) {
             case FileFormat.Pkcs12:
-                return CertTools.LoadPkcs12Collection(data, Password);
+                return CertTools.LoadPkcs12Collection(data, Password, KeyStorageFlags);
 
             case FileFormat.Certificates:
             case FileFormat.Pem:
