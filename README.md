@@ -293,8 +293,9 @@ using var persisted = new CertificateBuilder()
 
 With the default, the private key stays in memory and nothing is written to disk. Windows TLS refuses such a
 key: using the certificate as `SslServerAuthenticationOptions.ServerCertificate` fails the handshake with
-"the platform does not support ephemeral keys". A server certificate for Windows TLS needs a non-default
-flag, such as `X509KeyStorageFlags.Exportable`, which has the key written to the Windows key store.
+"the platform does not support ephemeral keys". A server certificate for Windows TLS needs a flag that
+persists the key, such as `X509KeyStorageFlags.Exportable`, which has the key written to the Windows key
+store. `X509KeyStorageFlags.EphemeralKeySet` keeps it in memory again.
 
 `CreateCertificateRequest()` returns the .NET `CertificateRequest` for a configured builder when you want to
 sign it yourself. `AddExtensions` takes several extensions at once where `AddExtension` takes one, and each
