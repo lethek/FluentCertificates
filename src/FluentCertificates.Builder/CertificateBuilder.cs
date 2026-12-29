@@ -600,10 +600,12 @@ public record CertificateBuilder
 
     /// <summary>Sets the key storage flags for the certificate.</summary>
     /// <remarks>With the default flags the private key stays in memory, and Windows TLS refuses such a key.
-    /// A certificate used as a Windows TLS server certificate needs a value that persists the key, such as
-    /// <see cref="X509KeyStorageFlags.Exportable"/>, which has <c>Create()</c> reload it through PKCS#12 and
-    /// so write the key to the Windows key store. <see cref="X509KeyStorageFlags.EphemeralKeySet"/> keeps it
-    /// in memory again.</remarks>
+    /// A certificate used as a Windows TLS server certificate needs a value that puts the key in the Windows
+    /// key store, such as <see cref="X509KeyStorageFlags.Exportable"/>, which has <c>Create()</c> reload the
+    /// certificate through PKCS#12. That key is removed when the certificate is disposed, unless
+    /// <see cref="X509KeyStorageFlags.PersistKeySet"/> is also set.
+    /// <see cref="X509KeyStorageFlags.EphemeralKeySet"/> keeps the key in memory, and
+    /// <see cref="X509KeyStorageFlags.MachineKeySet"/> can fail in a process that is not elevated.</remarks>
     /// <param name="value">The key storage flags.</param>
     /// <returns>A new instance of <see cref="CertificateBuilder"/> with the specified flags.</returns>
     public CertificateBuilder SetKeyStorageFlags(X509KeyStorageFlags value)
