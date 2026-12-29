@@ -144,6 +144,9 @@ using var webCert = builder
     .Create();
 ```
 
+On Windows, a certificate used for TLS also needs a persisted key, which the default does not give. See
+`SetKeyStorageFlags` under "Choose a hash algorithm, RSA padding, serial number and key storage".
+
 `SubjectAlternativeNames`, `Extensions` and `KeyAlgorithm` have no initializer, because setting each of them
 also clears something else and that only happens through the method. Every other property can be set either
 way, and the two that discard extensions do so whichever route you take: `Usage` drops the ones its profile
@@ -287,6 +290,11 @@ using var persisted = new CertificateBuilder()
     .SetKeyStorageFlags(X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.Exportable)
     .Create();
 ```
+
+With the default, the private key stays in memory and nothing is written to disk. Windows TLS refuses such a
+key: using the certificate as `SslServerAuthenticationOptions.ServerCertificate` fails the handshake with
+"the platform does not support ephemeral keys". A server certificate for Windows TLS needs a non-default
+flag, such as `X509KeyStorageFlags.Exportable`, which has the key written to the Windows key store.
 
 `CreateCertificateRequest()` returns the .NET `CertificateRequest` for a configured builder when you want to
 sign it yourself. `AddExtensions` takes several extensions at once where `AddExtension` takes one, and each
