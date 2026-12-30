@@ -72,7 +72,7 @@ many requests. The requester keeps the private key, so the certificate comes bac
 
 ```csharp
 //Note: the 'issuer' certificate used must have a private-key attached in order to sign the new certificate
-var csr = CertificateSigningRequest.FromPem(File.ReadAllText("csr.pem"));
+var csr = CertificateSigningRequest.LoadPem(File.ReadAllText("csr.pem"));
 
 using var issued = new CertificateBuilder()
     .SetUsage(CertificateUsage.Server)
@@ -89,7 +89,7 @@ some of it, pass a predicate deciding one extension at a time:
 
 ```csharp
 //Requested extensions are only readable at all when you ask for them at parse time
-var csr = CertificateSigningRequest.FromPem(
+var csr = CertificateSigningRequest.LoadPem(
     File.ReadAllText("csr.pem"),
     CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
 
@@ -114,7 +114,7 @@ builder that call returns, so issue each
 further request from your configured builder rather than from the result of the previous one, or the next
 requester inherits the last one's extensions.
 
-`FromPem` and `FromDer` verify the request's signature, which is how a PKCS#10 request proves the requester
+`LoadPem` and `Load` verify the request's signature, which is how a PKCS#10 request proves the requester
 holds the private key. Passing `CertificateRequestLoadOptions.SkipSignatureValidation` gives that up.
 
 ### Build a self-signed web server certificate
