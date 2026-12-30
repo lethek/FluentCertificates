@@ -746,7 +746,7 @@ public record CertificateBuilder
     public CertificateSigningRequest CreateCertificateSigningRequest()
     {
         //PKCS#10 proves possession by signing the request with the very key being certified
-        if (!KeyAlgorithm.CanSign || KeyPair?.CanSign == false) {
+        if (!KeyAlgorithm.CanSign || KeyPair?.IsSigningFamily == false) {
             throw new NotSupportedException($"A {KeyAlgorithm.Name} key cannot sign, so it cannot sign the request that asks for it to be certified");
         }
 

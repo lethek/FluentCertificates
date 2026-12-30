@@ -2,6 +2,8 @@ using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
+using FluentCertificates.Internals;
+
 
 namespace FluentCertificates;
 
@@ -46,17 +48,158 @@ public sealed class CertificateKey : IDisposable
     }
 
 
+    /// <summary>
+    /// Imports the one key held in PEM text, from a <c>PRIVATE KEY</c>, <c>PUBLIC KEY</c>, <c>RSA PRIVATE KEY</c>,
+    /// <c>EC PRIVATE KEY</c> or <c>RSA PUBLIC KEY</c> block. Other blocks, such as certificates and encrypted keys,
+    /// are ignored.
+    /// </summary>
+    /// <remarks>
+    /// Without <paramref name="family"/> the text must hold exactly one key, so a private and public pair is refused.
+    /// With it, the text must hold exactly one key of that family.
+    /// </remarks>
+    /// <param name="pem">The PEM text.</param>
+    /// <param name="family">
+    /// The family of key to read, or <see langword="null"/> to take it from the key. Elliptic-curve keys are read as
+    /// <see cref="KeyAlgorithmFamily.ECDsa"/> unless <see cref="KeyAlgorithmFamily.ECDiffieHellman"/> is given.
+    /// </param>
+    /// <returns>A new key, owned by the caller.</returns>
+    /// <exception cref="ArgumentException">Thrown when no key matches, or more than one does.</exception>
+    /// <exception cref="CryptographicException">Thrown when a key is malformed.</exception>
+    /// <exception cref="NotSupportedException">
+    /// Thrown, possibly as a <see cref="PlatformNotSupportedException"/>, when this platform, target framework or
+    /// library cannot handle the key.
+    /// </exception>
+    public static CertificateKey ImportFromPem(ReadOnlySpan<char> pem, KeyAlgorithmFamily? family = null)
+        => KeyImporter.ImportPem(pem, family);
+
+
+    /// <summary>
+    /// Imports the one key held in <c>ENCRYPTED PRIVATE KEY</c> blocks of PEM text. Other blocks are ignored.
+    /// </summary>
+    /// <remarks>
+    /// Every encrypted block is decrypted with <paramref name="password"/> to learn its family, so blocks
+    /// encrypted under different passwords cannot be read from one text.
+    /// </remarks>
+    /// <param name="pem">The PEM text.</param>
+    /// <param name="password">The password the key is encrypted with.</param>
+    /// <param name="family">
+    /// The family of key to read, or <see langword="null"/> to take it from the key. Elliptic-curve keys are read as
+    /// <see cref="KeyAlgorithmFamily.ECDsa"/> unless <see cref="KeyAlgorithmFamily.ECDiffieHellman"/> is given.
+    /// </param>
+    /// <returns>A new key, owned by the caller.</returns>
+    /// <exception cref="ArgumentException">Thrown when no key matches, or more than one does.</exception>
+    /// <exception cref="CryptographicException">Thrown when the password is wrong or a key is malformed.</exception>
+    /// <exception cref="NotSupportedException">
+    /// Thrown, possibly as a <see cref="PlatformNotSupportedException"/>, when this platform, target framework or
+    /// library cannot handle the key.
+    /// </exception>
+    public static CertificateKey ImportFromEncryptedPem(ReadOnlySpan<char> pem, ReadOnlySpan<char> password, KeyAlgorithmFamily? family = null)
+        => KeyImporter.ImportEncryptedPem(pem, password, family);
+
+
+    /// <summary>Imports a private key from a DER-encoded PKCS#8 PrivateKeyInfo structure.</summary>
+    /// <param name="source">The DER bytes, with nothing after the structure.</param>
+    /// <param name="family">
+    /// The family of key to read, or <see langword="null"/> to take it from the key. Elliptic-curve keys are read as
+    /// <see cref="KeyAlgorithmFamily.ECDsa"/> unless <see cref="KeyAlgorithmFamily.ECDiffieHellman"/> is given.
+    /// </param>
+    /// <returns>A new key, owned by the caller.</returns>
+    /// <exception cref="ArgumentException">Thrown when no key matches, or more than one does.</exception>
+    /// <exception cref="CryptographicException">Thrown when a key is malformed.</exception>
+    /// <exception cref="NotSupportedException">
+    /// Thrown, possibly as a <see cref="PlatformNotSupportedException"/>, when this platform, target framework or
+    /// library cannot handle the key.
+    /// </exception>
+    public static CertificateKey ImportPkcs8PrivateKey(ReadOnlySpan<byte> source, KeyAlgorithmFamily? family = null)
+        => KeyImporter.ImportPkcs8(source, family);
+
+
+    /// <summary>Imports a private key from a DER-encoded PKCS#8 EncryptedPrivateKeyInfo structure.</summary>
+    /// <param name="password">The password the key is encrypted with.</param>
+    /// <param name="source">The DER bytes, with nothing after the structure.</param>
+    /// <param name="family">
+    /// The family of key to read, or <see langword="null"/> to take it from the key. Elliptic-curve keys are read as
+    /// <see cref="KeyAlgorithmFamily.ECDsa"/> unless <see cref="KeyAlgorithmFamily.ECDiffieHellman"/> is given.
+    /// </param>
+    /// <returns>A new key, owned by the caller.</returns>
+    /// <exception cref="ArgumentException">Thrown when no key matches, or more than one does.</exception>
+    /// <exception cref="CryptographicException">Thrown when the password is wrong or a key is malformed.</exception>
+    /// <exception cref="NotSupportedException">
+    /// Thrown, possibly as a <see cref="PlatformNotSupportedException"/>, when this platform, target framework or
+    /// library cannot handle the key.
+    /// </exception>
+    public static CertificateKey ImportEncryptedPkcs8PrivateKey(ReadOnlySpan<char> password, ReadOnlySpan<byte> source, KeyAlgorithmFamily? family = null)
+        => KeyImporter.ImportEncryptedPkcs8(password, source, family);
+
+
+    /// <summary>Imports a public key from a DER-encoded SubjectPublicKeyInfo structure.</summary>
+    /// <param name="source">The DER bytes, with nothing after the structure.</param>
+    /// <param name="family">
+    /// The family of key to read, or <see langword="null"/> to take it from the key. Elliptic-curve keys are read as
+    /// <see cref="KeyAlgorithmFamily.ECDsa"/> unless <see cref="KeyAlgorithmFamily.ECDiffieHellman"/> is given.
+    /// </param>
+    /// <returns>A new key, owned by the caller.</returns>
+    /// <exception cref="ArgumentException">Thrown when no key matches, or more than one does.</exception>
+    /// <exception cref="CryptographicException">Thrown when a key is malformed.</exception>
+    /// <exception cref="NotSupportedException">
+    /// Thrown, possibly as a <see cref="PlatformNotSupportedException"/>, when this platform, target framework or
+    /// library cannot handle the key.
+    /// </exception>
+    public static CertificateKey ImportSubjectPublicKeyInfo(ReadOnlySpan<byte> source, KeyAlgorithmFamily? family = null)
+        => KeyImporter.ImportSubjectPublicKeyInfo(source, family);
+
+
     /// <summary>Gets the family of key this holds.</summary>
     public KeyAlgorithmFamily Family { get; }
 
 
     /// <summary>
-    /// Gets whether this key can produce signatures. This is <see langword="false"/> for the key-agreement and
-    /// key-encapsulation families, which have no signing operation at all.
+    /// Gets whether this holds a private key. This is <see langword="false"/> for a public key, and
+    /// <see langword="true"/> for any private key that works, including one that cannot be exported.
     /// </summary>
+    /// <remarks>
+    /// For a key supplied by the caller which will not export its private half, this is found out by using the
+    /// key once, which a hardware token may prompt for.
+    /// </remarks>
+    public bool HasPrivateKey
+    {
+        get {
+            if (KnownHasPrivateKey is { } known) {
+                return known;
+            }
+
+            //Only a success is remembered: a cancelled prompt or an absent token may not recur
+            var found = Succeeds(() => CryptographicOperations.ZeroMemory(ExportPkcs8PrivateKey())) || CanUsePrivateKey();
+            if (found) {
+                KnownHasPrivateKey = true;
+            }
+            return found;
+        }
+    }
+
+
+    /// <summary>What is already known from where the key came from, sparing <see cref="HasPrivateKey"/> the question.</summary>
+    internal bool? KnownHasPrivateKey { private get; set; }
+
+
+    /// <summary>Whether keys of this family sign at all, whichever half of one this holds.</summary>
+#pragma warning disable FLUENTCERT001 // Classifying a family is not use of the experimental surface
+    internal bool IsSigningFamily
+        => Family is not (KeyAlgorithmFamily.ECDiffieHellman or KeyAlgorithmFamily.MLKem);
+#pragma warning restore FLUENTCERT001
+
+
+    /// <summary>
+    /// Gets whether this key can produce signatures. This is <see langword="false"/> for a public key, and for the
+    /// key-agreement and key-encapsulation families, which have no signing operation at all.
+    /// </summary>
+    /// <remarks>
+    /// An RSA key that will not export and may only decrypt still reports <see langword="true"/>, because
+    /// holding a private key is all that is checked.
+    /// </remarks>
 #pragma warning disable FLUENTCERT001 // Classifying a family is not use of the experimental surface
     public bool CanSign
-        => Family is not (KeyAlgorithmFamily.ECDiffieHellman or KeyAlgorithmFamily.MLKem);
+        => IsSigningFamily && HasPrivateKey;
 
 
     /// <summary>Gets whether this holds a post-quantum key.</summary>
@@ -202,6 +345,63 @@ public sealed class CertificateKey : IDisposable
     [return: NotNullIfNotNull(nameof(key))]
     public static implicit operator CertificateKey?(AsymmetricAlgorithm? key)
         => key == null ? null : new CertificateKey(key);
+
+
+    /// <summary>Tries the private operation of the key, which is all a non-exportable key can be asked to do.</summary>
+    private bool CanUsePrivateKey()
+    {
+        //A provider may sign only the digest length its policy or curve calls for
+        byte[][] hashes = [new byte[32], new byte[48], new byte[64]];
+        switch (_key) {
+            case RSA rsa:
+                (HashAlgorithmName Name, byte[] Hash)[] digests = [
+                    (HashAlgorithmName.SHA256, hashes[0]),
+                    (HashAlgorithmName.SHA384, hashes[1]),
+                    (HashAlgorithmName.SHA512, hashes[2])
+                ];
+                RSAEncryptionPadding[] paddings = [RSAEncryptionPadding.OaepSHA1, RSAEncryptionPadding.OaepSHA256, RSAEncryptionPadding.Pkcs1];
+                return digests.Any(x => Succeeds(() => rsa.SignHash(x.Hash, x.Name, RSASignaturePadding.Pkcs1))
+                        || Succeeds(() => rsa.SignHash(x.Hash, x.Name, RSASignaturePadding.Pss)))
+                    || paddings.Any(x => Succeeds(() => rsa.Decrypt(rsa.Encrypt(hashes[0], x), x)));
+            case ECDsa ecdsa:
+                return hashes.Any(x => Succeeds(() => ecdsa.SignHash(x)));
+#pragma warning disable CS0618 // Type or member is obsolete
+            case DSA dsa:
+                //A 1024-bit key takes a SHA-1 sized hash, and some providers will take no other
+                return Succeeds(() => dsa.CreateSignature(new byte[20])) || hashes.Any(x => Succeeds(() => dsa.CreateSignature(x)));
+#pragma warning restore CS0618
+            case ECDiffieHellman ecdh:
+                return Succeeds(() => {
+                    using var peer = ecdh.PublicKey;
+                    ecdh.DeriveKeyMaterial(peer);
+                });
+#if NET10_0_OR_GREATER
+#pragma warning disable SYSLIB5006
+            case MLDsa mldsa:
+                return Succeeds(() => mldsa.SignData(hashes[0]));
+            case SlhDsa slhdsa:
+                return Succeeds(() => slhdsa.SignData(hashes[0]));
+            case CompositeMLDsa composite:
+                return Succeeds(() => composite.SignData(hashes[0]));
+            case MLKem mlkem:
+                return Succeeds(() => mlkem.Decapsulate(new byte[mlkem.Algorithm.CiphertextSizeInBytes]));
+#pragma warning restore SYSLIB5006
+#endif
+            default:
+                return false;
+        }
+    }
+
+
+    private static bool Succeeds(Action operation)
+    {
+        try {
+            operation();
+            return true;
+        } catch (Exception ex) when (ex is CryptographicException or NotSupportedException or NotImplementedException) {
+            return false;
+        }
+    }
 
 
     private readonly object _key;

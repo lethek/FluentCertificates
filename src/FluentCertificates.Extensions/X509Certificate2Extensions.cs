@@ -62,7 +62,7 @@ public static class X509Certificate2Extensions
         //A post-quantum OID names its parameter set exactly, so the family follows from the OID alone
         var pqc = KeyAlgorithm.PostQuantumAlgorithms.FirstOrDefault(x => x.Oid == oid);
         if (pqc != null) {
-            return pqc.Family switch {
+            var found = pqc.Family switch {
                 KeyAlgorithmFamily.MLDsa => new CertificateKey(
                     cert.GetMLDsaPrivateKey() ?? throw new CryptographicException($"Private key not found for OID {oid}")
                 ),
@@ -77,6 +77,8 @@ public static class X509Certificate2Extensions
                 ),
                 _ => throw new NotSupportedException($"Unsupported key algorithm OID {oid}")
             };
+            found.KnownHasPrivateKey = true;
+            return found;
         }
 #pragma warning restore FLUENTCERT001
 #pragma warning restore SYSLIB5006
@@ -90,7 +92,7 @@ public static class X509Certificate2Extensions
             _ => throw new NotSupportedException($"Unsupported key algorithm OID {oid}")
         }) ?? throw new CryptographicException($"Private key not found for OID {oid}");
 
-        return new CertificateKey(key);
+        return new CertificateKey(key) { KnownHasPrivateKey = true };
     }
 
 
