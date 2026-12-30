@@ -111,7 +111,7 @@ public sealed class CertificateKey : IDisposable
     /// library cannot handle the key.
     /// </exception>
     public static CertificateKey ImportPkcs8PrivateKey(ReadOnlySpan<byte> source, KeyAlgorithmFamily? family = null)
-        => KeyImporter.ImportDer(KeyImporter.ReadPkcs8(source.ToArray()), family);
+        => KeyImporter.ImportPkcs8(source, family);
 
 
     /// <summary>Imports a private key from a DER-encoded PKCS#8 EncryptedPrivateKeyInfo structure.</summary>
@@ -129,7 +129,7 @@ public sealed class CertificateKey : IDisposable
     /// library cannot handle the key.
     /// </exception>
     public static CertificateKey ImportEncryptedPkcs8PrivateKey(ReadOnlySpan<char> password, ReadOnlySpan<byte> source, KeyAlgorithmFamily? family = null)
-        => KeyImporter.ImportDer(KeyImporter.ReadEncryptedPkcs8(password, source.ToArray()), family);
+        => KeyImporter.ImportEncryptedPkcs8(password, source, family);
 
 
     /// <summary>Imports a public key from a DER-encoded SubjectPublicKeyInfo structure.</summary>
@@ -146,7 +146,7 @@ public sealed class CertificateKey : IDisposable
     /// library cannot handle the key.
     /// </exception>
     public static CertificateKey ImportSubjectPublicKeyInfo(ReadOnlySpan<byte> source, KeyAlgorithmFamily? family = null)
-        => KeyImporter.ImportDer(KeyImporter.ReadSubjectPublicKeyInfo(source.ToArray()), family);
+        => KeyImporter.ImportSubjectPublicKeyInfo(source, family);
 
 
     /// <summary>Gets the family of key this holds.</summary>
@@ -162,11 +162,31 @@ public sealed class CertificateKey : IDisposable
     /// key once, which a hardware token may prompt for.
     /// </remarks>
     public bool HasPrivateKey
-        => KnownHasPrivateKey ??= CanExportPrivateKey() || CanUsePrivateKey();
+    {
+        get {
+            if (KnownHasPrivateKey is { } known) {
+                return known;
+            }
+
+            //Only a success is remembered: a cancelled prompt or an absent token may not recur
+            var found = Succeeds(() => CryptographicOperations.ZeroMemory(ExportPkcs8PrivateKey())) || CanUsePrivateKey();
+            if (found) {
+                KnownHasPrivateKey = true;
+            }
+            return found;
+        }
+    }
 
 
     /// <summary>What is already known from where the key came from, sparing <see cref="HasPrivateKey"/> the question.</summary>
     internal bool? KnownHasPrivateKey { private get; set; }
+
+
+    /// <summary>Whether keys of this family sign at all, whichever half of one this holds.</summary>
+#pragma warning disable FLUENTCERT001 // Classifying a family is not use of the experimental surface
+    internal bool IsSigningFamily
+        => Family is not (KeyAlgorithmFamily.ECDiffieHellman or KeyAlgorithmFamily.MLKem);
+#pragma warning restore FLUENTCERT001
 
 
     /// <summary>
@@ -175,7 +195,7 @@ public sealed class CertificateKey : IDisposable
     /// </summary>
 #pragma warning disable FLUENTCERT001 // Classifying a family is not use of the experimental surface
     public bool CanSign
-        => Family is not (KeyAlgorithmFamily.ECDiffieHellman or KeyAlgorithmFamily.MLKem) && HasPrivateKey;
+        => IsSigningFamily && HasPrivateKey;
 
 
     /// <summary>Gets whether this holds a post-quantum key.</summary>
@@ -323,56 +343,48 @@ public sealed class CertificateKey : IDisposable
         => key == null ? null : new CertificateKey(key);
 
 
-    private bool CanExportPrivateKey()
-    {
-        try {
-            CryptographicOperations.ZeroMemory(ExportPkcs8PrivateKey());
-            return true;
-        } catch (Exception ex) when (ex is CryptographicException or NotSupportedException or NotImplementedException) {
-            return false;
-        }
-    }
-
-
     /// <summary>Tries the private operation of the key, which is all a non-exportable key can be asked to do.</summary>
     private bool CanUsePrivateKey()
     {
-        var hash = new byte[32];
-        try {
-            switch (_key) {
-                case RSA rsa:
-                    return Succeeds(() => rsa.SignHash(hash, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1))
-                        || Succeeds(() => rsa.SignHash(hash, HashAlgorithmName.SHA256, RSASignaturePadding.Pss))
-                        || Succeeds(() => rsa.Decrypt(rsa.Encrypt(hash, RSAEncryptionPadding.OaepSHA1), RSAEncryptionPadding.OaepSHA1));
-                case ECDsa ecdsa:
-                    return Succeeds(() => ecdsa.SignHash(hash));
+        //A provider may sign only the digest length its policy or curve calls for
+        byte[][] hashes = [new byte[32], new byte[48], new byte[64]];
+        switch (_key) {
+            case RSA rsa:
+                (HashAlgorithmName Name, byte[] Hash)[] digests = [
+                    (HashAlgorithmName.SHA256, hashes[0]),
+                    (HashAlgorithmName.SHA384, hashes[1]),
+                    (HashAlgorithmName.SHA512, hashes[2])
+                ];
+                RSAEncryptionPadding[] paddings = [RSAEncryptionPadding.OaepSHA1, RSAEncryptionPadding.OaepSHA256, RSAEncryptionPadding.Pkcs1];
+                return digests.Any(x => Succeeds(() => rsa.SignHash(x.Hash, x.Name, RSASignaturePadding.Pkcs1))
+                        || Succeeds(() => rsa.SignHash(x.Hash, x.Name, RSASignaturePadding.Pss)))
+                    || paddings.Any(x => Succeeds(() => rsa.Decrypt(rsa.Encrypt(hashes[0], x), x)));
+            case ECDsa ecdsa:
+                return hashes.Any(x => Succeeds(() => ecdsa.SignHash(x)));
 #pragma warning disable CS0618 // Type or member is obsolete
-                case DSA dsa:
-                    //A 1024-bit key takes a SHA-1 sized hash, and some providers will take no other
-                    return Succeeds(() => dsa.CreateSignature(hash[..20])) || Succeeds(() => dsa.CreateSignature(hash));
+            case DSA dsa:
+                //A 1024-bit key takes a SHA-1 sized hash, and some providers will take no other
+                return Succeeds(() => dsa.CreateSignature(new byte[20])) || hashes.Any(x => Succeeds(() => dsa.CreateSignature(x)));
 #pragma warning restore CS0618
-                case ECDiffieHellman ecdh:
-                    return Succeeds(() => {
-                        using var peer = ecdh.PublicKey;
-                        ecdh.DeriveKeyMaterial(peer);
-                    });
+            case ECDiffieHellman ecdh:
+                return Succeeds(() => {
+                    using var peer = ecdh.PublicKey;
+                    ecdh.DeriveKeyMaterial(peer);
+                });
 #if NET10_0_OR_GREATER
 #pragma warning disable SYSLIB5006
-                case MLDsa mldsa:
-                    return Succeeds(() => mldsa.SignData(hash));
-                case SlhDsa slhdsa:
-                    return Succeeds(() => slhdsa.SignData(hash));
-                case CompositeMLDsa composite:
-                    return Succeeds(() => composite.SignData(hash));
-                case MLKem mlkem:
-                    return Succeeds(() => mlkem.Decapsulate(new byte[mlkem.Algorithm.CiphertextSizeInBytes]));
+            case MLDsa mldsa:
+                return Succeeds(() => mldsa.SignData(hashes[0]));
+            case SlhDsa slhdsa:
+                return Succeeds(() => slhdsa.SignData(hashes[0]));
+            case CompositeMLDsa composite:
+                return Succeeds(() => composite.SignData(hashes[0]));
+            case MLKem mlkem:
+                return Succeeds(() => mlkem.Decapsulate(new byte[mlkem.Algorithm.CiphertextSizeInBytes]));
 #pragma warning restore SYSLIB5006
 #endif
-                default:
-                    return false;
-            }
-        } finally {
-            CryptographicOperations.ZeroMemory(hash);
+            default:
+                return false;
         }
     }
 

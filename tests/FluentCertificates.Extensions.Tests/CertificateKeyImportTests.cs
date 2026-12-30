@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 
 using TUnit.Assertions.Enums;
 
@@ -11,7 +12,7 @@ public class CertificateKeyImportTests
     private static readonly PbeParameters Pbe = new(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 1000);
 
 
-    public static IEnumerable<KeyAlgorithmFamily> ClassicalFamilies()
+    public static IEnumerable<KeyAlgorithmFamily> GetClassicalFamilies()
     {
         yield return KeyAlgorithmFamily.Rsa;
 #pragma warning disable CS0618 // DSA is obsolete, but CertificateKey still wraps it
@@ -23,7 +24,7 @@ public class CertificateKeyImportTests
 
 
     [Test]
-    [MethodDataSource(nameof(ClassicalFamilies))]
+    [MethodDataSource(nameof(GetClassicalFamilies))]
     public async Task ImportPkcs8PrivateKey_RoundTrips(KeyAlgorithmFamily family)
     {
         using var original = CreateKey(family);
@@ -36,7 +37,7 @@ public class CertificateKeyImportTests
 
 
     [Test]
-    [MethodDataSource(nameof(ClassicalFamilies))]
+    [MethodDataSource(nameof(GetClassicalFamilies))]
     public async Task ImportEncryptedPkcs8PrivateKey_RoundTrips(KeyAlgorithmFamily family)
     {
         using var original = CreateKey(family);
@@ -50,7 +51,7 @@ public class CertificateKeyImportTests
 
 
     [Test]
-    [MethodDataSource(nameof(ClassicalFamilies))]
+    [MethodDataSource(nameof(GetClassicalFamilies))]
     public async Task ImportSubjectPublicKeyInfo_RoundTrips(KeyAlgorithmFamily family)
     {
         using var original = CreateKey(family);
@@ -62,7 +63,7 @@ public class CertificateKeyImportTests
 
 
     [Test]
-    [MethodDataSource(nameof(ClassicalFamilies))]
+    [MethodDataSource(nameof(GetClassicalFamilies))]
     public async Task ImportFromPem_RoundTripsPrivateAndPublicKeys(KeyAlgorithmFamily family)
     {
         using var original = CreateKey(family);
@@ -77,7 +78,7 @@ public class CertificateKeyImportTests
 
 
     [Test]
-    [MethodDataSource(nameof(ClassicalFamilies))]
+    [MethodDataSource(nameof(GetClassicalFamilies))]
     public async Task ImportFromEncryptedPem_RoundTrips(KeyAlgorithmFamily family)
     {
         using var original = CreateKey(family);
@@ -225,7 +226,7 @@ public class CertificateKeyImportTests
 
 
     [Test]
-    [MethodDataSource(nameof(ClassicalFamilies))]
+    [MethodDataSource(nameof(GetClassicalFamilies))]
     public async Task WrappedKey_HasPrivateKeyOnlyWhenItHoldsOne(KeyAlgorithmFamily family)
     {
         using var privateKey = CreateKey(family);
@@ -251,12 +252,57 @@ public class CertificateKeyImportTests
 
 
     [Test]
-    [MethodDataSource(nameof(ClassicalFamilies))]
+    public async Task PublicKeyPair_WithASignatureGenerator_StillCreatesASigningRequest()
+    {
+        using var rsa = RSA.Create(2048);
+        using var publicKey = CertificateKey.ImportSubjectPublicKeyInfo(rsa.ExportSubjectPublicKeyInfo());
+
+        var csr = new CertificateBuilder()
+            .SetSubject(x => x.SetCommonName("Signed elsewhere"))
+            .SetKeyPair(publicKey)
+            .SetSignatureGenerator(X509SignatureGenerator.CreateForRSA(rsa, RSASignaturePadding.Pkcs1))
+            .CreateCertificateSigningRequest();
+
+        await Assert.That(csr.RawData).IsNotEmpty();
+    }
+
+
+    [Test]
+    public async Task WrappedKeyThatSignsOnlyLongerHashes_HasPrivateKey()
+    {
+        using var rsa = new NonExportableRsa(HashAlgorithmName.SHA512);
+        using var key = new CertificateKey(rsa);
+
+        await Assert.That(key.HasPrivateKey).IsTrue();
+    }
+
+
+    [Test]
+    public async Task WrappedKeyThatFailsOnce_IsAskedAgain()
+    {
+        using var rsa = new NonExportableRsa { IsLocked = true };
+        using var key = new CertificateKey(rsa);
+
+        await Assert.That(key.HasPrivateKey).IsFalse();
+        rsa.IsLocked = false;
+        await Assert.That(key.HasPrivateKey).IsTrue();
+    }
+
+
+    [Test]
+    [MethodDataSource(nameof(GetClassicalFamilies))]
     public async Task PublicKey_RefusesPrivateExportsAndCertificates(KeyAlgorithmFamily family)
     {
         using var original = CreateKey(family);
         using var publicKey = CertificateKey.ImportSubjectPublicKeyInfo(original.ExportSubjectPublicKeyInfo(), family);
+        using var issuer = new CertificateBuilder()
+            .SetUsage(CertificateUsage.CA)
+            .SetSubject(x => x.SetCommonName("Public key CA"))
+            .Create();
+        //Certifies the very key, so that a mismatch cannot be what refuses it
         using var cert = new CertificateBuilder()
+            .SetIssuer(issuer)
+            .SetPublicKey(new PublicKey(original.AsAsymmetricAlgorithm!))
             .SetSubject(x => x.SetCommonName("Public key"))
             .Create();
 
@@ -265,7 +311,7 @@ public class CertificateKeyImportTests
         await Assert.That(() => publicKey.ExportPkcs8PrivateKey()).Throws<CryptographicException>();
         await Assert.That(() => publicKey.ExportPkcs8PrivateKeyPem()).Throws<CryptographicException>();
         await Assert.That(() => publicKey.ExportEncryptedPkcs8PrivateKeyPem(Password, Pbe)).Throws<CryptographicException>();
-        await Assert.That(() => publicKey.CopyToCertificate(cert)).Throws<Exception>();
+        await Assert.That(() => publicKey.CopyToCertificate(cert)).Throws<CryptographicException>();
     }
 
 
@@ -301,7 +347,7 @@ public class CertificateKeyImportTests
     /// One set from each post-quantum family that any platform can currently put in a certificate.
     /// Composite ML-DSA has its own test, as no platform can sign a certificate with one.
     /// </summary>
-    public static IEnumerable<KeyAlgorithm> PostQuantumSets()
+    public static IEnumerable<KeyAlgorithm> GetPostQuantumSets()
     {
         yield return KeyAlgorithm.MLDsa65;
         yield return KeyAlgorithm.SlhDsaSha2_128f;
@@ -310,7 +356,7 @@ public class CertificateKeyImportTests
 
 
     [Test]
-    [MethodDataSource(nameof(PostQuantumSets))]
+    [MethodDataSource(nameof(GetPostQuantumSets))]
     public async Task PostQuantumKey_RoundTripsThroughEveryImport(KeyAlgorithm algorithm)
     {
         PostQuantumGate.SkipUnlessSupported(algorithm);
@@ -360,7 +406,7 @@ public class CertificateKeyImportTests
 
 
     [Test]
-    [MethodDataSource(nameof(PostQuantumSets))]
+    [MethodDataSource(nameof(GetPostQuantumSets))]
     public async Task WrappedPostQuantumKey_HasPrivateKeyOnlyWhenItHoldsOne(KeyAlgorithm algorithm)
     {
         PostQuantumGate.SkipUnlessSupported(algorithm);
@@ -457,9 +503,12 @@ public class CertificateKeyImportTests
 
 
     /// <summary>Stands in for a hardware or provider key: it signs, but never gives up its private half.</summary>
-    private sealed class NonExportableRsa : RSA
+    private sealed class NonExportableRsa(HashAlgorithmName? onlyHash = null) : RSA
     {
         private readonly RSA _inner = RSA.Create(2048);
+
+        /// <summary>Stands in for a cancelled PIN prompt or an absent token.</summary>
+        public bool IsLocked { get; set; }
 
         public override RSAParameters ExportParameters(bool includePrivateParameters)
             => includePrivateParameters ? throw new CryptographicException("Not exportable") : _inner.ExportParameters(false);
@@ -468,7 +517,9 @@ public class CertificateKeyImportTests
             => throw new NotSupportedException();
 
         public override byte[] SignHash(byte[] hash, HashAlgorithmName hashAlgorithm, RSASignaturePadding padding)
-            => _inner.SignHash(hash, hashAlgorithm, padding);
+            => IsLocked || (onlyHash != null && hashAlgorithm != onlyHash)
+                ? throw new CryptographicException("Refused")
+                : _inner.SignHash(hash, hashAlgorithm, padding);
 
         protected override void Dispose(bool disposing)
         {
