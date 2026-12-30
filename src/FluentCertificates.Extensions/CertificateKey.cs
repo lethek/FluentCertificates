@@ -193,6 +193,10 @@ public sealed class CertificateKey : IDisposable
     /// Gets whether this key can produce signatures. This is <see langword="false"/> for a public key, and for the
     /// key-agreement and key-encapsulation families, which have no signing operation at all.
     /// </summary>
+    /// <remarks>
+    /// An RSA key that will not export and may only decrypt still reports <see langword="true"/>, because
+    /// holding a private key is all that is checked.
+    /// </remarks>
 #pragma warning disable FLUENTCERT001 // Classifying a family is not use of the experimental surface
     public bool CanSign
         => IsSigningFamily && HasPrivateKey;

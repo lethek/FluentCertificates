@@ -289,6 +289,30 @@ public class CertificateKeyImportTests
     }
 
 
+    /// <summary>A disposed key can answer only if asking does not touch it.</summary>
+    [Test]
+    [MethodDataSource(nameof(GetPostQuantumSets))]
+    public async Task HasPrivateKey_OfAPostQuantumKeyFromACertificate_DoesNotUseTheKey(KeyAlgorithm algorithm)
+    {
+        PostQuantumGate.SkipUnlessSupported(algorithm);
+
+        using var issuer = new CertificateBuilder()
+            .SetUsage(CertificateUsage.CA)
+            .SetSubject(x => x.SetCommonName("Post-quantum CA"))
+            .Create();
+        using var cert = new CertificateBuilder()
+            .SetIssuer(issuer)
+            .SetKeyAlgorithm(algorithm)
+            .SetSubject(x => x.SetCommonName("Post-quantum"))
+            .Create();
+
+        var key = cert.GetPrivateKey();
+        key.Dispose();
+
+        await Assert.That(key.HasPrivateKey).IsTrue();
+    }
+
+
     [Test]
     [MethodDataSource(nameof(GetClassicalFamilies))]
     public async Task PublicKey_RefusesPrivateExportsAndCertificates(KeyAlgorithmFamily family)

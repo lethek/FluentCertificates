@@ -89,11 +89,18 @@ internal static class KeyImporter
     }
 
 
-    private static KeyCandidate ReadPkcs8(byte[] der)
+    internal static KeyCandidate ReadPkcs8(byte[] der)
     {
-        var info = Pkcs8PrivateKeyInfo.Decode(der, out var bytesRead, skipCopy: true);
-        ThrowIfTrailing(der, bytesRead);
-        return Classify(KeyEncoding.Pkcs8, der, info.AlgorithmId.Value);
+        //Until it is handed back as a candidate, nothing else will clear this copy of a private key
+        try {
+            var info = Pkcs8PrivateKeyInfo.Decode(der, out var bytesRead, skipCopy: true);
+            ThrowIfTrailing(der, bytesRead);
+            return Classify(KeyEncoding.Pkcs8, der, info.AlgorithmId.Value);
+
+        } catch {
+            CryptographicOperations.ZeroMemory(der);
+            throw;
+        }
     }
 
 
