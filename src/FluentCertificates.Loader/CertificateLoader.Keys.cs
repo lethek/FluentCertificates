@@ -120,19 +120,9 @@ public sealed partial record CertificateLoader
     /// <returns>What to report of the file, or null.</returns>
     private static Exception? ReadDiscoveredKeys(InputContents item, DiscoveredFileInput file, bool mustBePrivate, List<InputKey> keys)
     {
-        var found = new List<InputKey>();
-        try {
-            KeyReader.ReadKeys(item, found);
-            //Imported now, so that a file holding a key this platform cannot import is skipped whole
-            found.ForEach(x => x.Import(null).Dispose());
-            var failure = file.GetFailureUnlessWanted(item.Contents, found.Exists(x => x.Candidate.IsPrivate || !mustBePrivate));
-            keys.AddRange(found);
-            found.Clear();
-            return failure;
-
-        } finally {
-            found.ForEach(x => x.Clear());
-        }
+        var found = MatchableKey.ReadAll(item, withPublicKeys: true).ConvertAll(x => x.Key);
+        keys.AddRange(found);
+        return file.GetFailureUnlessWanted(item.Contents, found.Exists(x => x.Candidate.IsPrivate || !mustBePrivate));
     }
 
 

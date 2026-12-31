@@ -1,6 +1,7 @@
 using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
 using System.Security.Cryptography;
+using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
 
 using TUnit.Assertions.Enums;
@@ -378,6 +379,81 @@ public class CertificateLoaderSearchKeyTests
         //A named key is used ahead of a directory's, so the loader's flags apply and a failure throws
         await Assert.That(() => own.AddFile("named.key").FindCertificates().ToList()).Throws<ArgumentException>();
 #endif
+    }
+
+
+    [Test]
+    public async Task ASearch_UsesNoKeyOfADirectoryPfxWhoseCertificatesCannotBeRead()
+    {
+        using var original = CreateCertificate("Example");
+        using var key = original.GetECDsaPrivateKey()!;
+        var files = new MockFileSystem(new Dictionary<string, MockFileData> {
+            ["/certs/cert.pem"] = new(original.ExportCertificatePem()),
+            ["/private/bad.pfx"] = new(CreatePfxWithADamagedCertificate(key))
+        });
+        var failures = new List<string>();
+        var loader = new CertificateLoader(files)
+            .AddDirectory("/certs")
+            .AddSource(new CertificateDirectorySource("/private", false, files) {
+                Password = TestKeys.Password,
+                OnLoadFailure = (path, _) => failures.Add(path)
+            });
+
+        using var loaded = loader.LoadCertificate();
+        failures.Clear();
+        var found = Describe(loader.FindCertificates());
+        var reported = failures.ToList();
+        var foundAsync = await Describe(loader.FindCertificates().AsAsyncEnumerable());
+
+        await Assert.That(loaded.HasPrivateKey).IsFalse();
+        await Assert.That(found).IsEquivalentTo([(original.Thumbprint, false)]);
+        await Assert.That(foundAsync).IsEquivalentTo([(original.Thumbprint, false)]);
+        await Assert.That(reported).IsEquivalentTo(["/private/bad.pfx"]);
+    }
+
+
+    [Test]
+    public async Task ASearch_UsesAnotherCopyOfAKey_WhenThePfxHoldingItCannotBeRead()
+    {
+        using var original = CreateCertificate("Example");
+        using var key = original.GetECDsaPrivateKey()!;
+        var files = new MockFileSystem(new Dictionary<string, MockFileData> {
+            ["/certs/cert.pem"] = new(original.ExportCertificatePem()),
+            ["/private/key.pem"] = new(key.ExportPkcs8PrivateKeyPem()),
+            ["/spare/bad.pfx"] = new(CreatePfxWithADamagedCertificate(key))
+        });
+        var loader = new CertificateLoader(files).AddDirectories(["/certs", "/private", "/spare"], password: TestKeys.Password);
+
+        await Assert.That(Describe(loader.FindCertificates())).IsEquivalentTo([(original.Thumbprint, true)]);
+    }
+
+
+    [Test]
+    public async Task ASearch_ThrowsBeforeUsingTheKeyOfANamedPfxWhoseCertificatesCannotBeRead()
+    {
+        using var original = CreateCertificate("Example");
+        using var key = original.GetECDsaPrivateKey()!;
+        var files = new MockFileSystem(new Dictionary<string, MockFileData> {
+            ["cert.pem"] = new(original.ExportCertificatePem()),
+            ["bad.pfx"] = new(CreatePfxWithADamagedCertificate(key))
+        });
+        var loader = new CertificateLoader(files).AddFile("cert.pem").AddFile("bad.pfx", TestKeys.Password);
+        var expected = Assert.Throws<CryptographicException>(() => loader.LoadCertificate()).Message;
+
+        await Assert.That(() => loader.FindCertificates().First()).Throws<CryptographicException>().WithMessage(expected);
+    }
+
+
+    /// <summary>A PFX whose key can be taken out of it, but that cannot be loaded.</summary>
+    private static byte[] CreatePfxWithADamagedCertificate(ECDsa key)
+    {
+        var contents = new Pkcs12SafeContents();
+        contents.AddShroudedKey(key, TestKeys.Password, TestKeys.Pbe);
+        contents.AddSafeBag(new Pkcs12CertBag(new Oid("1.2.840.113549.1.9.22.1"), new byte[] { 0x04, 0x01, 0x00 }));
+        var builder = new Pkcs12Builder();
+        builder.AddSafeContentsUnencrypted(contents);
+        builder.SealWithMac(TestKeys.Password, HashAlgorithmName.SHA256, 1000);
+        return builder.Encode();
     }
 
 

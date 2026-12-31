@@ -97,7 +97,7 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
 
 
     /// <summary>Called with the path and the exception each time this source skips what it cannot read.</summary>
-    /// <remarks>An exception thrown here is not caught and will end the search.</remarks>
+    /// <remarks>An exception thrown here is not caught and will end the load or search.</remarks>
     public Action<string, Exception>? OnLoadFailure { get; init; }
 
 
@@ -153,7 +153,7 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
         => LoadAsync(filter, descending: true, cancellationToken);
 
 
-    /// <summary>One input for each file this source reads, for a load method.</summary>
+    /// <summary>One input for each file this source reads.</summary>
     internal IEnumerable<LoaderInput> CreateInputs()
         => GetCertificateFiles().Select(x => new DiscoveredFileInput(this, x.Path, x.Format));
 
@@ -191,8 +191,7 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
 
     private IEnumerable<CertificateBatch> Load(CertificateFilter filter, bool descending)
     {
-        using var own = SearchKeys.CreateUnlessPartOf(filter, this);
-        var keys = own ?? filter.SearchKeys!;
+        using var own = SearchKeys.Join(filter, this, out var keys);
         keys.Gather();
         var files = keys.GetFiles(this);
         foreach (var file in descending ? files.Reverse() : files) {
@@ -209,8 +208,7 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
         bool descending,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        using var own = SearchKeys.CreateUnlessPartOf(filter, this);
-        var keys = own ?? filter.SearchKeys!;
+        using var own = SearchKeys.Join(filter, this, out var keys);
         await keys.GatherAsync(cancellationToken).ConfigureAwait(false);
         var files = keys.GetFiles(this);
         foreach (var file in descending ? files.Reverse() : files) {
@@ -287,7 +285,7 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
 
     /// <summary>
     /// Reads the certificates out of one structure, passing over one of another kind. What counts as an
-    /// error has to match <c>CertificateLoader</c>, so that the two accept the same files.
+    /// error has to match what is refused of a named input, so that the two accept the same files.
     /// </summary>
     internal X509Certificate2Collection ReadContent(Content content, X509KeyStorageFlags flags)
     {

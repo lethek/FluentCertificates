@@ -16,7 +16,7 @@ This project is published in several NuGet packages:
 * [FluentCertificates.Common](https://www.nuget.org/packages/FluentCertificates.Common): Types shared by the other packages, including `CertificateKey`, `KeyAlgorithm`, `SignatureAlgorithm`, `CertificateSigningRequest`, `CertificateRevocationList`, `X500NameComparer` and `Oids`.
 * [FluentCertificates.Builder](https://www.nuget.org/packages/FluentCertificates.Builder): Provides `CertificateBuilder` for building certificates, plus `X509CrlBuilder` and `X500NameBuilder`. [Examples below](#certificatebuilder-examples)
 * [FluentCertificates.Extensions](https://www.nuget.org/packages/FluentCertificates.Extensions): Provides extension methods for .NET's certificate, chain and key types, including `Export()` and `BuildChain()`. [Examples below](#exporting-certificates)
-* [FluentCertificates.Loader](https://www.nuget.org/packages/FluentCertificates.Loader): Provides `CertificateLoader` for loading certificates, keys, certificate signing requests and certificate revocation lists from files, PEM text and bytes, and for finding certificates across X509Stores, directories, certificates you already hold, and sources of your own. [Examples below](#certificateloader-examples)
+* [FluentCertificates.Loader](https://www.nuget.org/packages/FluentCertificates.Loader): Provides `CertificateLoader` for loading and finding certificates in files, PEM text, bytes, directories, X509Stores, certificates you already hold and sources of your own, and for loading keys, certificate signing requests and certificate revocation lists from files, PEM text, bytes and directories. [Examples below](#certificateloader-examples)
 * [FluentCertificates.Finder](https://www.nuget.org/packages/FluentCertificates.Finder): A compatibility package holding the obsolete `CertificateFinder`, which the next release removes. [How to move](#moving-from-certificatefinder)
 
 Documentation is incomplete. More examples can be found in the project's [unit tests](https://github.com/lethek/FluentCertificates/tree/main/tests).
@@ -960,8 +960,8 @@ leafCert.Export().AddChain([rootCert, midCert]).AsCert().ToByteArray();
 
 `CertificateLoader` requires the [FluentCertificates.Loader](https://www.nuget.org/packages/FluentCertificates.Loader) package and is found under the `FluentCertificates` namespace.
 
-`CertificateLoader` is where reading certificates starts. It loads from files, text and bytes you name, and searches
-certificate stores, directories, certificates you already hold and sources of your own. Like the other builders it is
+`CertificateLoader` is where reading certificates starts. It loads and searches files, text and bytes you name,
+directories, certificate stores, certificates you already hold and sources of your own. Like the other builders it is
 immutable, so every `Add*` call returns a new loader and leaves the original alone. Nothing is read until you call a
 load method or run a search.
 
@@ -1224,9 +1224,9 @@ On Windows, with `PersistKeySet`, each search leaves a stored key behind for eve
 those of certificates that don't match and are disposed. Flags the platform rejects make every PKCS#12 file
 be skipped, like one the password does not open.
 
-A source that is not there contributes nothing rather than failing the search: a store that does not
-exist, a directory that does not exist, a directory or subdirectory that cannot be read, and a file that
-cannot be parsed are all skipped. To see what a directory search skipped, give the source a handler:
+A store or directory that is not there contributes nothing rather than failing the search. A directory or
+subdirectory that cannot be read is skipped too, as is a file in a directory that cannot be parsed. To see what a
+directory search skipped, give the source a handler:
 
 ```csharp
 var certs = new CertificateDirectorySource("/etc/ssl/certs", recurse: true) {

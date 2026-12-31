@@ -40,6 +40,15 @@ public class CertificateFinderTests
 
 
     [Test]
+    public async Task AddDirectories_WithOnlyPaths_AddsTheSameSourceAsAddDirectory()
+    {
+        var finder = new CertificateFinder(MockFileSystem).AddDirectory("/certs").AddDirectories("/certs");
+
+        await Assert.That(finder.Sources.Distinct().Count()).IsEqualTo(1);
+    }
+
+
+    [Test]
     public async Task ClearSources_LeavesTheOriginalFinderIntact()
     {
         var finder = new CertificateFinder(MockFileSystem).AddStore(StoreName.My, StoreLocation.CurrentUser);

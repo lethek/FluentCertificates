@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
 namespace FluentCertificates.Internals;
@@ -10,16 +11,25 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
 {
     private readonly List<AbstractCertificateSource> _sources = sources.Where(x => x is INamedSource or CertificateDirectorySource).Distinct().ToList();
     private readonly Dictionary<CertificateDirectorySource, List<DiscoveredFileInput>> _files = [];
-    private List<(InputKey Key, byte[] PublicKey)> _keys = [];
+    private readonly Dictionary<LoaderInput, List<Content>> _unopened = [];
+    private List<MatchableKey> _keys = [];
     private bool _gathered;
 
 
     /// <summary>
-    /// Returns null if <paramref name="filter"/> comes from a search that <paramref name="source"/> is part of.
-    /// Otherwise the source is being searched alone, and the caller owns what is returned.
+    /// Finds the keys to search a source with: those of the search that <paramref name="filter"/> comes from, or new
+    /// ones if the source is being searched alone.
     /// </summary>
-    internal static SearchKeys? CreateUnlessPartOf(CertificateFilter filter, AbstractCertificateSource source)
-        => filter.SearchKeys?._sources.Contains(source) == true ? null : new([source], filter.KeyStorageFlags);
+    /// <param name="filter">The filter the source is being searched with.</param>
+    /// <param name="source">The source being searched.</param>
+    /// <param name="keys">The keys to use.</param>
+    /// <returns>The new keys, for the caller to dispose, or null if the search owns them.</returns>
+    internal static SearchKeys? Join(CertificateFilter filter, AbstractCertificateSource source, out SearchKeys keys)
+    {
+        var own = filter.SearchKeys?._sources.Contains(source) == true ? null : new SearchKeys([source], filter.KeyStorageFlags);
+        keys = own ?? filter.SearchKeys!;
+        return own;
+    }
 
 
     /// <summary>Reads every file and directory for its private keys, the first time only.</summary>
@@ -68,22 +78,48 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
     /// </summary>
     internal X509Certificate2 AttachKey(X509Certificate2 cert)
     {
-        if (_keys.Count == 0 || cert.HasPrivateKey) {
+        if (cert.HasPrivateKey) {
             return cert;
         }
-        var publicKey = cert.GetPublicKey();
-        var index = _keys.FindLastIndex(x => x.PublicKey.AsSpan().SequenceEqual(publicKey));
-        if (index < 0) {
-            return cert;
+        int index;
+        while ((index = _keys.FindLastIndex(x => x.BelongsTo(cert))) >= 0) {
+            var key = _keys[index].Key;
+            if (OpenPfxOf(key.Input)) {
+                return CertificateSet.AttachKey(key, cert, flags) ?? cert;
+            }
         }
-        var key = _keys[index].Key;
+        return cert;
+    }
+
+
+    /// <summary>
+    /// Opens the PFX in an input, if it has one, before the first of its keys is used, as a load uses none from a PFX
+    /// that cannot be opened. Opening it imports its keys, so this waits until one is needed.
+    /// </summary>
+    /// <returns>
+    /// False if it is a directory's and cannot be opened, which is reported and forgets its keys. A named one throws.
+    /// </returns>
+    private bool OpenPfxOf(LoaderInput input)
+    {
+        if (!_unopened.TryGetValue(input, out var pfx)) {
+            return true;
+        }
         try {
-            var withKey = CertificateSet.CopyWithKey(key, cert, flags);
-            cert.Dispose();
-            return withKey;
-        } catch (Exception ex) when (key.Input is DiscoveredFileInput file) {
+            if (input is DiscoveredFileInput discovered) {
+                CheckCertificates(pfx, discovered);
+            } else {
+                CertificateSet.ReadCertificates(new(input, pfx), flags, x => x.Dispose());
+            }
+            _unopened.Remove(input);
+            return true;
+
+        } catch (Exception ex) when (input is DiscoveredFileInput file) {
+            foreach (var key in _keys.Where(x => x.Key.Input == input)) {
+                key.Key.Clear();
+            }
+            _keys.RemoveAll(x => x.Key.Input == input);
             file.Report(ex);
-            return cert;
+            return false;
         }
     }
 
@@ -116,41 +152,41 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
             return;
         }
         var item = contents.Items[0];
-        var found = new List<InputKey>();
+        var keys = new List<MatchableKey>();
         try {
-            KeyReader.ReadKeys(item, found);
-            //Imported now, so that a file holding a key this platform cannot import is refused whole
-            var privateKeys = found.Where(x => x.Candidate.IsPrivate)
-                .Select(x => (Key: x, PublicKey: CertificateSet.GetPublicKey(x)))
-                .ToList();
-            //The keys of a file that a load would refuse for its certificates must not be used. A PFX is left unopened,
-            //as opening it imports its keys
+            keys = MatchableKey.ReadAll(item);
+            //The keys of a file that a load would refuse for its certificates must not be used. A PFX is left unopened
+            //until one of its keys is needed
             if (file == null) {
-                CertificateSet.ReadCertificates(item with { Contents = item.Contents.Where(IsNotPfx).ToList() }, flags, x => x.Dispose());
-            } else if (privateKeys.Count > 0) {
-                CheckCertificates(item.Contents.Where(IsNotPfx), file);
+                CertificateSet.ReadCertificates(item with { Contents = item.Contents.Where(x => !IsPfx(x)).ToList() }, flags, x => x.Dispose());
+            } else if (keys.Count > 0) {
+                CheckCertificates(item.Contents.Where(x => !IsPfx(x)), file);
             }
             contents.ThrowIfAnyUnrecognised();
-            _keys.AddRange(privateKeys.Select(x => (x.Key.Copy(), x.PublicKey)));
+            _keys.AddRange(keys.Select(x => x with { Key = x.Key.Copy() }));
+            var pfx = item.Contents.Where(IsPfx).Select(x => x with { Der = x.Der.ToArray() }).ToList();
+            if (keys.Count > 0 && pfx.Count > 0) {
+                _unopened[input] = pfx;
+            }
 
         } catch (Exception ex) when (file != null) {
             Drop(file);
             file.Report(FindCertificateFailure(item, file) ?? ex);
 
         } finally {
-            found.ForEach(x => x.Clear());
+            keys.ForEach(x => x.Key.Clear());
         }
     }
 
 
-    private static bool IsNotPfx(Content content)
-        => content.Kind != ContentKind.Pkcs12;
+    private static bool IsPfx(Content content)
+        => content.Kind == ContentKind.Pkcs12;
 
 
     private void CheckCertificates(IEnumerable<Content> contents, DiscoveredFileInput file)
     {
         foreach (var content in contents) {
-            foreach (var cert in file.Directory.ReadContent(content, file.Directory.GetPkcs12Flags(flags))) {
+            foreach (var cert in file.ReadCertificates(content, flags)) {
                 cert.Dispose();
             }
         }
@@ -177,6 +213,10 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
     {
         _keys.ForEach(x => x.Key.Clear());
         _keys.Clear();
+        foreach (var content in _unopened.Values.SelectMany(x => x)) {
+            CryptographicOperations.ZeroMemory(content.Der);
+        }
+        _unopened.Clear();
         //So that a filter kept after its search counts as belonging to none
         _sources.Clear();
     }

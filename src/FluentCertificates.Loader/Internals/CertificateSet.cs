@@ -9,7 +9,7 @@ internal sealed class CertificateSet : IDisposable
 {
     private readonly List<InputCertificate> _certs = [];
     private readonly List<InputKey> _keys = [];
-    private readonly List<(InputKey Key, byte[] PublicKey)> _discoveredKeys = [];
+    private readonly List<MatchableKey> _discoveredKeys = [];
     private readonly X509KeyStorageFlags? _flags;
 
 
@@ -53,9 +53,7 @@ internal sealed class CertificateSet : IDisposable
             contents.ThrowIfAnyUnrecognised();
             //A directory's keys first, so that a named one is kept where both hold it. One that belongs to no
             //certificate is passed over
-            foreach (var (key, publicKey) in set._discoveredKeys) {
-                set.Assign(key, publicKey);
-            }
+            set._discoveredKeys.ForEach(x => set.Assign(x));
             foreach (var key in set._keys.Where(x => x.Candidate.IsPrivate)) {
                 set.Match(key);
             }
@@ -175,32 +173,30 @@ internal sealed class CertificateSet : IDisposable
     private Exception? AddDiscovered(InputContents item, DiscoveredFileInput file)
     {
         var certs = new List<X509Certificate2>();
-        var keys = new List<InputKey>();
+        var keys = new List<MatchableKey>();
         try {
             foreach (var content in item.Contents) {
-                certs.AddRange(file.Directory.ReadContent(content, file.Directory.GetPkcs12Flags(_flags)));
+                certs.AddRange(file.ReadCertificates(content, _flags));
             }
-            KeyReader.ReadKeys(item, keys);
-            //Imported now, so that a file holding a key this platform cannot import is skipped whole
-            var privateKeys = keys.Where(x => x.Candidate.IsPrivate).Select(x => (Key: x, PublicKey: GetPublicKey(x))).ToList();
+            keys = MatchableKey.ReadAll(item);
 
             var failure = certs.Count == 0 ? file.GetNoCertificateFailure(item.Contents) : null;
             certs.ForEach(Add);
             certs.Clear();
-            _discoveredKeys.AddRange(privateKeys);
-            keys.RemoveAll(x => x.Candidate.IsPrivate);
+            _discoveredKeys.AddRange(keys);
+            keys.Clear();
             return failure;
 
         } finally {
             certs.ForEach(x => x.Dispose());
-            keys.ForEach(x => x.Clear());
+            keys.ForEach(x => x.Key.Clear());
         }
     }
 
 
     private void Match(InputKey key)
     {
-        if (!Assign(key, GetPublicKey(key))) {
+        if (!Assign(MatchableKey.Import(key))) {
             throw new CryptographicException(
                 $"The {key.Describe()} does not belong to any certificate supplied: "
                 + $"{string.Join(", ", _certs.Select(x => x.Certificate.Subject))}.");
@@ -210,55 +206,49 @@ internal sealed class CertificateSet : IDisposable
 
     /// <summary>Gives a private key to each certificate from a file, PEM text or data that it belongs to.</summary>
     /// <returns>Whether it belongs to any.</returns>
-    private bool Assign(InputKey key, byte[] publicKey)
+    private bool Assign(MatchableKey key)
     {
-        var matches = _certs.FindAll(x => x.IsFromFile && x.Certificate.GetPublicKey().AsSpan().SequenceEqual(publicKey));
-        matches.ForEach(x => x.Key = key);
+        var matches = _certs.FindAll(x => x.IsFromFile && key.BelongsTo(x.Certificate));
+        matches.ForEach(x => x.Key = key.Key);
         return matches.Count > 0;
     }
 
 
-    /// <summary>The key alone and not its algorithm identifier, which can be written in more than one way.</summary>
-    internal static byte[] GetPublicKey(InputKey key)
-    {
-        using var imported = key.Import(null);
-        return PublicKey.CreateFromSubjectPublicKeyInfo(imported.ExportSubjectPublicKeyInfo(), out _).EncodedKeyValue.RawData;
-    }
-
-
-    /// <summary>Copies a certificate with its private key attached, leaving the one given to the caller to dispose.</summary>
+    /// <summary>Copies a certificate with its private key attached, and disposes the one given.</summary>
     /// <param name="key">The certificate's private key.</param>
     /// <param name="bare">The certificate without it.</param>
     /// <param name="loaderFlags">How the loader stores keys, which a directory's own flags override.</param>
-    internal static X509Certificate2 CopyWithKey(InputKey key, X509Certificate2 bare, X509KeyStorageFlags? loaderFlags)
+    /// <returns>
+    /// The copy, or null if a directory's key could not be attached, which is reported and leaves the certificate as it
+    /// was. A named key throws.
+    /// </returns>
+    internal static X509Certificate2? AttachKey(InputKey key, X509Certificate2 bare, X509KeyStorageFlags? loaderFlags)
     {
         var flags = (key.Input as DiscoveredFileInput)?.Directory.KeyStorageFlags ?? loaderFlags;
-        using var imported = key.Import(GetKeyFamily(key, bare));
-        return key.Input.RunAndNameFailure("private key", () => Store(imported.CopyToCertificate(bare), flags));
+        try {
+            using var imported = key.Import(GetKeyFamily(key, bare));
+            var withKey = key.Input.RunAndNameFailure("private key", () => Store(imported.CopyToCertificate(bare), flags));
+            bare.Dispose();
+            return withKey;
+        } catch (Exception ex) when (key.Input is DiscoveredFileInput file) {
+            file.Report(ex);
+            return null;
+        }
     }
 
 
     /// <summary>Attaches the key found for a certificate, if there is one and it has none yet.</summary>
-    /// <returns>
-    /// False if a directory's key could not be attached, which is reported and leaves the certificate without it. A
-    /// named key throws.
-    /// </returns>
+    /// <returns>False if the key could not be attached, which leaves the certificate without it.</returns>
     private bool TryAttachKey(InputCertificate item)
     {
         if (item.Key is not { } key || item.Certificate.HasPrivateKey) {
             return true;
         }
-        var bare = item.Certificate;
-        Exception failure;
-        try {
-            item.Certificate = CopyWithKey(key, bare, _flags);
-            bare.Dispose();
+        if (AttachKey(key, item.Certificate, _flags) is { } withKey) {
+            item.Certificate = withKey;
             return true;
-        } catch (Exception ex) when (key.Input is DiscoveredFileInput) {
-            failure = ex;
         }
         item.Key = null;
-        ((DiscoveredFileInput)key.Input).Report(failure);
         return false;
     }
 
