@@ -5,11 +5,8 @@ namespace FluentCertificates;
 
 public sealed partial record CertificateLoader
 {
-    /// <summary>The sources <see cref="FindCertificates"/> searches, in the order they were added.</summary>
-    /// <remarks>
-    /// The load methods read the files, PEM text, data and directories. They do not read stores, held certificates or
-    /// custom sources.
-    /// </remarks>
+    /// <summary>The sources that the load methods and <see cref="FindCertificates"/> read, in the order they were added.</summary>
+    /// <remarks>Only the certificate load methods read stores, held certificates and custom sources.</remarks>
     public ImmutableList<AbstractCertificateSource> Sources { get; private init; } = [];
 
 
@@ -157,7 +154,7 @@ public sealed partial record CertificateLoader
 
 
     /// <summary>Adds certificates the caller already holds. They are never disposed by the library.</summary>
-    /// <param name="certificates">The certificates to search.</param>
+    /// <param name="certificates">The certificates to load or search.</param>
     /// <returns>A new <see cref="CertificateLoader"/> instance with the certificates added.</returns>
     public CertificateLoader AddCertificates(params IEnumerable<X509Certificate2> certificates)
         => AddSource(new CertificateCollectionSource(certificates));

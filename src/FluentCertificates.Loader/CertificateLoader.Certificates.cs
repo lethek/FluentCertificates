@@ -44,6 +44,13 @@ public sealed partial record CertificateLoader
     /// A certificate supplied twice counts once.
     /// </para>
     /// <para>
+    /// Every source is read. A certificate from a store, held certificates or a custom source comes with whatever
+    /// private key it already has, and no key from a file, PEM text, data or a directory is attached to it, unless
+    /// one of those holds the certificate too. A held certificate, or one from a custom source, is returned as a copy.
+    /// The original is passed to the source's <see cref="AbstractCertificateSource.Release"/>, as is every certificate
+    /// that is read and not returned, so certificates added with <c>AddCertificates</c> are never disposed.
+    /// </para>
+    /// <para>
     /// Certificates and private keys may be in the same input or separate ones, in any order. Public keys and anything
     /// else that is neither are passed over, but a certificate or private key that cannot be read is not. A private key
     /// in a directory that belongs to no certificate is passed over, but a named one is not.
@@ -58,7 +65,7 @@ public sealed partial record CertificateLoader
     /// </para>
     /// </remarks>
     /// <returns>A new certificate, owned by the caller.</returns>
-    /// <exception cref="InvalidOperationException">No file, PEM text, data or directory was added.</exception>
+    /// <exception cref="InvalidOperationException">No source was added.</exception>
     /// <exception cref="CryptographicException">
     /// There is no certificate, more than one could be meant, a named private key belongs to none of them, a named
     /// input cannot be read, or its password is missing or wrong.
@@ -71,7 +78,7 @@ public sealed partial record CertificateLoader
     /// <exception cref="IOException">A named file cannot be read.</exception>
     public X509Certificate2 LoadCertificate()
     {
-        using var contents = LoaderContents.Read(GetInputs());
+        using var contents = LoaderContents.Read(GetInputs(), withCertificateSources: true);
         return SelectCertificate(contents, mustHavePrivateKey: false);
     }
 
@@ -81,7 +88,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadCertificate"/>
     public X509Certificate2 LoadCertificateWithPrivateKey()
     {
-        using var contents = LoaderContents.Read(GetInputs());
+        using var contents = LoaderContents.Read(GetInputs(), withCertificateSources: true);
         return SelectCertificate(contents, mustHavePrivateKey: true);
     }
 
@@ -107,7 +114,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadCertificate"/>
     public X509Certificate2Collection LoadCertificates()
     {
-        using var contents = LoaderContents.Read(GetInputs());
+        using var contents = LoaderContents.Read(GetInputs(), withCertificateSources: true);
         return SelectCertificates(contents);
     }
 
@@ -121,7 +128,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadCertificate"/>
     public async ValueTask<X509Certificate2> LoadCertificateAsync(CancellationToken cancellationToken = default)
     {
-        using var contents = await LoaderContents.ReadAsync(GetInputs(), cancellationToken).ConfigureAwait(false);
+        using var contents = await LoaderContents.ReadAsync(GetInputs(), cancellationToken, withCertificateSources: true).ConfigureAwait(false);
         return SelectCertificate(contents, mustHavePrivateKey: false);
     }
 
@@ -135,7 +142,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadCertificateWithPrivateKey"/>
     public async ValueTask<X509Certificate2> LoadCertificateWithPrivateKeyAsync(CancellationToken cancellationToken = default)
     {
-        using var contents = await LoaderContents.ReadAsync(GetInputs(), cancellationToken).ConfigureAwait(false);
+        using var contents = await LoaderContents.ReadAsync(GetInputs(), cancellationToken, withCertificateSources: true).ConfigureAwait(false);
         return SelectCertificate(contents, mustHavePrivateKey: true);
     }
 
@@ -149,7 +156,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadCertificates"/>
     public async ValueTask<X509Certificate2Collection> LoadCertificatesAsync(CancellationToken cancellationToken = default)
     {
-        using var contents = await LoaderContents.ReadAsync(GetInputs(), cancellationToken).ConfigureAwait(false);
+        using var contents = await LoaderContents.ReadAsync(GetInputs(), cancellationToken, withCertificateSources: true).ConfigureAwait(false);
         return SelectCertificates(contents);
     }
 
