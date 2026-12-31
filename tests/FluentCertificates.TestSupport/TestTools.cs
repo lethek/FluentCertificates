@@ -22,6 +22,11 @@ public static class TestTools
     }
 
 
+    /// <summary>A certificate from a default <see cref="CertificateBuilder"/>, with its private key.</summary>
+    public static X509Certificate2 CreateCertificate(string commonName)
+        => new CertificateBuilder().SetSubject(x => x.SetCommonName(commonName)).Create();
+
+
     public static MockFileSystem CreateMockFileSystemWithCerts()
     {
         const string certsDir = "/certs";

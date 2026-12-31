@@ -13,6 +13,49 @@ public static class AgreementFiles
     public const string DamagedBlock = "-----BEGIN CERTIFICATE-----\nM!I\n-----END CERTIFICATE-----\n";
 
 
+    public enum Outcome
+    {
+        /// <summary>Both yield the certificate.</summary>
+        Read,
+
+        /// <summary>Both throw.</summary>
+        Refused,
+
+        /// <summary>There is no certificate to read, which fails a load and leaves a search with nothing.</summary>
+        HoldsNone
+    }
+
+
+    /// <summary>Each kind of content <see cref="CreateFile"/> makes, with what reading it does.</summary>
+    public static IEnumerable<(string Content, Outcome Outcome)> GetCases()
+    {
+        yield return ("DER certificate", Outcome.Read);
+        yield return ("DER certificate, then a newline", Outcome.Read);
+        yield return ("DER certificate, then a public key", Outcome.Read);
+        yield return ("DER certificate, then something unreadable", Outcome.Refused);
+        yield return ("DER certificate, cut short", Outcome.Refused);
+        yield return ("PEM certificate", Outcome.Read);
+        yield return ("PEM certificate labelled X509 CERTIFICATE", Outcome.Read);
+        yield return ("PEM certificate labelled TRUSTED CERTIFICATE", Outcome.Read);
+        yield return ("PEM certificate labelled as something else", Outcome.Read);
+        yield return ("PEM certificate beside a damaged one", Outcome.Refused);
+        yield return ("PEM certificate beside an unreadable X509 CERTIFICATE", Outcome.Refused);
+        yield return ("PEM certificate beside an unreadable block of another kind", Outcome.Read);
+        yield return ("PEM certificate beside a public key labelled CERTIFICATE", Outcome.Read);
+        yield return ("PEM certificate beside a PKCS#7 message that holds none", Outcome.Read);
+        yield return ("PKCS#7 message that holds none", Outcome.HoldsNone);
+        yield return ("DER PKCS#7", Outcome.Read);
+        yield return ("PEM PKCS#7", Outcome.Read);
+        yield return ("PFX", Outcome.Read);
+        yield return ("PFX, then a newline", Outcome.Read);
+        yield return ("PFX as PEM", Outcome.Read);
+        yield return ("PFX with another password", Outcome.Refused);
+        yield return ("PFX holding only a key", Outcome.HoldsNone);
+        yield return ("Text", Outcome.Refused);
+        yield return ("Nothing", Outcome.Refused);
+    }
+
+
     public static List<string> Load(byte[] data)
     {
         try {

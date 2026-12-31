@@ -114,12 +114,7 @@ public sealed partial record CertificateLoader
     /// <param name="extensions">The file extensions to read in place of the default ones, or null for those. See <see cref="CertificateDirectorySource.Extensions"/>.</param>
     /// <returns>A new <see cref="CertificateLoader"/> instance with the directory added.</returns>
     public CertificateLoader AddDirectory(string dir, bool recurse = false, string searchPattern = "*", string? password = null, X509KeyStorageFlags? keyStorageFlags = null, IEnumerable<string>? extensions = null)
-        => AddSource(new CertificateDirectorySource(dir, recurse, _fileSystem) {
-            SearchPattern = searchPattern,
-            Password = password,
-            KeyStorageFlags = keyStorageFlags,
-            Extensions = extensions?.ToImmutableHashSet()
-        });
+        => AddDirectories([dir], recurse, searchPattern, password, keyStorageFlags, extensions);
 
 
     /// <summary>Adds multiple directories as certificate sources.</summary>

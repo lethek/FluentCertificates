@@ -26,6 +26,7 @@
     report what that framework can actually do.
   -->
   <ItemGroup>
+    <ProjectReference Include="..\..\src\FluentCertificates.Builder\FluentCertificates.Builder.csproj" />
     <ProjectReference Include="..\..\src\FluentCertificates.Extensions\FluentCertificates.Extensions.csproj" />
     <ProjectReference Include="..\..\src\FluentCertificates.Loader\FluentCertificates.Loader.csproj" />
   </ItemGroup>

@@ -134,19 +134,29 @@ internal sealed class CertificateSet : IDisposable
             if (content.IsUnreadableCertificate) {
                 throw input.CreateUnreadableBlockException(content);
             }
-            var der = content.Der;
-            X509Certificate2Collection found = content.Kind switch {
-                ContentKind.Certificate => [input.RunAndNameFailure(content.AddLine("certificate"), () => CertTools.LoadCertificate(der))],
-                ContentKind.CertificateBundle => input.RunAndNameFailure(content.AddLine("PKCS#7 bundle"), () => CertTools.LoadPkcs7Collection(der)),
-                ContentKind.Pkcs12 => input.RunAndNameFailure(content.AddLine("PFX"), () => CertTools.LoadPkcs12Collection(
-                    der, input.Password, flags ?? X509KeyStorageFlags.DefaultKeySet)),
-                _ => []
+            //A structure of another kind loads nothing, so what it would be called is never used
+            var what = content.Kind switch {
+                ContentKind.CertificateBundle => "PKCS#7 bundle",
+                ContentKind.Pkcs12 => "PFX",
+                _ => "certificate"
             };
+            var found = input.RunAndNameFailure(content.AddLine(what),
+                () => LoadContent(content, input.Password, flags ?? X509KeyStorageFlags.DefaultKeySet));
             foreach (var cert in found) {
                 add(cert);
             }
         }
     }
+
+
+    /// <summary>Loads the certificates one structure holds, which is none if it is of another kind.</summary>
+    internal static X509Certificate2Collection LoadContent(Content content, string? password, X509KeyStorageFlags flags)
+        => content.Kind switch {
+            ContentKind.Certificate => [CertTools.LoadCertificate(content.Der)],
+            ContentKind.CertificateBundle => CertTools.LoadPkcs7Collection(content.Der),
+            ContentKind.Pkcs12 => CertTools.LoadPkcs12Collection(content.Der, password, flags),
+            _ => []
+        };
 
 
     private void Add(X509Certificate2 cert)
@@ -172,23 +182,24 @@ internal sealed class CertificateSet : IDisposable
     /// <returns>What to report of the file, or null.</returns>
     private Exception? AddDiscovered(InputContents item, DiscoveredFileInput file)
     {
-        var certs = new List<X509Certificate2>();
+        var certs = file.ReadCertificates(item.Contents, _flags);
         var keys = new List<MatchableKey>();
         try {
-            foreach (var content in item.Contents) {
-                certs.AddRange(file.ReadCertificates(content, _flags));
-            }
             keys = MatchableKey.ReadAll(item);
 
             var failure = certs.Count == 0 ? file.GetNoCertificateFailure(item.Contents) : null;
-            certs.ForEach(Add);
+            foreach (var cert in certs) {
+                Add(cert);
+            }
             certs.Clear();
             _discoveredKeys.AddRange(keys);
             keys.Clear();
             return failure;
 
         } finally {
-            certs.ForEach(x => x.Dispose());
+            foreach (var cert in certs) {
+                cert.Dispose();
+            }
             keys.ForEach(x => x.Key.Clear());
         }
     }

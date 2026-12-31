@@ -6,6 +6,8 @@ using System.Security.Cryptography.X509Certificates;
 
 using TUnit.Assertions.Enums;
 
+using static FluentCertificates.TestTools;
+
 namespace FluentCertificates;
 
 /// <summary>A search attaches the private keys found in files and directories to the certificates found there.</summary>
@@ -520,10 +522,6 @@ public class CertificateLoaderSearchKeyTests
             return (result.Certificate.Thumbprint, result.Certificate.HasPrivateKey);
         }
     }
-
-
-    private static X509Certificate2 CreateCertificate(string name)
-        => new CertificateBuilder().SetSubject(x => x.SetCommonName(name)).Create();
 
 
     private sealed record CustomSource(string Pem) : AbstractCertificateSource

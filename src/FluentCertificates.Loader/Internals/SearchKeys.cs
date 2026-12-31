@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
 namespace FluentCertificates.Internals;
@@ -99,11 +98,12 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
     /// </summary>
     internal X509Certificate2 AttachKey(X509Certificate2 cert)
     {
-        if (cert.HasPrivateKey) {
+        if (cert.HasPrivateKey || _keys.Count == 0) {
             return cert;
         }
+        var publicKey = cert.GetPublicKey();
         int index;
-        while ((index = _keys.FindLastIndex(x => x.BelongsTo(cert))) >= 0) {
+        while ((index = _keys.FindLastIndex(x => x.BelongsTo(publicKey))) >= 0) {
             var key = _keys[index].Key;
             if (OpenPfxOf(key.Input)) {
                 return CertificateSet.AttachKey(key, cert, flags) ?? cert;
@@ -131,7 +131,7 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
             } else {
                 CertificateSet.ReadCertificates(new(input, pfx), flags, x => x.Dispose());
             }
-            Clear(pfx);
+            LoaderContents.Clear(pfx);
             _unopened.Remove(input);
             return true;
 
@@ -206,10 +206,8 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
 
     private void CheckCertificates(IEnumerable<Content> contents, DiscoveredFileInput file)
     {
-        foreach (var content in contents) {
-            foreach (var cert in file.ReadCertificates(content, flags)) {
-                cert.Dispose();
-            }
+        foreach (var cert in file.ReadCertificates(contents, flags)) {
+            cert.Dispose();
         }
     }
 
@@ -230,19 +228,11 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
         => _files[file.Directory].Remove(file);
 
 
-    private static void Clear(IEnumerable<Content> contents)
-    {
-        foreach (var content in contents) {
-            CryptographicOperations.ZeroMemory(content.Der);
-        }
-    }
-
-
     public void Dispose()
     {
         _keys.ForEach(x => x.Key.Clear());
         _keys.Clear();
-        Clear(_unopened.Values.SelectMany(x => x));
+        LoaderContents.Clear(_unopened.Values.SelectMany(x => x));
         _unopened.Clear();
         foreach (var contents in _named.Values) {
             contents.Dispose();

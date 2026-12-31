@@ -1,9 +1,10 @@
 using System.IO.Abstractions.TestingHelpers;
 using System.Runtime.Versioning;
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
 using TUnit.Assertions.Enums;
+
+using static FluentCertificates.SearchTestHelpers;
 
 namespace FluentCertificates;
 
@@ -13,8 +14,8 @@ public class CertificateLoaderSearchTests
     [Test]
     public async Task FindCertificates_OverHeldCertificates_YieldsTheCallersOwnInstances()
     {
-        using var first = CreateCertificate("first");
-        using var second = CreateCertificate("second");
+        using var first = CreateSelfSignedCertificate("first");
+        using var second = CreateSelfSignedCertificate("second");
 
         var found = new CertificateLoader().AddCertificates(first, second).FindCertificates().ToList();
 
@@ -27,8 +28,8 @@ public class CertificateLoaderSearchTests
     [Test]
     public async Task Where_AndTheNameMatchers_NarrowTheSearch_AndLeaveTheOriginalQueryIntact()
     {
-        using var first = CreateCertificate("first");
-        using var second = CreateCertificate("second");
+        using var first = CreateSelfSignedCertificate("first");
+        using var second = CreateSelfSignedCertificate("second");
         var all = new CertificateLoader().AddCertificates(first, second).FindCertificates();
 
         var bySubject = all.WhereSubjectMatches(new X500DistinguishedName("CN=second"));
@@ -47,8 +48,8 @@ public class CertificateLoaderSearchTests
     [Test]
     public async Task Terminals_AnswerOverEverySource()
     {
-        using var first = CreateCertificate("first");
-        using var second = CreateCertificate("second");
+        using var first = CreateSelfSignedCertificate("first");
+        using var second = CreateSelfSignedCertificate("second");
         var query = new CertificateLoader().AddCertificates(first).AddCertificates(second).FindCertificates();
 
         await Assert.That(query.Any(x => x.Certificate.Subject == "CN=second")).IsTrue();
@@ -66,8 +67,8 @@ public class CertificateLoaderSearchTests
     [Test]
     public async Task AsyncTerminalsAndEnumeration_AnswerAsTheSynchronousOnesDo()
     {
-        using var first = CreateCertificate("first");
-        using var second = CreateCertificate("second");
+        using var first = CreateSelfSignedCertificate("first");
+        using var second = CreateSelfSignedCertificate("second");
         var query = new CertificateLoader().AddCertificates(first).AddCertificates(second).FindCertificates();
 
         var found = new List<X509Certificate2>();
@@ -91,9 +92,9 @@ public class CertificateLoaderSearchTests
     [Test]
     public async Task FindCertificates_OverACustomSource_PushesTheFilterDown_AndReleasesWhatItDiscards()
     {
-        using var first = CreateCertificate("first");
-        using var second = CreateCertificate("second");
-        using var third = CreateCertificate("third");
+        using var first = CreateSelfSignedCertificate("first");
+        using var second = CreateSelfSignedCertificate("second");
+        using var third = CreateSelfSignedCertificate("third");
         var source = new RecordingSource(first, second, third);
         var query = new CertificateLoader().AddSource(source).FindCertificates();
 
@@ -109,9 +110,9 @@ public class CertificateLoaderSearchTests
     [Test]
     public async Task Last_ReadsTheNewestSourceBackwards_AndStopsThere()
     {
-        using var first = CreateCertificate("first");
-        using var second = CreateCertificate("second");
-        using var third = CreateCertificate("third");
+        using var first = CreateSelfSignedCertificate("first");
+        using var second = CreateSelfSignedCertificate("second");
+        using var third = CreateSelfSignedCertificate("third");
         var older = new RecordingSource(first);
         var newer = new RecordingSource(second, third);
 
@@ -127,8 +128,8 @@ public class CertificateLoaderSearchTests
     [Test]
     public async Task FindCertificates_OverADirectory_ReadsItsFilesThroughTheLoadersFileSystem()
     {
-        using var top = CreateCertificate("top");
-        using var nested = CreateCertificate("nested");
+        using var top = CreateSelfSignedCertificate("top");
+        using var nested = CreateSelfSignedCertificate("nested");
         var files = new MockFileSystem(new Dictionary<string, MockFileData> {
             ["/certs/top.pem"] = new(top.ExportCertificatePem()),
             ["/certs/sub/nested.crt"] = new(nested.RawData),
@@ -154,7 +155,7 @@ public class CertificateLoaderSearchTests
     public async Task FindCertificates_OverAStore_YieldsWhatTheStoreHolds()
     {
         const string name = "FluentCertificatesTests";
-        using var cert = CreateCertificate("stored");
+        using var cert = CreateSelfSignedCertificate("stored");
         using var publicOnly = X509Certificate2.CreateFromPem(cert.ExportCertificatePem());
         using var store = new X509Store(name, StoreLocation.CurrentUser);
         store.Open(OpenFlags.ReadWrite);
@@ -178,7 +179,7 @@ public class CertificateLoaderSearchTests
     [Test]
     public async Task AddingSources_ListsThemInTheOrderAdded()
     {
-        using var held = CreateCertificate("held");
+        using var held = CreateSelfSignedCertificate("held");
         using var store = new X509Store("Custom", StoreLocation.CurrentUser);
         var custom = new RecordingSource();
         var empty = new CertificateLoader();
@@ -243,8 +244,8 @@ public class CertificateLoaderSearchTests
     [Test]
     public async Task FindCertificates_ReadsEqualSourcesOnce_InTheOrderAdded()
     {
-        using var first = CreateCertificate("first");
-        using var second = CreateCertificate("second");
+        using var first = CreateSelfSignedCertificate("first");
+        using var second = CreateSelfSignedCertificate("second");
         var files = new MockFileSystem(new Dictionary<string, MockFileData> {
             ["/one/first.cer"] = new(first.RawData),
             ["/two/second.cer"] = new(second.RawData)
@@ -305,13 +306,5 @@ public class CertificateLoaderSearchTests
             ReadDescending = true;
             return Enumerate(filter);
         }
-    }
-
-
-    private static X509Certificate2 CreateCertificate(string commonName)
-    {
-        using var key = ECDsa.Create();
-        var request = new CertificateRequest($"CN={commonName}", key, HashAlgorithmName.SHA256);
-        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddHours(1));
     }
 }

@@ -9,32 +9,10 @@ namespace FluentCertificates;
 public class FinderLoaderAgreementTests
 {
     [Test]
-    [Arguments("DER certificate", true)]
-    [Arguments("DER certificate, then a newline", true)]
-    [Arguments("DER certificate, then a public key", true)]
-    [Arguments("DER certificate, then something unreadable", false)]
-    [Arguments("DER certificate, cut short", false)]
-    [Arguments("PEM certificate", true)]
-    [Arguments("PEM certificate labelled X509 CERTIFICATE", true)]
-    [Arguments("PEM certificate labelled TRUSTED CERTIFICATE", true)]
-    [Arguments("PEM certificate labelled as something else", true)]
-    [Arguments("PEM certificate beside a damaged one", false)]
-    [Arguments("PEM certificate beside an unreadable X509 CERTIFICATE", false)]
-    [Arguments("PEM certificate beside an unreadable block of another kind", true)]
-    [Arguments("PEM certificate beside a public key labelled CERTIFICATE", true)]
-    [Arguments("PEM certificate beside a PKCS#7 message that holds none", true)]
-    [Arguments("PKCS#7 message that holds none", false)]
-    [Arguments("DER PKCS#7", true)]
-    [Arguments("PEM PKCS#7", true)]
-    [Arguments("PFX", true)]
-    [Arguments("PFX, then a newline", true)]
-    [Arguments("PFX as PEM", true)]
-    [Arguments("PFX with another password", false)]
-    [Arguments("PFX holding only a key", false)]
-    [Arguments("Text", false)]
-    [Arguments("Nothing", false)]
-    public async Task FinderAndLoader_AgreeOnWhatAFileHolds(string content, bool isRead)
+    [MethodDataSource(typeof(AgreementFiles), nameof(AgreementFiles.GetCases))]
+    public async Task FinderAndLoader_AgreeOnWhatAFileHolds(string content, Outcome outcome)
     {
+        var isRead = outcome == Outcome.Read;
         using var cert = CreateCertificate();
         var data = CreateFile(content, cert);
         string[] expected = isRead ? [cert.Thumbprint] : [];

@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.RegularExpressions;
 
+using static FluentCertificates.TestTools;
+
 namespace FluentCertificates;
 
 public class CertificateLoaderDirectoryTests
@@ -631,8 +633,4 @@ public class CertificateLoaderDirectoryTests
 
     private static CertificateRevocationList CreateRevocationList(X509Certificate2 issuer)
         => new X509CrlBuilder().SetIssuer(issuer).SetCrlNumber(1).SetNextUpdate(DateTimeOffset.UtcNow.AddDays(1)).Create();
-
-
-    private static X509Certificate2 CreateCertificate(string name)
-        => new CertificateBuilder().SetSubject(x => x.SetCommonName(name)).Create();
 }

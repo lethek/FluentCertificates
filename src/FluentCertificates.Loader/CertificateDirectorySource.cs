@@ -202,7 +202,7 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
         var files = keys.GetFiles(this);
         foreach (var file in descending ? files.Reverse() : files) {
             yield return new CertificateBatch(
-                Load(file, GetPkcs12Flags(filter.KeyStorageFlags)),
+                Load(file, filter.KeyStorageFlags),
                 FileSystem.Path.GetFullPath(file.Name)
             ) { KeyAttacher = keys.AttachKey };
         }
@@ -219,17 +219,17 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
         var files = keys.GetFiles(this);
         foreach (var file in descending ? files.Reverse() : files) {
             yield return new CertificateBatch(
-                await LoadAsync(file, GetPkcs12Flags(filter.KeyStorageFlags), cancellationToken).ConfigureAwait(false),
+                await LoadAsync(file, filter.KeyStorageFlags, cancellationToken).ConfigureAwait(false),
                 FileSystem.Path.GetFullPath(file.Name)
             ) { KeyAttacher = keys.AttachKey };
         }
     }
 
 
-    private IEnumerable<X509Certificate2> Load(DiscoveredFileInput file, X509KeyStorageFlags flags)
+    private IEnumerable<X509Certificate2> Load(DiscoveredFileInput file, X509KeyStorageFlags? loaderFlags)
     {
         try {
-            return Parse(file.Format, FileSystem.File.ReadAllBytes(file.Name), flags);
+            return Parse(file, file.ReadContents(), loaderFlags);
         } catch (Exception ex) {
             file.Report(ex);
             return [];
@@ -239,11 +239,11 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
 
     private async ValueTask<IEnumerable<X509Certificate2>> LoadAsync(
         DiscoveredFileInput file,
-        X509KeyStorageFlags flags,
+        X509KeyStorageFlags? loaderFlags,
         CancellationToken cancellationToken)
     {
         try {
-            return Parse(file.Format, await FileSystem.File.ReadAllBytesAsync(file.Name, cancellationToken).ConfigureAwait(false), flags);
+            return Parse(file, await file.ReadContentsAsync(cancellationToken).ConfigureAwait(false), loaderFlags);
         } catch (Exception ex) when (ex is not OperationCanceledException) {
             //Cancellation is not an unreadable file: it must propagate rather than be reported and skipped
             file.Report(ex);
@@ -253,38 +253,21 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
 
 
     /// <summary>
-    /// Reads every certificate a file holds, then clears its bytes, since they may hold a private key. Only the
-    /// content decides how it is read, since every extension is used for each other's encodings and payloads.
+    /// Reads every certificate a file holds, then clears what they were read from, since it may hold a private key.
+    /// Only the content decides how it is read, since every extension is used for each other's encodings and payloads.
     /// </summary>
     /// <remarks>See <see cref="MayHoldNoCertificate"/> for which empty results are reported as a failure.</remarks>
-    private X509Certificate2Collection Parse(FileFormat format, byte[] data, X509KeyStorageFlags flags)
+    private static X509Certificate2Collection Parse(DiscoveredFileInput file, List<Content> contents, X509KeyStorageFlags? loaderFlags)
     {
-        List<Content> contents = [];
-        var certs = new X509Certificate2Collection();
         try {
-            contents = ContentReader.Read(data);
-            foreach (var content in contents) {
-                certs.AddRange(ReadContent(content, flags));
-            }
-
-            if (certs.Count == 0 && !MayHoldNoCertificate(contents, format)) {
-                throw CreateNoCertificateException();
+            var certs = file.ReadCertificates(contents, loaderFlags);
+            if (certs.Count == 0 && file.GetNoCertificateFailure(contents) is { } failure) {
+                throw failure;
             }
             return certs;
 
-        } catch {
-            //This batch never reaches its caller, so nothing else can release what was read before the bad
-            //block. Unobservable from a test, so a mutation run reports the loop below as a survivor.
-            foreach (var cert in certs) {
-                cert.Dispose();
-            }
-            throw;
-
         } finally {
-            CryptographicOperations.ZeroMemory(data);
-            foreach (var content in contents) {
-                CryptographicOperations.ZeroMemory(content.Der);
-            }
+            LoaderContents.Clear(contents);
         }
     }
 
@@ -299,12 +282,7 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
             throw new CryptographicException($"The {content.AddLine($"{content.Label} block")} is damaged or not in a format that can be read.");
         }
         try {
-            return content.Kind switch {
-                ContentKind.Certificate => [CertTools.LoadCertificate(content.Der)],
-                ContentKind.CertificateBundle => CertTools.LoadPkcs7Collection(content.Der),
-                ContentKind.Pkcs12 => CertTools.LoadPkcs12Collection(content.Der, Password, flags),
-                _ => []
-            };
+            return CertificateSet.LoadContent(content, Password, flags);
         } catch (CryptographicException ex) when (content.Line != null) {
             throw new CryptographicException($"Could not read the {content.AddLine($"{content.Label} block")}: {ex.Message}", ex);
         }

@@ -92,7 +92,7 @@ internal sealed class LoaderContents : IDisposable
                 failure = read(item);
                 i++;
             } catch (Exception ex) when (file != null) {
-                Clear(item);
+                Clear(item.Contents);
                 _items.RemoveAt(i);
                 failure = ex;
             }
@@ -155,7 +155,7 @@ internal sealed class LoaderContents : IDisposable
     public void Dispose()
     {
         foreach (var item in _items) {
-            Clear(item);
+            Clear(item.Contents);
             //Read, but never taken into a certificate set
             while (item.Results.TryDequeue(out var result)) {
                 result.Source.Release(result);
@@ -164,9 +164,10 @@ internal sealed class LoaderContents : IDisposable
     }
 
 
-    private static void Clear(InputContents item)
+    /// <summary>Zeroes the bytes of each structure, any of which may be a private key.</summary>
+    internal static void Clear(IEnumerable<Content> contents)
     {
-        foreach (var content in item.Contents) {
+        foreach (var content in contents) {
             CryptographicOperations.ZeroMemory(content.Der);
         }
     }

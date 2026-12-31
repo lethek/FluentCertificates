@@ -9,44 +9,8 @@ namespace FluentCertificates;
 /// <summary>A search over a source finds what a load of it returns, and refuses what the load cannot read.</summary>
 public class LoadSearchAgreementTests
 {
-    public enum Outcome
-    {
-        /// <summary>Both yield the certificate.</summary>
-        Read,
-
-        /// <summary>Both throw.</summary>
-        Refused,
-
-        /// <summary>There is no certificate to read, which fails a load and leaves a search with nothing.</summary>
-        HoldsNone
-    }
-
-
     [Test]
-    [Arguments("DER certificate", Outcome.Read)]
-    [Arguments("DER certificate, then a newline", Outcome.Read)]
-    [Arguments("DER certificate, then a public key", Outcome.Read)]
-    [Arguments("DER certificate, then something unreadable", Outcome.Refused)]
-    [Arguments("DER certificate, cut short", Outcome.Refused)]
-    [Arguments("PEM certificate", Outcome.Read)]
-    [Arguments("PEM certificate labelled X509 CERTIFICATE", Outcome.Read)]
-    [Arguments("PEM certificate labelled TRUSTED CERTIFICATE", Outcome.Read)]
-    [Arguments("PEM certificate labelled as something else", Outcome.Read)]
-    [Arguments("PEM certificate beside a damaged one", Outcome.Refused)]
-    [Arguments("PEM certificate beside an unreadable X509 CERTIFICATE", Outcome.Refused)]
-    [Arguments("PEM certificate beside an unreadable block of another kind", Outcome.Read)]
-    [Arguments("PEM certificate beside a public key labelled CERTIFICATE", Outcome.Read)]
-    [Arguments("PEM certificate beside a PKCS#7 message that holds none", Outcome.Read)]
-    [Arguments("PKCS#7 message that holds none", Outcome.HoldsNone)]
-    [Arguments("DER PKCS#7", Outcome.Read)]
-    [Arguments("PEM PKCS#7", Outcome.Read)]
-    [Arguments("PFX", Outcome.Read)]
-    [Arguments("PFX, then a newline", Outcome.Read)]
-    [Arguments("PFX as PEM", Outcome.Read)]
-    [Arguments("PFX with another password", Outcome.Refused)]
-    [Arguments("PFX holding only a key", Outcome.HoldsNone)]
-    [Arguments("Text", Outcome.Refused)]
-    [Arguments("Nothing", Outcome.Refused)]
+    [MethodDataSource(typeof(AgreementFiles), nameof(AgreementFiles.GetCases))]
     public async Task LoadAndSearch_AgreeOnWhatASourceHolds(string content, Outcome outcome)
     {
         using var cert = CreateCertificate();

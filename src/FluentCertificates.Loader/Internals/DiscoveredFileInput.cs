@@ -15,11 +15,28 @@ internal sealed class DiscoveredFileInput(CertificateDirectorySource directory, 
     internal FileFormat Format => format;
 
 
-    /// <summary>Reads the certificates out of one structure of this file, passing over one of another kind.</summary>
-    /// <param name="content">The structure.</param>
+    /// <summary>Reads every certificate of this file, or none if a structure in it cannot be read.</summary>
+    /// <param name="contents">What the file holds, of which a structure of another kind is passed over.</param>
     /// <param name="loaderFlags">How the loader stores keys, which the directory's own flags override.</param>
-    internal X509Certificate2Collection ReadCertificates(Content content, X509KeyStorageFlags? loaderFlags)
-        => directory.ReadContent(content, directory.GetPkcs12Flags(loaderFlags));
+    /// <returns>The certificates, which the caller owns.</returns>
+    internal X509Certificate2Collection ReadCertificates(IEnumerable<Content> contents, X509KeyStorageFlags? loaderFlags)
+    {
+        var certs = new X509Certificate2Collection();
+        try {
+            foreach (var content in contents) {
+                certs.AddRange(directory.ReadContent(content, directory.GetPkcs12Flags(loaderFlags)));
+            }
+            return certs;
+
+        } catch {
+            //The caller never gets these, so nothing else can release what was read before the bad block.
+            //Unobservable from a test, so a mutation run reports the loop below as a survivor.
+            foreach (var cert in certs) {
+                cert.Dispose();
+            }
+            throw;
+        }
+    }
 
 
     /// <summary>Tells the directory's failure callback about this file, the first time only.</summary>

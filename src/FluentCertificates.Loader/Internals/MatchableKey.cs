@@ -40,5 +40,10 @@ internal readonly record struct MatchableKey(InputKey Key, byte[] PublicKey)
 
 
     internal bool BelongsTo(X509Certificate2 cert)
-        => cert.GetPublicKey().AsSpan().SequenceEqual(PublicKey);
+        => BelongsTo(cert.GetPublicKey());
+
+
+    /// <param name="publicKey">A certificate's public key, as <see cref="X509Certificate.GetPublicKey"/> gives it.</param>
+    internal bool BelongsTo(byte[] publicKey)
+        => publicKey.AsSpan().SequenceEqual(PublicKey);
 }

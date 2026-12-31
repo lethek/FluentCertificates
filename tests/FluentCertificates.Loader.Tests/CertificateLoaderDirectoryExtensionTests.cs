@@ -4,6 +4,8 @@ using System.Security.Cryptography.X509Certificates;
 
 using TUnit.Assertions.Enums;
 
+using static FluentCertificates.TestTools;
+
 namespace FluentCertificates;
 
 public class CertificateLoaderDirectoryExtensionTests
@@ -274,8 +276,4 @@ public class CertificateLoaderDirectoryExtensionTests
         await Assert.That(failures).IsEquivalentTo(paths, CollectionOrdering.Any);
         failures.Clear();
     }
-
-
-    private static X509Certificate2 CreateCertificate(string name)
-        => new CertificateBuilder().SetSubject(x => x.SetCommonName(name)).Create();
 }
