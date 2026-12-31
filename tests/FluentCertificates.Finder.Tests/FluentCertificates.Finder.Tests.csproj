@@ -36,9 +36,4 @@
     <ProjectReference Include="..\FluentCertificates.TestSupport\FluentCertificates.TestSupport.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <None Remove="TestData\*" />
-    <EmbeddedResource Include="TestData\*.*" />
-  </ItemGroup>
-
 </Project>

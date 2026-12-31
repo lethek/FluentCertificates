@@ -9,7 +9,7 @@ namespace FluentCertificates;
 
 public static class TestTools
 {
-    internal static X509Certificate2 LoadCertificateResource(string fileName)
+    public static X509Certificate2 LoadCertificateResource(string fileName)
     {
         var resourceName = $"{ResourcePrefix}.{fileName}";
         using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resourceName);
@@ -22,7 +22,7 @@ public static class TestTools
     }
 
 
-    internal static MockFileSystem CreateMockFileSystemWithCerts()
+    public static MockFileSystem CreateMockFileSystemWithCerts()
     {
         const string certsDir = "/certs";
         var fs = new MockFileSystem(new MockFileSystemOptions { CreateDefaultTempDir = false });
