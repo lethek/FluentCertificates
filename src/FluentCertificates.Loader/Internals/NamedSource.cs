@@ -14,8 +14,7 @@ internal static class NamedSource
     {
         using var own = SearchKeys.Join(filter, source, out var keys);
         keys.Gather();
-        using var contents = LoaderContents.Read([source.CreateInput()]);
-        yield return CreateBatch(source, contents, filter.KeyStorageFlags, keys);
+        yield return CreateBatch(source, filter.KeyStorageFlags, keys);
     }
 
 
@@ -28,14 +27,14 @@ internal static class NamedSource
     {
         using var own = SearchKeys.Join(filter, source, out var keys);
         await keys.GatherAsync(cancellationToken).ConfigureAwait(false);
-        using var contents = await LoaderContents.ReadAsync([source.CreateInput()], cancellationToken).ConfigureAwait(false);
-        yield return CreateBatch(source, contents, filter.KeyStorageFlags, keys);
+        yield return CreateBatch(source, filter.KeyStorageFlags, keys);
     }
 
 
     /// <summary>Gathering the keys has already refused what cannot be read.</summary>
-    private static CertificateBatch CreateBatch(INamedSource source, LoaderContents contents, X509KeyStorageFlags? flags, SearchKeys keys)
+    private static CertificateBatch CreateBatch(INamedSource source, X509KeyStorageFlags? flags, SearchKeys keys)
     {
+        var contents = keys.GetContents(source);
         var certs = new List<X509Certificate2>();
         try {
             CertificateSet.ReadCertificates(contents.Items[0], flags, certs.Add);

@@ -88,7 +88,7 @@ public sealed partial record CertificateLoader
     /// Directories are listed as this is read.
     /// </summary>
     /// <exception cref="InvalidOperationException">No source was added.</exception>
-    private IReadOnlyList<LoaderInput> GetInputs()
+    private IReadOnlyList<LoaderInput> GetInputs(CancellationToken cancellationToken = default)
     {
         if (Sources.IsEmpty) {
             throw new InvalidOperationException(
@@ -96,7 +96,7 @@ public sealed partial record CertificateLoader
         }
         return Sources.Distinct()
             .SelectMany(x => x switch {
-                CertificateDirectorySource directory => directory.CreateInputs(),
+                CertificateDirectorySource directory => directory.CreateInputs(cancellationToken),
                 INamedSource named => [named.CreateInput()],
                 _ => [new SourceInput(x)]
             })

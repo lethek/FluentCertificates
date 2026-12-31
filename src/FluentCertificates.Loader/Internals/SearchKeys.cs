@@ -12,6 +12,7 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
     private readonly List<AbstractCertificateSource> _sources = sources.Where(x => x is INamedSource or CertificateDirectorySource).Distinct().ToList();
     private readonly Dictionary<CertificateDirectorySource, List<DiscoveredFileInput>> _files = [];
     private readonly Dictionary<LoaderInput, List<Content>> _unopened = [];
+    private readonly Dictionary<INamedSource, LoaderContents> _named = [];
     private List<MatchableKey> _keys = [];
     private bool _gathered;
 
@@ -38,9 +39,8 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
         if (_gathered) {
             return;
         }
-        foreach (var input in ListInputs()) {
-            using var contents = LoaderContents.Read([input]);
-            Add(input, contents);
+        foreach (var (named, input) in ListInputs()) {
+            Keep(named, input, LoaderContents.Read([input]));
         }
         Complete();
     }
@@ -52,21 +52,42 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
         if (_gathered) {
             return;
         }
-        foreach (var input in ListInputs()) {
-            using var contents = await LoaderContents.ReadAsync([input], cancellationToken).ConfigureAwait(false);
-            Add(input, contents);
+        foreach (var (named, input) in ListInputs(cancellationToken)) {
+            Keep(named, input, await LoaderContents.ReadAsync([input], cancellationToken).ConfigureAwait(false));
         }
         Complete();
+    }
+
+
+    /// <summary>What a named source held when the keys were gathered, which is what its certificates are read from.</summary>
+    internal LoaderContents GetContents(INamedSource source)
+        => _named[source];
+
+
+    private void Keep(INamedSource? named, LoaderInput input, LoaderContents contents)
+    {
+        if (named != null) {
+            _named[named] = contents;
+        }
+        try {
+            Add(input, contents);
+        } finally {
+            if (named == null) {
+                contents.Dispose();
+            }
+        }
     }
 
 
     /// <summary>
     /// The files of a directory, which is listed the first time only. Gathering drops those that cannot be read.
     /// </summary>
-    internal IReadOnlyList<DiscoveredFileInput> GetFiles(CertificateDirectorySource directory)
+    internal IReadOnlyList<DiscoveredFileInput> GetFiles(
+        CertificateDirectorySource directory,
+        CancellationToken cancellationToken = default)
     {
         if (!_files.TryGetValue(directory, out var files)) {
-            _files[directory] = files = directory.CreateInputs().Cast<DiscoveredFileInput>().ToList();
+            _files[directory] = files = directory.CreateInputs(cancellationToken).Cast<DiscoveredFileInput>().ToList();
         }
         return files;
     }
@@ -110,6 +131,7 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
             } else {
                 CertificateSet.ReadCertificates(new(input, pfx), flags, x => x.Dispose());
             }
+            Clear(pfx);
             _unopened.Remove(input);
             return true;
 
@@ -124,10 +146,10 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
     }
 
 
-    private List<LoaderInput> ListInputs()
+    private List<(INamedSource? Named, LoaderInput Input)> ListInputs(CancellationToken cancellationToken = default)
         => _sources.SelectMany(x => x is CertificateDirectorySource directory
-                ? GetFiles(directory)
-                : (IEnumerable<LoaderInput>)[((INamedSource)x).CreateInput()])
+                ? GetFiles(directory, cancellationToken).Select(file => ((INamedSource?)null, (LoaderInput)file))
+                : [((INamedSource)x, ((INamedSource)x).CreateInput())])
             .ToList();
 
 
@@ -164,9 +186,8 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
             }
             contents.ThrowIfAnyUnrecognised();
             _keys.AddRange(keys.Select(x => x with { Key = x.Key.Copy() }));
-            var pfx = item.Contents.Where(IsPfx).Select(x => x with { Der = x.Der.ToArray() }).ToList();
-            if (keys.Count > 0 && pfx.Count > 0) {
-                _unopened[input] = pfx;
+            if (keys.Count > 0 && item.Contents.Any(IsPfx)) {
+                _unopened[input] = item.Contents.Where(IsPfx).Select(x => x with { Der = x.Der.ToArray() }).ToList();
             }
 
         } catch (Exception ex) when (file != null) {
@@ -209,14 +230,24 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
         => _files[file.Directory].Remove(file);
 
 
+    private static void Clear(IEnumerable<Content> contents)
+    {
+        foreach (var content in contents) {
+            CryptographicOperations.ZeroMemory(content.Der);
+        }
+    }
+
+
     public void Dispose()
     {
         _keys.ForEach(x => x.Key.Clear());
         _keys.Clear();
-        foreach (var content in _unopened.Values.SelectMany(x => x)) {
-            CryptographicOperations.ZeroMemory(content.Der);
-        }
+        Clear(_unopened.Values.SelectMany(x => x));
         _unopened.Clear();
+        foreach (var contents in _named.Values) {
+            contents.Dispose();
+        }
+        _named.Clear();
         //So that a filter kept after its search counts as belonging to none
         _sources.Clear();
     }

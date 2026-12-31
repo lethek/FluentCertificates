@@ -154,8 +154,14 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
 
 
     /// <summary>One input for each file this source reads.</summary>
-    internal IEnumerable<LoaderInput> CreateInputs()
-        => GetCertificateFiles().Select(x => new DiscoveredFileInput(this, x.Path, x.Format));
+    internal IEnumerable<LoaderInput> CreateInputs(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        foreach (var file in GetCertificateFiles()) {
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return new DiscoveredFileInput(this, file.Path, file.Format);
+        }
+    }
 
 
     /// <summary>The files whose extension is one to read, paired with what it promises.</summary>

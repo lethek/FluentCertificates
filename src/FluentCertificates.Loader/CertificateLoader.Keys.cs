@@ -66,7 +66,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadKey(KeyAlgorithmFamily?)"/>
     public async ValueTask<CertificateKey> LoadKeyAsync(KeyAlgorithmFamily? family = null, CancellationToken cancellationToken = default)
     {
-        using var contents = await LoaderContents.ReadAsync(GetInputs(), cancellationToken).ConfigureAwait(false);
+        using var contents = await LoaderContents.ReadAsync(GetInputs(cancellationToken), cancellationToken).ConfigureAwait(false);
         return SelectKey(contents, family, mustBePrivate: false);
     }
 
@@ -81,7 +81,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadKey(KeyAlgorithmFamily?)"/>
     public async ValueTask<CertificateKey> LoadPrivateKeyAsync(KeyAlgorithmFamily? family = null, CancellationToken cancellationToken = default)
     {
-        using var contents = await LoaderContents.ReadAsync(GetInputs(), cancellationToken).ConfigureAwait(false);
+        using var contents = await LoaderContents.ReadAsync(GetInputs(cancellationToken), cancellationToken).ConfigureAwait(false);
         return SelectKey(contents, family, mustBePrivate: true);
     }
 

@@ -1175,7 +1175,8 @@ load does. No such key is attached to a certificate from a store, from `AddCerti
 To do this, a search reads every file-based source (the files, PEM text, bytes and directories) for keys before its
 first file result, and decrypts encrypted keys on each search.
 
-The same source added twice is read once, by a search or a load. Searching a directory's top level and searching its whole
+Sources that compare as equal are read once, by a search or a load. A path spelled two ways, two copies of the same
+bytes, or two calls to `AddCertificates` make two sources. Searching a directory's top level and searching its whole
 tree are different searches, so adding both runs both.
 
 A `searchPattern` narrows a directory by file name, and is the one filter that saves work: a file it

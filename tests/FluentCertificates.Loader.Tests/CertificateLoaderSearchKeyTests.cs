@@ -107,6 +107,33 @@ public class CertificateLoaderSearchKeyTests
 
 
     [Test]
+    public async Task ASearch_ReadsANamedSourceOnce_SoThatItsKeyAndCertificateAgree()
+    {
+        using var first = CreateCertificate("first");
+        using var before = CreateCertificate("before");
+        using var after = CreateCertificate("after");
+        var files = new MockFileSystem(new Dictionary<string, MockFileData> {
+            ["a.pem"] = new(ToPemWithKey(first)),
+            ["b.pem"] = new(ToPemWithKey(before))
+        });
+
+        var found = new List<string>();
+        foreach (var result in new CertificateLoader(files).AddFile("a.pem").AddFile("b.pem").FindCertificates()) {
+            found.Add($"{result.Certificate.Subject} {result.Certificate.HasPrivateKey}");
+            files.File.WriteAllText("b.pem", ToPemWithKey(after));
+        }
+
+        await Assert.That(found).IsEquivalentTo(["CN=first True", "CN=before True"], CollectionOrdering.Matching);
+
+        static string ToPemWithKey(X509Certificate2 cert)
+        {
+            using var key = cert.GetECDsaPrivateKey()!;
+            return cert.ExportCertificatePem() + "\n" + key.ExportPkcs8PrivateKeyPem();
+        }
+    }
+
+
+    [Test]
     public async Task ASearch_ReadsNoFileUntilItReachesOne_ThenEveryOneForItsKeys()
     {
         using var held = CreateCertificate("Held");
@@ -127,7 +154,7 @@ public class CertificateLoaderSearchKeyTests
             "CN=Held after ",
             "CN=First after /certs/a.pem /certs/b.pem last.pem /certs/a.pem",
             "CN=Second after /certs/b.pem",
-            "CN=Second after last.pem"
+            "CN=Second after "
         ], CollectionOrdering.Matching);
     }
 

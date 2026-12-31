@@ -40,6 +40,10 @@ release rather than record it as it happened.
 - **Breaking:** `CertificateSigningRequest.FromPem` and `FromDer`.
 - **Breaking:** `CertificateRevocationList.Load` and `LoadPem`.
 
+### Fixed
+
+- A cancelled asynchronous search of an empty or missing directory with `CertificateFinder` throws `OperationCanceledException`.
+
 ### Security
 
 - Bumped `System.Security.Cryptography.Pkcs` to 10.0.16 for net9.0 and net10.0.

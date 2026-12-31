@@ -64,7 +64,7 @@ public sealed partial record CertificateLoader
         CertificateRequestLoadOptions options = CertificateRequestLoadOptions.Default,
         CancellationToken cancellationToken = default)
     {
-        using var contents = await LoaderContents.ReadAsync(GetInputs(), cancellationToken).ConfigureAwait(false);
+        using var contents = await LoaderContents.ReadAsync(GetInputs(cancellationToken), cancellationToken).ConfigureAwait(false);
         return ReadCertificateSigningRequest(contents, options);
     }
 
@@ -78,7 +78,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadCertificateRevocationList"/>
     public async ValueTask<CertificateRevocationList> LoadCertificateRevocationListAsync(CancellationToken cancellationToken = default)
     {
-        using var contents = await LoaderContents.ReadAsync(GetInputs(), cancellationToken).ConfigureAwait(false);
+        using var contents = await LoaderContents.ReadAsync(GetInputs(cancellationToken), cancellationToken).ConfigureAwait(false);
         return ReadCertificateRevocationList(contents);
     }
 

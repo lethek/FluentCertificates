@@ -9,6 +9,30 @@ namespace FluentCertificates;
 public class CertificateLoaderAsyncTests
 {
     [Test]
+    [Arguments("load")]
+    [Arguments("key")]
+    [Arguments("search")]
+    public async Task ACancelledCall_ListsNoDirectory(string call)
+    {
+        var reported = 0;
+        var loader = new CertificateLoader().AddSource(
+            new CertificateDirectorySource("/missing", false, new MockFileSystem()) { OnLoadFailure = (_, _) => reported++ });
+        var cancelled = new CancellationToken(canceled: true);
+
+        await Assert.That(async () => {
+            if (call == "load") {
+                await loader.LoadCertificatesAsync(cancelled);
+            } else if (call == "key") {
+                await loader.LoadKeyAsync(cancellationToken: cancelled);
+            } else {
+                await foreach (var _ in loader.FindCertificates().AsAsyncEnumerable(cancelled)) { }
+            }
+        }).Throws<OperationCanceledException>();
+        await Assert.That(reported).IsEqualTo(0);
+    }
+
+
+    [Test]
     public async Task LoadAsync_ReadsFilesAsynchronouslyAndReturnsWhatTheyHold()
     {
         using var ca = CreateCa();
@@ -74,8 +98,8 @@ public class CertificateLoaderAsyncTests
 
         await Assert.That(first.Thumbprint).IsEqualTo(ca.Thumbprint);
         await Assert.That(last.Thumbprint).IsEqualTo(ca.Thumbprint);
-        //Each search reads the file for its keys and again for its certificates
-        await Assert.That(files.Buffers.Count).IsEqualTo(4);
+        //Once for each search
+        await Assert.That(files.Buffers.Count).IsEqualTo(2);
         await Assert.That(files.Buffers.TrueForAll(x => x.All(b => b == 0))).IsTrue();
     }
 
