@@ -201,6 +201,8 @@ Lookups that read an existing certificate are exempt, since reading one is not o
 `SignatureAlgorithm.FromOid`, `FromOidValue` and `GetSignatureAlgorithm` can return a post-quantum
 instance without the diagnostic. `CertificateLoader`'s load methods are exempt for the same reason: the
 input decides the family. Naming a post-quantum family to one still reports it.
+`CertificateKey.GetKeyAlgorithm` is an exempt lookup too, and so is using or generating from a key obtained
+without naming its family, because the input decided it.
 The public API does not vary by target framework, so never put PQC members behind `#if NET10_0_OR_GREATER`,
 only their implementations. The one exception is a member whose signature names a BCL post-quantum
 type, such as `CertificateKey`'s constructors and `As*` members, because that type does not exist
