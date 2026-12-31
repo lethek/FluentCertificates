@@ -21,16 +21,15 @@ internal readonly record struct MatchableKey(InputKey Key, byte[] PublicKey)
     /// cannot import is refused whole.
     /// </summary>
     /// <param name="item">The input.</param>
-    /// <param name="withPublicKeys">Whether public keys are wanted as well as private ones.</param>
+    /// <param name="publicKeys">What to do about public keys, which are not wanted unless said otherwise.</param>
     /// <returns>The keys wanted, which the caller clears.</returns>
-    internal static List<MatchableKey> ReadAll(InputContents item, bool withPublicKeys = false)
+    internal static List<MatchableKey> ReadAll(InputContents item, PublicKeys publicKeys = PublicKeys.Skip)
     {
         var found = new List<InputKey>();
         try {
-            KeyReader.ReadKeys(item, found);
-            var wanted = found.FindAll(x => withPublicKeys || x.Candidate.IsPrivate);
-            var keys = wanted.ConvertAll(Import);
-            found.RemoveAll(wanted.Contains);
+            KeyReader.ReadKeys(item, found, publicKeys);
+            var keys = found.ConvertAll(Import);
+            found.Clear();
             return keys;
 
         } finally {
@@ -45,7 +44,19 @@ internal readonly record struct MatchableKey(InputKey Key, byte[] PublicKey)
 
     /// <param name="publicKey">A certificate's public key, as <see cref="X509Certificate.GetPublicKey"/> gives it.</param>
     internal bool BelongsTo(byte[] publicKey)
-        => publicKey.AsSpan().SequenceEqual(PublicKey);
+        => publicKey.AsSpan().SequenceEqual(PublicKey) || IsCompressedFormOfKey(publicKey);
+
+
+    /// <summary>
+    /// Whether a certificate's public key is this elliptic-curve point compressed: its x coordinate alone, after a
+    /// byte that says whether y is even (2) or odd (3). An imported key always gives both, after a 4.
+    /// </summary>
+    private bool IsCompressedFormOfKey(byte[] publicKey)
+        => Key.Candidate.Family == KeyAlgorithmFamily.ECDsa
+            && publicKey.Length == PublicKey.Length / 2 + 1
+            && PublicKey[0] == 4
+            && publicKey[0] == (2 | (PublicKey[^1] & 1))
+            && publicKey.AsSpan(1).SequenceEqual(PublicKey.AsSpan(1, publicKey.Length - 1));
 }
 
 

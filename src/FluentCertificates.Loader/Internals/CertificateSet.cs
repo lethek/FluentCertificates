@@ -30,7 +30,7 @@ internal sealed class CertificateSet : IDisposable
         try {
             //Keys first, as reading them tells a missing password from a wrong one
             foreach (var item in contents.Inputs.Where(x => !x.Input.SkipsFailures)) {
-                KeyReader.ReadKeys(item, set._keys);
+                KeyReader.ReadKeys(item, set._keys, PublicKeys.Skip);
             }
             contents.ReadEach(item => {
                 if (item.Input.SkipsFailures) {

@@ -93,7 +93,9 @@ public sealed partial record CertificateLoader
             der => CertificateRevocationList.LoadWithoutCopy(der.AsSpan().ToArray()));
 
 
-    /// <summary>Reads the only structure of a kind, and throws if there is not exactly one.</summary>
+    /// <summary>
+    /// Reads the only structure of a kind, and throws if there is not exactly one. Copies with the same bytes are one.
+    /// </summary>
     /// <param name="contents">What the inputs hold.</param>
     /// <param name="kind">The kind to read.</param>
     /// <param name="what">What errors call that kind, with no article.</param>
@@ -101,9 +103,9 @@ public sealed partial record CertificateLoader
     /// <param name="read">Reads the structure. Its argument is cleared afterwards, so the result must hold a copy.</param>
     private static T ReadOne<T>(LoaderContents contents, ContentKind kind, string what, string[] labels, Func<byte[], T> read)
     {
-        var found = new List<(LoaderInput Input, Func<T> Read)>();
+        var found = new List<(LoaderInput Input, byte[] Der, Func<T> Read)>();
         contents.ReadEach(item => {
-            var own = new List<(LoaderInput, Func<T>)>();
+            var own = new List<(LoaderInput, byte[], Func<T>)>();
             foreach (var content in item.Contents) {
                 if (content.Kind == kind) {
                     Func<T> load = () => item.Input.RunAndNameFailure(what, () => read(content.Der));
@@ -112,7 +114,7 @@ public sealed partial record CertificateLoader
                         var value = load();
                         load = () => value;
                     }
-                    own.Add((item.Input, load));
+                    own.Add((item.Input, content.Der, load));
                 } else if (content.Kind is ContentKind.Unknown or ContentKind.DamagedBlock && labels.Contains(content.Label)) {
                     throw item.Input.CreateUnreadableBlockException(content);
                 }
@@ -126,8 +128,9 @@ public sealed partial record CertificateLoader
         }
         contents.ThrowIfAnyUnrecognised();
 
+        found = found.DistinctBy(x => Convert.ToHexString(x.Der)).ToList();
         switch (found) {
-            case [var (_, load)]:
+            case [var (_, _, load)]:
                 return load();
             default:
                 var counts = found.GroupBy(x => x.Input).Select(x => $"{x.Count()} in {x.Key.Name}");

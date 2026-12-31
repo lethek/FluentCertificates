@@ -28,6 +28,40 @@ public class CertificateLoaderDirectoryExtensionTests
 
 
     [Test]
+    [Arguments("pem")]
+    [Arguments("*.pem")]
+    [Arguments("*.PEM")]
+    public async Task LoadKey_WithAnExtensionWrittenWithoutItsDot_ReadsThoseFiles(string extension)
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var files = new MockFileSystem(new Dictionary<string, MockFileData> { ["/keys/server.pem"] = new(key.ExportPkcs8PrivateKeyPem()) });
+        var source = new CertificateDirectorySource("/keys", false, files) { Extensions = [extension] };
+
+        using var added = new CertificateLoader(files).AddDirectory("/keys", extensions: [extension]).LoadKey();
+        using var set = new CertificateLoader(files).AddSource(source).LoadKey();
+
+        await Assert.That(added.HasPrivateKey).IsTrue();
+        await Assert.That(set.HasPrivateKey).IsTrue();
+        await Assert.That(source).IsEqualTo(source with { Extensions = [".pem"] });
+    }
+
+
+    [Test]
+    public async Task LoadKey_WithAnEmptyExtension_ReadsFilesThatHaveNone()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var files = new MockFileSystem(new Dictionary<string, MockFileData> {
+            ["/keys/server"] = new(key.ExportPkcs8PrivateKeyPem()),
+            ["/keys/other.pem"] = new("Nothing to see here")
+        });
+
+        using var loaded = new CertificateLoader(files).AddDirectory("/keys", extensions: [""]).LoadKey();
+
+        await Assert.That(loaded.HasPrivateKey).IsTrue();
+    }
+
+
+    [Test]
     public async Task LoadRequestAndRevocationList_FromADirectory_ReadTheirFiles()
     {
         using var issuer = new CertificateBuilder().SetUsage(CertificateUsage.CA).SetSubject(x => x.SetCommonName("Issuer")).Create();

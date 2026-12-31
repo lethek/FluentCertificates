@@ -55,7 +55,8 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
     /// <remarks>
     /// <para>
     /// A list replaces the default one, and no file with another extension is opened. Extensions are compared without
-    /// regard to case, and two lists holding the same ones are equal in any order.
+    /// regard to case, and two lists holding the same ones are equal in any order. <c>pem</c> and <c>*.pem</c> are
+    /// taken for <c>.pem</c>, and an empty string for the files that have no extension.
     /// </para>
     /// <para>
     /// Every file is read by its content. One with an extension that is not a default one may hold no certificate
