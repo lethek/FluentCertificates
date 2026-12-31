@@ -118,6 +118,7 @@ public class CertificateKeyPrivateHalfTests
         await Assert.That(() => publicKey.ExportPkcs8PrivateKey()).Throws<CryptographicException>();
         await Assert.That(() => publicKey.ExportPkcs8PrivateKeyPem()).Throws<CryptographicException>();
         await Assert.That(() => publicKey.ExportEncryptedPkcs8PrivateKeyPem(TestKeys.Password, TestKeys.Pbe)).Throws<CryptographicException>();
+        await Assert.That(() => publicKey.ExportEncryptedPkcs8PrivateKeyPem(TestKeys.Password)).Throws<CryptographicException>();
         await Assert.That(() => publicKey.CopyToCertificate(cert)).Throws<CryptographicException>();
     }
 
