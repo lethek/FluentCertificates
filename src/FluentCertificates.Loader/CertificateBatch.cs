@@ -5,7 +5,8 @@ namespace FluentCertificates;
 /// <summary>Certificates a source produced together, sharing one location.</summary>
 /// <remarks>
 /// Handing over a batch hands over the certificates in it: every one that does not reach the
-/// caller is released through <see cref="AbstractCertificateSource.Release"/>. Produce one batch per group
+/// caller is released through <see cref="AbstractCertificateSource.Release"/>, as is one the caller gets a copy of
+/// because a search attached a private key to it. Produce one batch per group
 /// the source materialises at once, such as a file or a store, since batches are pulled one at a time and
 /// only as far as the caller reads.
 /// </remarks>
@@ -51,5 +52,20 @@ public sealed class CertificateBatch
     }
 
 
+    /// <summary>
+    /// Puts a copy of a certificate in its place, which belongs to whoever gets it and not to the source.
+    /// </summary>
+    internal void SetCopy(int index, X509Certificate2 copy)
+    {
+        _certificates[index] = copy;
+        (_copies ??= []).Add(index);
+    }
+
+
+    internal bool IsCopy(int index)
+        => _copies?.Contains(index) == true;
+
+
     private readonly X509Certificate2[] _certificates;
+    private HashSet<int>? _copies;
 }

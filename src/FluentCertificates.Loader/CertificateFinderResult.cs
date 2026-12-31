@@ -22,8 +22,30 @@ public record CertificateFinderResult
 
     /// <summary>The certificate that was found.</summary>
     /// <remarks>
+    /// <para>
     /// A store, directory, file, PEM or data source returns a new instance, which the caller must dispose. A
     /// collection source returns the caller's own instance, which the library never disposes.
+    /// </para>
+    /// <para>
+    /// Where a search attaches a private key to a certificate from a collection or a custom source, this is a copy
+    /// instead, which the caller owns and must dispose. The source's <see cref="AbstractCertificateSource.Release"/> is
+    /// given the original, so compare instances by reference to tell the two apart.
+    /// </para>
     /// </remarks>
     public required X509Certificate2 Certificate { get; init; }
+
+
+    /// <summary>Whether <see cref="Certificate"/> is a copy the search made, which the source knows nothing of.</summary>
+    internal bool IsCopy { get; init; }
+
+
+    /// <summary>Lets go of a result that the caller is not getting.</summary>
+    internal void Discard()
+    {
+        if (IsCopy) {
+            Certificate.Dispose();
+        } else {
+            Source.Release(this);
+        }
+    }
 }

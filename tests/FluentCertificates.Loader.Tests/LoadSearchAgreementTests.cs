@@ -46,6 +46,50 @@ public class LoadSearchAgreementTests
     }
 
 
+    [Test]
+    public async Task LoadAndSearch_PairAKeyAlike_WhereverItAndItsCertificateComeFrom()
+    {
+        using var cert = CreateCertificate();
+        using var bare = new CertificateLoader().AddData(cert.RawData).LoadCertificate();
+        using var key = new CertificateKey(cert.GetECDsaPrivateKey()!);
+        var keyPem = key.ExportPkcs8PrivateKeyPem();
+        var files = new MockFileSystem(new Dictionary<string, MockFileData> {
+            ["/certs/cert.pem"] = new(cert.ExportCertificatePem()),
+            ["/keys/key.pem"] = new(keyPem)
+        });
+        var empty = new CertificateLoader(files);
+        Func<CertificateLoader, CertificateLoader>[] certificates = [
+            x => x.AddFile("/certs/cert.pem"),
+            x => x.AddDirectory("/certs"),
+            x => x.AddData(cert.RawData),
+            x => x.AddPem(cert.ExportCertificatePem()),
+            x => x.AddCertificates(bare),
+            x => x.AddSource(new StubSource("Stub", "at", bare))
+        ];
+        Func<CertificateLoader, CertificateLoader>[] keys = [
+            x => x.AddKeys(key),
+            x => x.AddFile("/keys/key.pem"),
+            x => x.AddDirectory("/keys"),
+            x => x.AddPem(keyPem)
+        ];
+
+        foreach (var addKey in keys) {
+            foreach (var addCertificate in certificates) {
+                //The key first and last, as the order of the sources is not to matter
+                foreach (var loader in new[] { addCertificate(addKey(empty)), addKey(addCertificate(empty)) }) {
+                    var (loaded, _) = Attempt(() => loader.LoadCertificates().Cast<X509Certificate2>());
+                    var (found, _) = Attempt(() => loader.FindCertificates().AsEnumerable().Select(x => x.Certificate));
+
+                    var sources = string.Join(", ", loader.Sources);
+                    await Assert.That(loaded).IsEquivalentTo([(cert.Thumbprint, true)]).Because(sources);
+                    await Assert.That(found).IsEquivalentTo([(cert.Thumbprint, true)]).Because(sources);
+                }
+            }
+        }
+        await Assert.That(bare.Handle).IsNotEqualTo(IntPtr.Zero);
+    }
+
+
     private static (List<(string Thumbprint, bool HasPrivateKey)> Certificates, Exception? Failure) Attempt(Func<IEnumerable<X509Certificate2>> read)
     {
         try {

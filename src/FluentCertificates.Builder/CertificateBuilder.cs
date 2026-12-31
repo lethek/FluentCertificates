@@ -1339,7 +1339,7 @@ public record CertificateBuilder
     /// is not one the builder knows how to generate, which is not an error here.
     /// </summary>
     /// <remarks>The key length and curve are read off the key rather than defaulted, so that this agrees with
-    /// <see cref="GetKeyAlgorithm(AsymmetricAlgorithm)"/> about the same key. Defaulting them made
+    /// <see cref="CertificateKey.GetKeyAlgorithm"/> about the same key. Defaulting them made
     /// <see cref="SetPublicKey"/>, and so every request reaching
     /// <see cref="UseCertificateSigningRequest(CertificateSigningRequest)"/>, describe a 2048-bit key as
     /// RSA-4096 and any curve as nistP256.</remarks>
@@ -1402,44 +1402,9 @@ public record CertificateBuilder
 #pragma warning restore CS0618 // Type or member is obsolete
 
 
-#pragma warning disable CS0618 // Type or member is obsolete
     /// <summary>Derives a <see cref="KeyAlgorithm"/> from a supplied key, whose own parameters win over anything previously configured.</summary>
-    private static KeyAlgorithm? GetKeyAlgorithm(AsymmetricAlgorithm? keys)
-        => keys switch {
-            ECDsa ecdsa => KeyAlgorithm.ECDsa(ecdsa.ExportParameters(false).Curve),
-            ECDiffieHellman ecdh => KeyAlgorithm.ECDiffieHellman(ecdh.ExportParameters(false).Curve),
-            RSA rsa => KeyAlgorithm.RSA(rsa.KeySize),
-            DSA dsa => KeyAlgorithm.DSA(dsa.KeySize),
-            null => null,
-            _ => throw new NotSupportedException($"Unsupported AsymmetricAlgorithm: {keys.GetType()}")
-        };
-#pragma warning restore CS0618 // Type or member is obsolete
-
-
     private static KeyAlgorithm? GetKeyAlgorithm(CertificateKey? keys)
-    {
-        if (keys == null) {
-            return null;
-        }
-
-#if NET10_0_OR_GREATER
-#pragma warning disable SYSLIB5006
-#pragma warning disable FLUENTCERT001
-        var name = keys.AsMLDsa?.Algorithm.Name
-            ?? keys.AsSlhDsa?.Algorithm.Name
-            ?? keys.AsCompositeMLDsa?.Algorithm.Name
-            ?? keys.AsMLKem?.Algorithm.Name;
-
-        if (name != null) {
-            return KeyAlgorithm.PostQuantumAlgorithms.FirstOrDefault(x => x.Name == name)
-                ?? throw new NotSupportedException($"Unsupported post-quantum parameter set: {name}");
-        }
-#pragma warning restore FLUENTCERT001
-#pragma warning restore SYSLIB5006
-#endif
-
-        return GetKeyAlgorithm(keys.AsAsymmetricAlgorithm);
-    }
+        => keys?.GetKeyAlgorithm();
 
 
     /// <summary>Builds the <see cref="PublicKey"/> for a supplied key pair.</summary>

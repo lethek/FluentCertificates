@@ -10,10 +10,10 @@ public sealed partial record CertificateLoader
     /// <summary>Sets how the private keys of loaded and found certificates are stored.</summary>
     /// <remarks>
     /// <para>
-    /// The flags apply to every key attached to a certificate from a file, PEM text, data or a directory, whether it
-    /// came from a PFX or not. A directory's <see cref="CertificateDirectorySource.KeyStorageFlags"/>, where set, apply in place of
+    /// The flags apply to every key the loader attaches to a certificate, whether it came from a PFX or not, except a held
+    /// key that cannot be exported. A directory's <see cref="CertificateDirectorySource.KeyStorageFlags"/>, where set, apply in place of
     /// these to the keys it supplies. A store or held copy of a certificate that already has its private key is the one
-    /// used, so neither these flags nor a key from a file apply to it. They do not affect
+    /// used, so neither these flags nor a key from another source apply to it. They do not affect
     /// <see cref="LoadKey(KeyAlgorithmFamily?)"/> and <see cref="LoadPrivateKey(KeyAlgorithmFamily?)"/>, whose keys
     /// never enter a key store.
     /// </para>
@@ -45,9 +45,9 @@ public sealed partial record CertificateLoader
     /// A certificate supplied twice counts once.
     /// </para>
     /// <para>
-    /// Every source is read. A certificate from a store, held certificates or a custom source comes with whatever
-    /// private key it already has, and no key from a file, PEM text, data or a directory is attached to it, unless
-    /// one of those holds the certificate too. A held certificate, or one from a custom source, is returned as a copy.
+    /// Every source is read, and a private key from any of them is attached to its certificate from any of them. A
+    /// certificate that already has a private key keeps it. A held certificate, or one from a custom source, is returned
+    /// as a copy, and neither it nor a store is changed.
     /// The original is passed to the source's <see cref="AbstractCertificateSource.Release"/>, as is every certificate
     /// that is read and not returned, so certificates added with <c>AddCertificates</c> are never disposed.
     /// </para>

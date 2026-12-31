@@ -8,10 +8,15 @@ internal readonly record struct MatchableKey(InputKey Key, byte[] PublicKey)
     /// <summary>Imports a key to find its public half.</summary>
     internal static MatchableKey Import(InputKey key)
     {
-        using var imported = key.Import(null);
+        //A key that cannot be copied comes with its public half already encoded
+        var publicKeyInfo = key.Candidate.Der;
+        if (key.Held is null) {
+            using var imported = key.Import(null);
+            publicKeyInfo = imported.ExportSubjectPublicKeyInfo();
+        }
         //The key alone and not its algorithm identifier, which can be written in more than one way
         var publicKey = System.Security.Cryptography.X509Certificates.PublicKey
-            .CreateFromSubjectPublicKeyInfo(imported.ExportSubjectPublicKeyInfo(), out _);
+            .CreateFromSubjectPublicKeyInfo(publicKeyInfo, out _);
         return new(key, publicKey.EncodedKeyValue.RawData);
     }
 
@@ -52,7 +57,7 @@ internal readonly record struct MatchableKey(InputKey Key, byte[] PublicKey)
     /// byte that says whether y is even (2) or odd (3). An imported key always gives both, after a 4.
     /// </summary>
     private bool IsCompressedFormOfKey(byte[] publicKey)
-        => Key.Candidate.Family == KeyAlgorithmFamily.ECDsa
+        => Key.Candidate.Family is KeyAlgorithmFamily.ECDsa or KeyAlgorithmFamily.ECDiffieHellman
             && publicKey.Length == PublicKey.Length / 2 + 1
             && PublicKey[0] == 4
             && publicKey[0] == (2 | (PublicKey[^1] & 1))
