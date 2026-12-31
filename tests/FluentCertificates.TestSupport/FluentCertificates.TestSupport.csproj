@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <PackageReference Include="TUnit.Core" Version="1.96.0" />
+    <PackageReference Include="TestableIO.System.IO.Abstractions.TestingHelpers" Version="23.1.0" />
   </ItemGroup>
 
   <!--
@@ -26,6 +27,12 @@
   -->
   <ItemGroup>
     <ProjectReference Include="..\..\src\FluentCertificates.Extensions\FluentCertificates.Extensions.csproj" />
+    <ProjectReference Include="..\..\src\FluentCertificates.Loader\FluentCertificates.Loader.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Remove="TestData\*" />
+    <EmbeddedResource Include="TestData\*.*" />
   </ItemGroup>
 
 </Project>
