@@ -33,5 +33,23 @@ public sealed class CertificateBatch
     public string Location { get; }
 
 
+    /// <summary>
+    /// Gives a certificate read from a file its private key, taking ownership of the certificate and returning the one
+    /// to use.
+    /// </summary>
+    internal Func<X509Certificate2, X509Certificate2>? KeyAttacher { get; init; }
+
+
+    /// <summary>
+    /// Called as a certificate is about to be handed out, so that no key is imported for one the caller never reaches.
+    /// </summary>
+    internal void AttachPrivateKey(int index)
+    {
+        if (KeyAttacher != null) {
+            _certificates[index] = KeyAttacher(_certificates[index]);
+        }
+    }
+
+
     private readonly X509Certificate2[] _certificates;
 }

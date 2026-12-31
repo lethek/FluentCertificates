@@ -1144,9 +1144,12 @@ var query = loader.FindCertificates();
 until you enumerate it or call a method such as `First`. `loader.Sources` lists the sources in the order added.
 
 A file, PEM text and bytes must be readable, as they must for a load. A search throws what `LoadCertificates()` would
-when it reaches one that is missing, holds nothing recognised, needs a password or holds a damaged block. In a search,
-a certificate has its private key only if it came from a PFX or from a store that holds the key. A load attaches a PEM
-or DER key, and a search does not yet.
+when it reaches one that is missing, holds nothing recognised, needs a password or holds a damaged block.
+
+A search attaches a private key found in any file or directory to its certificate found in any file or directory, as a
+load does. No such key is attached to a certificate from a store, from `AddCertificates` or from a source of your own.
+To do this, a search reads every file-based source (the files, PEM text, bytes and directories) for keys before its
+first file result, and decrypts encrypted keys on each search.
 
 The same source added twice is read once, by a search or a load. Searching a directory's top level and searching its whole
 tree are different searches, so adding both runs both.
@@ -1162,14 +1165,14 @@ var loader = new CertificateLoader().AddDirectory("/etc/ssl/certs", searchPatter
 Every file is read by what it actually holds rather than by what its name or its PEM labels promised, and
 a search reads the same certificate files as the load methods. PEM or DER, a single certificate,
 several, a PKCS#7 bundle or a PFX: every combination is read under any of those names, because all of them turn
-up under each in practice. Private keys and anything else that is not certificate material are passed over. A
-damaged certificate is not, so the whole file is skipped and reaches `OnLoadFailure`.
+up under each in practice. Anything that is neither a certificate nor a private key is passed over. A damaged
+certificate or private key is not, so the whole file is skipped and reaches `OnLoadFailure`.
 
 The name still decides one thing. A file called `.pem` or `.ca-bundle` may legitimately hold no
 certificates, so an empty one is not reported. Under the other extensions an empty result means the
 file is not what it claims, and it reaches `OnLoadFailure`.
 
-Pass a `password` to read password-protected PKCS#12 files and, in a load, encrypted private keys. One password covers
+Pass a `password` to read password-protected PKCS#12 files and encrypted private keys. One password covers
 the directory, and a file it does not open is skipped like any other unreadable file.
 
 ```csharp
@@ -1187,7 +1190,7 @@ var loader = new CertificateLoader().AddDirectory(
     keyStorageFlags: X509KeyStorageFlags.MachineKeySet);
 ```
 
-On Windows, with `PersistKeySet`, each search leaves a stored key behind for every PKCS#12 key it loads, including
+On Windows, with `PersistKeySet`, each search leaves a stored key behind for every private key it loads, including
 those of certificates that don't match and are disposed. Flags the platform rejects make every PKCS#12 file
 be skipped, like one the password does not open.
 

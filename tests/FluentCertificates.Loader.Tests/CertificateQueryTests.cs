@@ -1691,7 +1691,7 @@ public class CertificateQueryTests
             cert.ExportCertificatePem()
         ])));
 
-        var results = new CertificateLoader(fs).AddDirectory("/keyed").FindCertificates().ToList();
+        var results = new CertificateLoader(fs).AddDirectory("/keyed", password: "password").FindCertificates().ToList();
 
         await Assert.That(ThumbprintsOf(results)).IsEquivalentTo([cert.Thumbprint]);
     }
@@ -1988,11 +1988,11 @@ public class CertificateQueryTests
 
 
     /// <summary>
-    /// OpenSSL's old key encryption writes headers into the block, so it is no longer base64. Such a key is
-    /// passed over like any other.
+    /// OpenSSL's old key encryption writes headers into the block, so it is no longer base64. Such a key cannot
+    /// be read, so its file is skipped.
     /// </summary>
     [Test]
-    public async Task EnumerateCertificates_LegacyEncryptedKey_IsPassedOver()
+    public async Task EnumerateCertificates_LegacyEncryptedKey_SkipsTheFile()
     {
         const string key = """
             -----BEGIN RSA PRIVATE KEY-----
@@ -2012,8 +2012,8 @@ public class CertificateQueryTests
             ("only.pem", Encoding.UTF8.GetBytes(key))
         );
 
-        await Assert.That(ThumbprintsOf(results)).IsEquivalentTo([cert.Thumbprint]);
-        await Assert.That(skipped).IsEquivalentTo(["only.crt"]);
+        await Assert.That(results).IsEmpty();
+        await Assert.That(skipped).IsEquivalentTo(["both.crt", "only.crt", "only.pem"], CollectionOrdering.Any);
     }
 
 
@@ -2692,7 +2692,8 @@ public class CertificateQueryTests
         await foreach (var result in query.AsAsyncEnumerable()) {
             result.Certificate.Dispose();
         }
-        await Assert.That(fs.AsyncReads).IsEqualTo(2);
+        //Each file is read for its keys and again for its certificates
+        await Assert.That(fs.AsyncReads).IsEqualTo(4);
     }
 
 

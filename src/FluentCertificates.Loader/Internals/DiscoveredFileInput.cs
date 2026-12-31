@@ -11,6 +11,8 @@ internal sealed class DiscoveredFileInput(CertificateDirectorySource directory, 
 
     internal CertificateDirectorySource Directory => directory;
 
+    internal FileFormat Format => format;
+
 
     /// <summary>Tells the directory's failure callback about this file, the first time only.</summary>
     internal void Report(Exception failure)

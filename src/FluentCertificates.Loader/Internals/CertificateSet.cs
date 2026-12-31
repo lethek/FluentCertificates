@@ -197,16 +197,23 @@ internal sealed class CertificateSet : IDisposable
 
 
     /// <summary>The key alone and not its algorithm identifier, which can be written in more than one way.</summary>
-    private static byte[] GetPublicKey(InputKey key)
+    internal static byte[] GetPublicKey(InputKey key)
     {
         using var imported = key.Import(null);
         return PublicKey.CreateFromSubjectPublicKeyInfo(imported.ExportSubjectPublicKeyInfo(), out _).EncodedKeyValue.RawData;
     }
 
 
-    /// <summary>A directory's own flags apply to what it supplies, and the loader's to everything else.</summary>
-    private X509KeyStorageFlags? GetFlags(LoaderInput input)
-        => (input as DiscoveredFileInput)?.Directory.KeyStorageFlags ?? _flags;
+    /// <summary>Copies a certificate with its private key attached, leaving the one given to the caller to dispose.</summary>
+    /// <param name="key">The certificate's private key.</param>
+    /// <param name="bare">The certificate without it.</param>
+    /// <param name="loaderFlags">How the loader stores keys, which a directory's own flags override.</param>
+    internal static X509Certificate2 CopyWithKey(InputKey key, X509Certificate2 bare, X509KeyStorageFlags? loaderFlags)
+    {
+        var flags = (key.Input as DiscoveredFileInput)?.Directory.KeyStorageFlags ?? loaderFlags;
+        using var imported = key.Import(GetKeyFamily(key, bare));
+        return key.Input.RunAndNameFailure("private key", () => Store(imported.CopyToCertificate(bare), flags));
+    }
 
 
     /// <summary>Attaches the key found for a certificate, if there is one and it has none yet.</summary>
@@ -222,8 +229,7 @@ internal sealed class CertificateSet : IDisposable
         var bare = item.Certificate;
         Exception failure;
         try {
-            using var imported = key.Import(GetKeyFamily(key, bare));
-            item.Certificate = key.Input.RunAndNameFailure("private key", () => Store(imported.CopyToCertificate(bare), GetFlags(key.Input)));
+            item.Certificate = CopyWithKey(key, bare, _flags);
             bare.Dispose();
             return true;
         } catch (Exception ex) when (key.Input is DiscoveredFileInput) {

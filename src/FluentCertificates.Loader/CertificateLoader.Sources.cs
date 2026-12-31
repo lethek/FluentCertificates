@@ -165,8 +165,13 @@ public sealed partial record CertificateLoader
     /// signing request, yields nothing.
     /// </para>
     /// <para>
-    /// A certificate found in a file, PEM text or data has its private key only if a PFX supplied both.
-    /// <see cref="SetKeyStorageFlags"/> says how that key is stored.
+    /// A private key found in any file, PEM text, data or directory is attached to its certificate found in any of
+    /// them, and one that belongs to no certificate is passed over. No such key is attached to a certificate from a
+    /// store, held certificates or a custom source. <see cref="SetKeyStorageFlags"/> says how a key is stored.
+    /// </para>
+    /// <para>
+    /// The keys are gathered when the search reaches the first of those sources. So every file is read for keys before
+    /// the first result from a file, and encrypted keys are decrypted again on each search.
     /// </para>
     /// </remarks>
     /// <returns>A query over the sources this loader holds now.</returns>
