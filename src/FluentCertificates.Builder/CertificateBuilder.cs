@@ -895,36 +895,7 @@ public record CertificateBuilder
     {
         PostQuantumSupport.ThrowIfUnsupported(KeyAlgorithm);
 
-#if NET10_0_OR_GREATER
-#pragma warning disable SYSLIB5006
-#pragma warning disable FLUENTCERT001
-        switch (KeyAlgorithm.Family) {
-            case KeyAlgorithmFamily.MLDsa:
-                return WithKeyPair(new CertificateKey(MLDsa.GenerateKey(PostQuantumSupport.GetMLDsaAlgorithmFor(KeyAlgorithm))));
-            case KeyAlgorithmFamily.SlhDsa:
-                return WithKeyPair(new CertificateKey(SlhDsa.GenerateKey(PostQuantumSupport.GetSlhDsaAlgorithmFor(KeyAlgorithm))));
-            case KeyAlgorithmFamily.CompositeMLDsa:
-                return WithKeyPair(new CertificateKey(CompositeMLDsa.GenerateKey(PostQuantumSupport.GetCompositeAlgorithmFor(KeyAlgorithm))));
-            case KeyAlgorithmFamily.MLKem:
-                return WithKeyPair(new CertificateKey(MLKem.GenerateKey(PostQuantumSupport.GetMLKemAlgorithmFor(KeyAlgorithm))));
-        }
-#pragma warning restore FLUENTCERT001
-#pragma warning restore SYSLIB5006
-#endif
-
-        return WithKeyPair(
-            KeyAlgorithm.Family switch {
-                KeyAlgorithmFamily.ECDsa => ECDsa.Create(KeyAlgorithm.Curve!.Value),
-                KeyAlgorithmFamily.ECDiffieHellman => ECDiffieHellman.Create(KeyAlgorithm.Curve!.Value),
-                KeyAlgorithmFamily.Rsa => RSA.Create(KeyAlgorithm.KeyLength!.Value),
-#pragma warning disable CS0618 // Type or member is obsolete
-                KeyAlgorithmFamily.Dsa => DSA.Create(KeyAlgorithm.KeyLength!.Value),
-#pragma warning restore CS0618 // Type or member is obsolete
-                //Unreachable, so no test kills this: ThrowIfUnsupported rejects a post-quantum family the
-                //target framework cannot generate, and the switch above takes the ones it can
-                _ => throw new InvalidOperationException($"Unsupported {nameof(KeyAlgorithm)}: {KeyAlgorithm.Name}")
-            }
-        );
+        return WithKeyPair(KeyAlgorithm.CreateKey());
     }
 
 

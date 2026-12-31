@@ -255,6 +255,16 @@ using var cert = new CertificateBuilder()
 A key supplied through `SetKeyPair` already carries its own parameters and takes precedence over
 anything set here.
 
+`GenerateKey()` makes a key without building a certificate. It returns a `CertificateKey` which you own and
+should dispose, and throws `PlatformNotSupportedException` if the platform cannot generate the key. Some
+keys generate even though `IsSupported` is `false`, because no certificate can be built from them.
+
+```csharp
+using var key = KeyAlgorithm.ECDsa(ECCurve.NamedCurves.nistP256).GenerateKey();
+
+var pem = key.ExportPkcs8PrivateKeyPem();
+```
+
 ### Choose a hash algorithm, RSA padding, serial number and key storage
 
 Four settings shape how a certificate is signed and what comes back. None of them changes what the
@@ -435,12 +445,14 @@ The key can be exported without reaching through to the .NET type underneath:
 |Method|Returns|
 |---|---|
 |`ExportSubjectPublicKeyInfo()`|The public key as DER.|
+|`ExportSubjectPublicKeyInfoPem()`|The public key as PEM.|
 |`ExportRawPublicKey()`|The uncompressed point of an elliptic-curve key, or an ML-DSA public key.|
 |`ExportRawPrivateKey()`|The private scalar of an elliptic-curve key.|
 |`GetKeyAlgorithm()`|The `KeyAlgorithm`, including the curve, RSA size or parameter set.|
 |`ExportPkcs8PrivateKey()`|The private key as unencrypted DER.|
 |`ExportPkcs8PrivateKeyPem()`|The private key as unencrypted PEM.|
-|`ExportEncryptedPkcs8PrivateKeyPem(password, parameters)`|The private key as password-protected PEM.|
+|`ExportEncryptedPkcs8PrivateKeyPem(password)`|The private key as password-protected PEM, using AES-256-CBC, SHA-256 and 600,000 iterations.|
+|`ExportEncryptedPkcs8PrivateKeyPem(password, parameters)`|The private key as password-protected PEM, with your settings.|
 
 ```csharp
 var pem = key.ExportPkcs8PrivateKeyPem();
@@ -449,6 +461,18 @@ var protectedPem = key.ExportEncryptedPkcs8PrivateKeyPem(
     "hunter2",
     new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 100_000));
 ```
+
+A `CertificateKey` also signs and verifies data, with one call for ECDSA, RSA and every post-quantum signing family.
+Verifying needs only a public key, and a wrong or malformed signature returns `false`.
+
+```csharp
+byte[] signature = key.SignData(data);
+bool valid = key.VerifyData(data, signature);
+```
+
+ECDSA and RSA use SHA-384 unless you name another `hashAlgorithm`. ECDSA signatures are IEEE P1363 unless you
+name a `signatureFormat`, and RSA padding is PKCS#1 v1.5 unless you name a `padding`. Naming a choice the key's
+family lacks throws `ArgumentException`. ECDH, ML-KEM and DSA keys throw `NotSupportedException`.
 
 The `ToPrivateKeyPemString` and `ExportAsPrivateKeyPem` extension methods in
 [AsymmetricAlgorithm extension methods](#asymmetricalgorithm-extension-methods) take an `AsymmetricAlgorithm`, so
