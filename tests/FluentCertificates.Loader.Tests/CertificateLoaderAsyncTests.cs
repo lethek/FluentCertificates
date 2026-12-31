@@ -74,7 +74,8 @@ public class CertificateLoaderAsyncTests
 
         await Assert.That(first.Thumbprint).IsEqualTo(ca.Thumbprint);
         await Assert.That(last.Thumbprint).IsEqualTo(ca.Thumbprint);
-        await Assert.That(files.Buffers.Count).IsEqualTo(2);
+        //Each search reads the file for its keys and again for its certificates
+        await Assert.That(files.Buffers.Count).IsEqualTo(4);
         await Assert.That(files.Buffers.TrueForAll(x => x.All(b => b == 0))).IsTrue();
     }
 

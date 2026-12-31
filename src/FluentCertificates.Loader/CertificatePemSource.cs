@@ -59,27 +59,27 @@ public sealed record CertificatePemSource : AbstractCertificateSource, INamedSou
     /// <inheritdoc/>
     /// <remarks>Nothing is filtered natively: answering a predicate means reading the whole source anyway.</remarks>
     protected override IEnumerable<CertificateBatch> Enumerate(CertificateFilter filter)
-        => NamedSource.Enumerate(this, filter.KeyStorageFlags);
+        => NamedSource.Enumerate(this, filter);
 
 
     /// <inheritdoc/>
     /// <remarks>One batch, so there is no order of batches to reverse.</remarks>
     protected override IEnumerable<CertificateBatch> EnumerateDescending(CertificateFilter filter)
-        => NamedSource.Enumerate(this, filter.KeyStorageFlags);
+        => NamedSource.Enumerate(this, filter);
 
 
     /// <inheritdoc/>
     protected override IAsyncEnumerable<CertificateBatch> EnumerateAsync(
         CertificateFilter filter,
         CancellationToken cancellationToken)
-        => NamedSource.EnumerateAsync(this, filter.KeyStorageFlags, cancellationToken);
+        => NamedSource.EnumerateAsync(this, filter, cancellationToken);
 
 
     /// <inheritdoc/>
     protected override IAsyncEnumerable<CertificateBatch> EnumerateDescendingAsync(
         CertificateFilter filter,
         CancellationToken cancellationToken)
-        => NamedSource.EnumerateAsync(this, filter.KeyStorageFlags, cancellationToken);
+        => NamedSource.EnumerateAsync(this, filter, cancellationToken);
 
 
     LoaderInput INamedSource.CreateInput()

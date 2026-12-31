@@ -7,7 +7,7 @@ namespace FluentCertificates;
 
 public sealed partial record CertificateLoader
 {
-    /// <summary>Sets how the private keys of loaded certificates are stored.</summary>
+    /// <summary>Sets how the private keys of loaded and found certificates are stored.</summary>
     /// <remarks>
     /// <para>
     /// The flags apply to every key attached to a certificate from a file, PEM text, data or a directory, whether it

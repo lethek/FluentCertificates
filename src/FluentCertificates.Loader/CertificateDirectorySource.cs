@@ -78,7 +78,7 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
 
 
     /// <summary>The one password covering every PKCS#12 file and encrypted private key in this directory.</summary>
-    /// <remarks>Only the load methods read private keys from PEM and DER files. Redacted from <see cref="ToString"/>.</remarks>
+    /// <remarks>Redacted from <see cref="ToString"/>.</remarks>
     public string? Password { get; init; }
 
 
@@ -89,7 +89,7 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
     /// <remarks>
     /// Where neither is set, a PKCS#12 file is loaded with <see cref="X509KeyStorageFlags.DefaultKeySet"/>, and a key
     /// from a PEM or DER file is stored as <see cref="CertificateLoader.SetKeyStorageFlags"/> describes. On Windows,
-    /// with <see cref="X509KeyStorageFlags.PersistKeySet"/>, each search leaves a stored key behind for every PKCS#12
+    /// with <see cref="X509KeyStorageFlags.PersistKeySet"/>, each search leaves a stored key behind for every private
     /// key it loads, including those of certificates that don't match and are disposed. Flags the platform rejects
     /// make every PKCS#12 file be skipped and reported to <see cref="OnLoadFailure"/>.
     /// </remarks>
@@ -129,13 +129,13 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
     /// <inheritdoc/>
     /// <remarks>Nothing is filtered natively: answering a predicate means parsing the file anyway.</remarks>
     protected override IEnumerable<CertificateBatch> Enumerate(CertificateFilter filter)
-        => Load(GetCertificateFiles(), filter.KeyStorageFlags);
+        => Load(filter, descending: false);
 
 
     /// <inheritdoc/>
     /// <remarks>The listing runs to completion before the first certificate is yielded.</remarks>
     protected override IEnumerable<CertificateBatch> EnumerateDescending(CertificateFilter filter)
-        => Load(GetCertificateFiles().Reverse(), filter.KeyStorageFlags);
+        => Load(filter, descending: true);
 
 
     /// <inheritdoc/>
@@ -143,14 +143,14 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
     protected override IAsyncEnumerable<CertificateBatch> EnumerateAsync(
         CertificateFilter filter,
         CancellationToken cancellationToken)
-        => LoadAsync(GetCertificateFiles(), filter.KeyStorageFlags, cancellationToken);
+        => LoadAsync(filter, descending: false, cancellationToken);
 
 
     /// <inheritdoc/>
     protected override IAsyncEnumerable<CertificateBatch> EnumerateDescendingAsync(
         CertificateFilter filter,
         CancellationToken cancellationToken)
-        => LoadAsync(GetCertificateFiles().Reverse(), filter.KeyStorageFlags, cancellationToken);
+        => LoadAsync(filter, descending: true, cancellationToken);
 
 
     /// <summary>One input for each file this source reads, for a load method.</summary>
@@ -189,49 +189,60 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
         => KeyStorageFlags ?? loaderFlags ?? X509KeyStorageFlags.DefaultKeySet;
 
 
-    private IEnumerable<CertificateBatch> Load(IEnumerable<(string Path, FileFormat Format)> files, X509KeyStorageFlags? loaderFlags)
-        => files.Select(x => new CertificateBatch(
-            Load(x.Path, x.Format, GetPkcs12Flags(loaderFlags)),
-            FileSystem.Path.GetFullPath(x.Path)
-        ));
-
-
-    private async IAsyncEnumerable<CertificateBatch> LoadAsync(
-        IEnumerable<(string Path, FileFormat Format)> files,
-        X509KeyStorageFlags? loaderFlags,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
+    private IEnumerable<CertificateBatch> Load(CertificateFilter filter, bool descending)
     {
-        foreach (var file in files) {
+        using var own = SearchKeys.CreateUnlessPartOf(filter, this);
+        var keys = own ?? filter.SearchKeys!;
+        keys.Gather();
+        var files = keys.GetFiles(this);
+        foreach (var file in descending ? files.Reverse() : files) {
             yield return new CertificateBatch(
-                await LoadAsync(file.Path, file.Format, GetPkcs12Flags(loaderFlags), cancellationToken).ConfigureAwait(false),
-                FileSystem.Path.GetFullPath(file.Path)
-            );
+                Load(file, GetPkcs12Flags(filter.KeyStorageFlags)),
+                FileSystem.Path.GetFullPath(file.Name)
+            ) { KeyAttacher = keys.AttachKey };
         }
     }
 
 
-    private IEnumerable<X509Certificate2> Load(string path, FileFormat format, X509KeyStorageFlags flags)
+    private async IAsyncEnumerable<CertificateBatch> LoadAsync(
+        CertificateFilter filter,
+        bool descending,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        using var own = SearchKeys.CreateUnlessPartOf(filter, this);
+        var keys = own ?? filter.SearchKeys!;
+        await keys.GatherAsync(cancellationToken).ConfigureAwait(false);
+        var files = keys.GetFiles(this);
+        foreach (var file in descending ? files.Reverse() : files) {
+            yield return new CertificateBatch(
+                await LoadAsync(file, GetPkcs12Flags(filter.KeyStorageFlags), cancellationToken).ConfigureAwait(false),
+                FileSystem.Path.GetFullPath(file.Name)
+            ) { KeyAttacher = keys.AttachKey };
+        }
+    }
+
+
+    private IEnumerable<X509Certificate2> Load(DiscoveredFileInput file, X509KeyStorageFlags flags)
     {
         try {
-            return Parse(format, FileSystem.File.ReadAllBytes(path), flags);
+            return Parse(file.Format, FileSystem.File.ReadAllBytes(file.Name), flags);
         } catch (Exception ex) {
-            OnLoadFailure?.Invoke(path, ex);
+            file.Report(ex);
             return [];
         }
     }
 
 
     private async ValueTask<IEnumerable<X509Certificate2>> LoadAsync(
-        string path,
-        FileFormat format,
+        DiscoveredFileInput file,
         X509KeyStorageFlags flags,
         CancellationToken cancellationToken)
     {
         try {
-            return Parse(format, await FileSystem.File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false), flags);
+            return Parse(file.Format, await FileSystem.File.ReadAllBytesAsync(file.Name, cancellationToken).ConfigureAwait(false), flags);
         } catch (Exception ex) when (ex is not OperationCanceledException) {
             //Cancellation is not an unreadable file: it must propagate rather than be reported and skipped
-            OnLoadFailure?.Invoke(path, ex);
+            file.Report(ex);
             return [];
         }
     }

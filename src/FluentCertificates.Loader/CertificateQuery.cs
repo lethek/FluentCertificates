@@ -4,6 +4,8 @@ using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography.X509Certificates;
 
+using FluentCertificates.Internals;
+
 namespace FluentCertificates;
 
 /// <summary>
@@ -157,7 +159,8 @@ public sealed record CertificateQuery : IEnumerable<CertificateFinderResult>
     /// <returns>The last matching result, or <see langword="null"/>.</returns>
     public CertificateFinderResult? LastOrDefault(Expression<Func<CertificateFinderResult, bool>> predicate)
     {
-        var filter = Filter.Add(predicate);
+        using var keys = CreateSearchKeys();
+        var filter = Filter.Add(predicate).WithSearchKeys(keys);
 
         return _sources.Distinct()
             .Reverse()
@@ -296,7 +299,8 @@ public sealed record CertificateQuery : IEnumerable<CertificateFinderResult>
         Expression<Func<CertificateFinderResult, bool>> predicate,
         CancellationToken cancellationToken = default)
     {
-        var filter = Filter.Add(predicate);
+        using var keys = CreateSearchKeys();
+        var filter = Filter.Add(predicate).WithSearchKeys(keys);
 
         foreach (var source in _sources.Distinct().Reverse()) {
             var found = await source.FindLastAsync(filter, cancellationToken).ConfigureAwait(false);
@@ -376,7 +380,13 @@ public sealed record CertificateQuery : IEnumerable<CertificateFinderResult>
     /// </remarks>
     /// <returns>An enumerator for <see cref="CertificateFinderResult"/>.</returns>
     public IEnumerator<CertificateFinderResult> GetEnumerator()
-        => _sources.Distinct().SelectMany(source => source.Find(Filter)).GetEnumerator();
+    {
+        using var keys = CreateSearchKeys();
+        var filter = Filter.WithSearchKeys(keys);
+        foreach (var result in _sources.Distinct().SelectMany(source => source.Find(filter))) {
+            yield return result;
+        }
+    }
 
 
     /// <inheritdoc/>
@@ -396,8 +406,10 @@ public sealed record CertificateQuery : IEnumerable<CertificateFinderResult>
     public async IAsyncEnumerable<CertificateFinderResult> AsAsyncEnumerable(
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        using var keys = CreateSearchKeys();
+        var filter = Filter.WithSearchKeys(keys);
         foreach (var source in _sources.Distinct()) {
-            await foreach (var result in source.FindAsync(Filter, cancellationToken).ConfigureAwait(false)) {
+            await foreach (var result in source.FindAsync(filter, cancellationToken).ConfigureAwait(false)) {
                 yield return result;
             }
         }
@@ -411,6 +423,10 @@ public sealed record CertificateQuery : IEnumerable<CertificateFinderResult>
             Expression.Not(predicate.Body),
             predicate.Parameters
         );
+
+
+    private SearchKeys CreateSearchKeys()
+        => new(_sources, Filter.KeyStorageFlags);
 
 
     private readonly ImmutableList<AbstractCertificateSource> _sources;

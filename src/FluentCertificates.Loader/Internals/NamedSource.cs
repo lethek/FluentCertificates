@@ -8,43 +8,44 @@ internal static class NamedSource
 {
     /// <summary>One batch holding every certificate the source holds. Nothing is read until it is asked for.</summary>
     /// <param name="source">The source to read.</param>
-    /// <param name="flags">How to store the private keys of a PFX, or <see langword="null"/> for the default.</param>
-    internal static IEnumerable<CertificateBatch> Enumerate(INamedSource source, X509KeyStorageFlags? flags)
+    /// <param name="filter">The filter it is being searched with.</param>
+    internal static IEnumerable<CertificateBatch> Enumerate<T>(T source, CertificateFilter filter)
+        where T : AbstractCertificateSource, INamedSource
     {
+        using var own = SearchKeys.CreateUnlessPartOf(filter, source);
+        var keys = own ?? filter.SearchKeys!;
+        keys.Gather();
         using var contents = LoaderContents.Read([source.CreateInput()]);
-        yield return CreateBatch(source, contents, flags);
+        yield return CreateBatch(source, contents, filter.KeyStorageFlags, keys);
     }
 
 
     /// <summary>The asynchronous counterpart of <see cref="Enumerate"/>.</summary>
-    internal static async IAsyncEnumerable<CertificateBatch> EnumerateAsync(
-        INamedSource source,
-        X509KeyStorageFlags? flags,
+    internal static async IAsyncEnumerable<CertificateBatch> EnumerateAsync<T>(
+        T source,
+        CertificateFilter filter,
         [EnumeratorCancellation] CancellationToken cancellationToken)
+        where T : AbstractCertificateSource, INamedSource
     {
+        using var own = SearchKeys.CreateUnlessPartOf(filter, source);
+        var keys = own ?? filter.SearchKeys!;
+        await keys.GatherAsync(cancellationToken).ConfigureAwait(false);
         using var contents = await LoaderContents.ReadAsync([source.CreateInput()], cancellationToken).ConfigureAwait(false);
-        yield return CreateBatch(source, contents, flags);
+        yield return CreateBatch(source, contents, filter.KeyStorageFlags, keys);
     }
 
 
-    private static CertificateBatch CreateBatch(INamedSource source, LoaderContents contents, X509KeyStorageFlags? flags)
+    /// <summary>Gathering the keys has already refused what cannot be read.</summary>
+    private static CertificateBatch CreateBatch(INamedSource source, LoaderContents contents, X509KeyStorageFlags? flags, SearchKeys keys)
     {
-        var item = contents.Items[0];
-        var keys = new List<InputKey>();
         var certs = new List<X509Certificate2>();
         try {
-            //Keys first, as reading them tells a missing password from a wrong one
-            KeyReader.ReadKeys(item, keys);
-            CertificateSet.ReadCertificates(item, flags, certs.Add);
-            contents.ThrowIfAnyUnrecognised();
-            return new(certs, source.GetLocation());
+            CertificateSet.ReadCertificates(contents.Items[0], flags, certs.Add);
+            return new(certs, source.GetLocation()) { KeyAttacher = keys.AttachKey };
 
         } catch {
             certs.ForEach(x => x.Dispose());
             throw;
-
-        } finally {
-            keys.ForEach(x => x.Clear());
         }
     }
 }

@@ -2,6 +2,8 @@ using System.Collections.Immutable;
 using System.Linq.Expressions;
 using System.Security.Cryptography.X509Certificates;
 
+using FluentCertificates.Internals;
+
 namespace FluentCertificates;
 
 /// <summary>An immutable set of predicates a <see cref="CertificateQuery"/> passes to its sources. A
@@ -9,7 +11,7 @@ namespace FluentCertificates;
 public sealed class CertificateFilter
 {
     /// <summary>A filter with no predicates, matching every certificate.</summary>
-    public static CertificateFilter Empty { get; } = new(ImmutableArray<CertificateFinderPredicate>.Empty, null);
+    public static CertificateFilter Empty { get; } = new(ImmutableArray<CertificateFinderPredicate>.Empty, null, null);
 
 
     /// <summary>The predicates, in the order they were added.</summary>
@@ -35,7 +37,7 @@ public sealed class CertificateFilter
     public CertificateFilter Add(CertificateFinderPredicate predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
-        return new CertificateFilter(_predicates.Add(predicate), KeyStorageFlags);
+        return new CertificateFilter(_predicates.Add(predicate), KeyStorageFlags, SearchKeys);
     }
 
 
@@ -53,10 +55,14 @@ public sealed class CertificateFilter
     }
 
 
-    private CertificateFilter(ImmutableArray<CertificateFinderPredicate> predicates, X509KeyStorageFlags? keyStorageFlags)
+    private CertificateFilter(
+        ImmutableArray<CertificateFinderPredicate> predicates,
+        X509KeyStorageFlags? keyStorageFlags,
+        SearchKeys? searchKeys)
     {
         _predicates = predicates;
         KeyStorageFlags = keyStorageFlags;
+        SearchKeys = searchKeys;
     }
 
 
@@ -67,7 +73,15 @@ public sealed class CertificateFilter
 
 
     internal CertificateFilter WithKeyStorageFlags(X509KeyStorageFlags? flags)
-        => flags == KeyStorageFlags ? this : new(_predicates, flags);
+        => flags == KeyStorageFlags ? this : new(_predicates, flags, SearchKeys);
+
+
+    /// <summary>The private keys of the search in progress, carried here for the same reason.</summary>
+    internal SearchKeys? SearchKeys { get; }
+
+
+    internal CertificateFilter WithSearchKeys(SearchKeys keys)
+        => new(_predicates, KeyStorageFlags, keys);
 
 
     private readonly ImmutableArray<CertificateFinderPredicate> _predicates;

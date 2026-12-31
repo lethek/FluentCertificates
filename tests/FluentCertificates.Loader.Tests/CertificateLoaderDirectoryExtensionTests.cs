@@ -149,7 +149,7 @@ public class CertificateLoaderDirectoryExtensionTests
         await Assert.That(cert.Thumbprint).IsEqualTo(good.Thumbprint);
         await AssertReportsAndClear(failures, "/certs/junk.secret", "/certs/bad-cert.secret", "/certs/bad-key.secret");
 
-        //A search reads no private key from a directory, so it has nothing to say of a damaged one
+        //A search wants private keys too, so it reports what the load did
         var found = new List<CertificateFinderResult>();
         if (async) {
             await foreach (var result in loader.FindCertificates().AsAsyncEnumerable()) {
@@ -159,7 +159,7 @@ public class CertificateLoaderDirectoryExtensionTests
             found.AddRange(loader.FindCertificates());
         }
         await Assert.That(found.Count).IsEqualTo(1);
-        await AssertReportsAndClear(failures, "/certs/junk.secret", "/certs/bad-cert.secret");
+        await AssertReportsAndClear(failures, "/certs/junk.secret", "/certs/bad-cert.secret", "/certs/bad-key.secret");
         found[0].Certificate.Dispose();
     }
 

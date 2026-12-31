@@ -20,6 +20,11 @@ internal sealed record InputKey(LoaderInput Input, KeyCandidate Candidate)
         => $"{Candidate.Family?.ToString() ?? Candidate.Oid} {(Candidate.IsPrivate ? "private" : "public")} key";
 
 
+    /// <summary>A copy that outlives the contents the key was read from, which clearing those would clear.</summary>
+    internal InputKey Copy()
+        => this with { Candidate = Candidate with { Der = Candidate.Der.ToArray() } };
+
+
     internal void Clear()
         => CryptographicOperations.ZeroMemory(Candidate.Der);
 }

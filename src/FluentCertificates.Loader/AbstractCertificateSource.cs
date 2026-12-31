@@ -215,6 +215,7 @@ public abstract record AbstractCertificateSource
             var handedOver = false;
             try {
                 for (; next < batch.Certificates.Count; next++) {
+                    batch.AttachPrivateKey(GetIndex(batch, next, descending));
                     var result = Project(batch, next, descending);
                     if (!filter.Matches(result)) {
                         Release(result);
@@ -245,6 +246,7 @@ public abstract record AbstractCertificateSource
                 for (; next < batch.Certificates.Count; next++) {
                     //Per certificate, so cancelling stops part way through a large batch
                     cancellationToken.ThrowIfCancellationRequested();
+                    batch.AttachPrivateKey(GetIndex(batch, next, descending));
                     var result = Project(batch, next, descending);
                     if (!filter.Matches(result)) {
                         Release(result);
@@ -282,8 +284,12 @@ public abstract record AbstractCertificateSource
         => new() {
             Source = this,
             Location = batch.Location,
-            Certificate = batch.Certificates[descending ? batch.Certificates.Count - 1 - position : position]
+            Certificate = batch.Certificates[GetIndex(batch, position, descending)]
         };
+
+
+    private static int GetIndex(CertificateBatch batch, int position, bool descending)
+        => descending ? batch.Certificates.Count - 1 - position : position;
 
 
     /// <summary>Bridges a synchronous source to the asynchronous path.</summary>
