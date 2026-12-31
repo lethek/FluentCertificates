@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using System.IO.Abstractions;
 
 using FluentCertificates.Internals;
@@ -7,18 +6,19 @@ namespace FluentCertificates;
 
 /// <summary>
 /// An immutable fluent API for loading certificates, keys, certificate signing requests and certificate
-/// revocation lists from files, PEM text and bytes, and for searching stores, directories, certificates you
+/// revocation lists from files, PEM text and bytes, and for searching those, stores, directories, certificates you
 /// already hold and custom sources.
 /// </summary>
 /// <remarks>
 /// <para>
 /// Add the inputs, then call a load method. Nothing is read until then, and each call reads the inputs again.
 /// The format of an input is worked out from its content, so a wrong file extension or PEM label does not matter.
+/// Each input is a source listed in <see cref="Sources"/>, and one equal to another is read once.
 /// </para>
 /// <para>
-/// Stores, directories, held certificates and custom sources are searched with <see cref="FindCertificates"/>.
-/// The load methods read only the inputs added with <c>AddFile</c>, <c>AddPem</c> and <c>AddData</c>, and a search
-/// does not read those.
+/// <see cref="FindCertificates"/> searches every source. The load methods read only the inputs added with
+/// <c>AddFile</c>, <c>AddPem</c> and <c>AddData</c>, and not stores, directories, held certificates or custom
+/// sources.
 /// </para>
 /// <para>
 /// Every load method throws if there is an input in which nothing is recognised, even when the others hold what was
@@ -44,7 +44,7 @@ public sealed partial record CertificateLoader
     public CertificateLoader AddFile(string path, string? password = null)
     {
         ArgumentNullException.ThrowIfNull(path);
-        return Add(new FileInput(_fileSystem, path, password));
+        return AddSource(new CertificateFileSource(path, password, _fileSystem));
     }
 
 
@@ -56,14 +56,14 @@ public sealed partial record CertificateLoader
     public CertificateLoader AddPem(string pem, string? password = null)
     {
         ArgumentNullException.ThrowIfNull(pem);
-        return Add(new PemInput(GetInputName<PemInput>("the PEM text"), pem, password));
+        return AddSource(new CertificatePemSource(pem, password, GetNextNumber<CertificatePemSource>(x => x.Number)));
     }
 
 
     /// <summary>Adds bytes in any supported format, whether binary or PEM text.</summary>
     /// <remarks>
     /// The array is not copied, so that no copy of a private key is left behind. Keep it unchanged until the last
-    /// load method has run. The loader never changes it.
+    /// load method or search has run. The loader never changes it.
     /// </remarks>
     /// <param name="data">The bytes.</param>
     /// <param name="password">The password that protects what the bytes hold, or null if nothing does.</param>
@@ -72,23 +72,21 @@ public sealed partial record CertificateLoader
     public CertificateLoader AddData(byte[] data, string? password = null)
     {
         ArgumentNullException.ThrowIfNull(data);
-        return Add(new DataInput(GetInputName<DataInput>("the data"), data, password));
+        return AddSource(new CertificateDataSource(data, password, GetNextNumber<CertificateDataSource>(x => x.Number)));
     }
 
 
-    private ImmutableList<LoaderInput> Inputs { get; init; } = [];
+    /// <summary>What the load methods read: the named sources, each once however often it was added.</summary>
+    private IReadOnlyList<LoaderInput> Inputs
+        => Sources.Distinct().OfType<INamedSource>().Select(x => x.CreateInput()).ToList();
 
 
-    private CertificateLoader Add(LoaderInput input)
-        => this with { Inputs = Inputs.Add(input) };
-
-
-    /// <summary>Names an input that has no path, numbering the second and later of its kind so that errors can tell them apart.</summary>
-    private string GetInputName<T>(string name) where T : LoaderInput
-    {
-        var count = Inputs.OfType<T>().Count();
-        return count == 0 ? name : $"{name} #{count + 1}";
-    }
+    /// <summary>
+    /// Numbers a source that has no path, so that errors and results can tell the sources of its kind apart. One
+    /// past the highest in use, so that no name is used twice after a source is removed.
+    /// </summary>
+    private int GetNextNumber<T>(Func<T, int> getNumber) where T : AbstractCertificateSource
+        => Sources.OfType<T>().Select(getNumber).DefaultIfEmpty(0).Max() + 1;
 
 
     private readonly IFileSystem _fileSystem;

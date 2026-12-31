@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Linq.Expressions;
+using System.Security.Cryptography.X509Certificates;
 
 namespace FluentCertificates;
 
@@ -8,7 +9,7 @@ namespace FluentCertificates;
 public sealed class CertificateFilter
 {
     /// <summary>A filter with no predicates, matching every certificate.</summary>
-    public static CertificateFilter Empty { get; } = new(ImmutableArray<CertificateFinderPredicate>.Empty);
+    public static CertificateFilter Empty { get; } = new(ImmutableArray<CertificateFinderPredicate>.Empty, null);
 
 
     /// <summary>The predicates, in the order they were added.</summary>
@@ -34,7 +35,7 @@ public sealed class CertificateFilter
     public CertificateFilter Add(CertificateFinderPredicate predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
-        return new CertificateFilter(_predicates.Add(predicate));
+        return new CertificateFilter(_predicates.Add(predicate), KeyStorageFlags);
     }
 
 
@@ -52,8 +53,21 @@ public sealed class CertificateFilter
     }
 
 
-    private CertificateFilter(ImmutableArray<CertificateFinderPredicate> predicates)
-        => _predicates = predicates;
+    private CertificateFilter(ImmutableArray<CertificateFinderPredicate> predicates, X509KeyStorageFlags? keyStorageFlags)
+    {
+        _predicates = predicates;
+        KeyStorageFlags = keyStorageFlags;
+    }
+
+
+    /// <summary>
+    /// The loader's key storage flags, carried here as the filter is what reaches a source when it is searched.
+    /// </summary>
+    internal X509KeyStorageFlags? KeyStorageFlags { get; }
+
+
+    internal CertificateFilter WithKeyStorageFlags(X509KeyStorageFlags? flags)
+        => flags == KeyStorageFlags ? this : new(_predicates, flags);
 
 
     private readonly ImmutableArray<CertificateFinderPredicate> _predicates;

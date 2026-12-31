@@ -32,7 +32,7 @@ internal sealed class CertificateSet : IDisposable
                 KeyReader.ReadKeys(item, set._keys);
             }
             foreach (var item in contents.Items) {
-                set.AddCertificates(item);
+                ReadCertificates(item, flags, set.Add);
             }
             if (set._certs.Count == 0) {
                 throw contents.CreateNotFoundException("a certificate");
@@ -89,7 +89,12 @@ internal sealed class CertificateSet : IDisposable
     }
 
 
-    private void AddCertificates(InputContents item)
+    /// <summary>Loads each certificate an input holds, passing over what holds none.</summary>
+    /// <param name="item">The input.</param>
+    /// <param name="flags">How to store the private keys of a PFX, or <see langword="null"/> for the default.</param>
+    /// <param name="add">Takes each certificate, which it then owns.</param>
+    /// <exception cref="CryptographicException">A certificate cannot be read.</exception>
+    internal static void ReadCertificates(InputContents item, X509KeyStorageFlags? flags, Action<X509Certificate2> add)
     {
         var input = item.Input;
         foreach (var content in item.Contents) {
@@ -101,11 +106,11 @@ internal sealed class CertificateSet : IDisposable
                 ContentKind.Certificate => [input.RunAndNameFailure(content.AddLine("certificate"), () => CertTools.LoadCertificate(der))],
                 ContentKind.CertificateBundle => input.RunAndNameFailure(content.AddLine("PKCS#7 bundle"), () => CertTools.LoadPkcs7Collection(der)),
                 ContentKind.Pkcs12 => input.RunAndNameFailure(content.AddLine("PFX"), () => CertTools.LoadPkcs12Collection(
-                    der, input.Password, _flags ?? X509KeyStorageFlags.DefaultKeySet)),
+                    der, input.Password, flags ?? X509KeyStorageFlags.DefaultKeySet)),
                 _ => []
             };
             foreach (var cert in found) {
-                Add(cert);
+                add(cert);
             }
         }
     }

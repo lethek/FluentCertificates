@@ -61,6 +61,43 @@ public class CertificateLoaderAsyncTests
     }
 
 
+    /// <summary>The last match has its own path through a source, so it is asked for as well.</summary>
+    [Test]
+    public async Task AsyncSearch_OverANamedFile_ReadsItAsynchronously_AndClearsWhatItRead()
+    {
+        using var ca = CreateCa();
+        var files = new AsyncOnlyFileSystem { ["ca.pem"] = ca.ExportCertificatePem() };
+        var query = new CertificateLoader(files).AddFile("ca.pem").FindCertificates();
+
+        using var first = (await query.FirstAsync(x => true)).Certificate;
+        using var last = (await query.LastAsync(x => true)).Certificate;
+
+        await Assert.That(first.Thumbprint).IsEqualTo(ca.Thumbprint);
+        await Assert.That(last.Thumbprint).IsEqualTo(ca.Thumbprint);
+        await Assert.That(files.Buffers.Count).IsEqualTo(2);
+        await Assert.That(files.Buffers.TrueForAll(x => x.All(b => b == 0))).IsTrue();
+    }
+
+
+    [Test]
+    public async Task AsyncSearch_WhenCancelledWhileANamedFileIsRead_Stops()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var files = new AsyncOnlyFileSystem {
+            ["slow.pem"] = "",
+            OnRead = async (_, token) => {
+                await cancellation.CancelAsync();
+                await Task.Delay(TimeSpan.FromSeconds(20), token);
+                throw new TimeoutException("The read was not cancelled.");
+            }
+        };
+        var query = new CertificateLoader(files).AddFile("slow.pem").FindCertificates();
+
+        await Assert.That(async () => await query.CountAsync(x => true, cancellation.Token))
+            .Throws<OperationCanceledException>();
+    }
+
+
     [Test]
     public async Task LoadKeyAsync_OfAFamily_PassesOverTheOthers()
     {

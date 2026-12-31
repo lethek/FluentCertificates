@@ -7,87 +7,97 @@ using System.Text;
 
 namespace FluentCertificates;
 
-/// <summary>A file that <see cref="CertificateLoader"/> reads, <see cref="CertificateFinder"/> reads too, and the same for one it refuses.</summary>
-public class FinderLoaderAgreementTests
+/// <summary>A search over a source finds what a load of it returns, and refuses what the load cannot read.</summary>
+public class LoadSearchAgreementTests
 {
     private const string Password = "hunter2";
     private const string DamagedBlock = "-----BEGIN CERTIFICATE-----\nM!I\n-----END CERTIFICATE-----\n";
 
 
+    public enum Outcome
+    {
+        /// <summary>Both yield the certificate.</summary>
+        Read,
+
+        /// <summary>Both throw.</summary>
+        Refused,
+
+        /// <summary>There is no certificate to read, which fails a load and leaves a search with nothing.</summary>
+        HoldsNone
+    }
+
+
     [Test]
-    [Arguments("DER certificate", true)]
-    [Arguments("DER certificate, then a newline", true)]
-    [Arguments("DER certificate, then a public key", true)]
-    [Arguments("DER certificate, then something unreadable", false)]
-    [Arguments("DER certificate, cut short", false)]
-    [Arguments("PEM certificate", true)]
-    [Arguments("PEM certificate labelled X509 CERTIFICATE", true)]
-    [Arguments("PEM certificate labelled TRUSTED CERTIFICATE", true)]
-    [Arguments("PEM certificate labelled as something else", true)]
-    [Arguments("PEM certificate beside a damaged one", false)]
-    [Arguments("PEM certificate beside an unreadable X509 CERTIFICATE", false)]
-    [Arguments("PEM certificate beside an unreadable block of another kind", true)]
-    [Arguments("PEM certificate beside a public key labelled CERTIFICATE", true)]
-    [Arguments("PEM certificate beside a PKCS#7 message that holds none", true)]
-    [Arguments("PKCS#7 message that holds none", false)]
-    [Arguments("DER PKCS#7", true)]
-    [Arguments("PEM PKCS#7", true)]
-    [Arguments("PFX", true)]
-    [Arguments("PFX, then a newline", true)]
-    [Arguments("PFX as PEM", true)]
-    [Arguments("PFX with another password", false)]
-    [Arguments("PFX holding only a key", false)]
-    [Arguments("Text", false)]
-    [Arguments("Nothing", false)]
-    public async Task FinderAndLoader_AgreeOnWhatAFileHolds(string content, bool isRead)
+    [Arguments("DER certificate", Outcome.Read)]
+    [Arguments("DER certificate, then a newline", Outcome.Read)]
+    [Arguments("DER certificate, then a public key", Outcome.Read)]
+    [Arguments("DER certificate, then something unreadable", Outcome.Refused)]
+    [Arguments("DER certificate, cut short", Outcome.Refused)]
+    [Arguments("PEM certificate", Outcome.Read)]
+    [Arguments("PEM certificate labelled X509 CERTIFICATE", Outcome.Read)]
+    [Arguments("PEM certificate labelled TRUSTED CERTIFICATE", Outcome.Read)]
+    [Arguments("PEM certificate labelled as something else", Outcome.Read)]
+    [Arguments("PEM certificate beside a damaged one", Outcome.Refused)]
+    [Arguments("PEM certificate beside an unreadable X509 CERTIFICATE", Outcome.Refused)]
+    [Arguments("PEM certificate beside an unreadable block of another kind", Outcome.Read)]
+    [Arguments("PEM certificate beside a public key labelled CERTIFICATE", Outcome.Read)]
+    [Arguments("PEM certificate beside a PKCS#7 message that holds none", Outcome.Read)]
+    [Arguments("PKCS#7 message that holds none", Outcome.HoldsNone)]
+    [Arguments("DER PKCS#7", Outcome.Read)]
+    [Arguments("PEM PKCS#7", Outcome.Read)]
+    [Arguments("PFX", Outcome.Read)]
+    [Arguments("PFX, then a newline", Outcome.Read)]
+    [Arguments("PFX as PEM", Outcome.Read)]
+    [Arguments("PFX with another password", Outcome.Refused)]
+    [Arguments("PFX holding only a key", Outcome.HoldsNone)]
+    [Arguments("Text", Outcome.Refused)]
+    [Arguments("Nothing", Outcome.Refused)]
+    public async Task LoadAndSearch_AgreeOnWhatASourceHolds(string content, Outcome outcome)
     {
         using var cert = CreateCertificate();
         var data = CreateFile(content, cert);
-        string[] expected = isRead ? [cert.Thumbprint] : [];
-
-        await Assert.That(Load(data)).IsEquivalentTo(expected);
+        var files = new MockFileSystem();
         //The name of a file does not say how to read it
-        foreach (var name in new[] { "file.crt", "file.pem", "file.pfx" }) {
-            var (found, reported) = Find(name, data);
-            await Assert.That(found).IsEquivalentTo(expected).Because(name);
-            //A .pem file may hold no certificates, so not all that are refused are reported
-            if (isRead || name != "file.pem") {
-                await Assert.That(reported).IsEqualTo(!isRead).Because(name);
+        string[] names = ["file.crt", "file.pem", "file.pfx"];
+        foreach (var name in names) {
+            files.AddFile(name, new MockFileData(data));
+        }
+        var empty = new CertificateLoader(files);
+        List<CertificateLoader> loaders = [empty.AddData(data, Password), ..names.Select(x => empty.AddFile(x, Password))];
+        //Only a PFX gives these certificates a key
+        (string, bool)[] expected = outcome == Outcome.Read ? [(cert.Thumbprint, content.StartsWith("PFX", StringComparison.Ordinal))] : [];
+
+        foreach (var loader in loaders) {
+            var (loaded, loadFailure) = Attempt(() => loader.LoadCertificates().Cast<X509Certificate2>());
+            var (found, searchFailure) = Attempt(() => loader.FindCertificates().AsEnumerable().Select(x => x.Certificate));
+
+            var source = loader.Sources.Single().ToString();
+            await Assert.That(loaded).IsEquivalentTo(expected).Because(source!);
+            await Assert.That(found).IsEquivalentTo(expected).Because(source!);
+            await Assert.That(loadFailure is null).IsEqualTo(outcome == Outcome.Read).Because(source!);
+            await Assert.That(searchFailure is null).IsEqualTo(outcome != Outcome.Refused).Because(source!);
+            if (searchFailure != null) {
+                await Assert.That(searchFailure.GetType()).IsEqualTo(loadFailure!.GetType()).Because(source!);
+                //A load looks for a certificate first, which a search does not require
+                if (!loadFailure.Message.StartsWith("Expected a certificate", StringComparison.Ordinal)) {
+                    await Assert.That(searchFailure.Message).IsEqualTo(loadFailure.Message).Because(source!);
+                }
             }
         }
     }
 
 
-    private static List<string> Load(byte[] data)
+    private static (List<(string Thumbprint, bool HasPrivateKey)> Certificates, Exception? Failure) Attempt(Func<IEnumerable<X509Certificate2>> read)
     {
         try {
-            var certs = new CertificateLoader().AddData(data, Password).LoadCertificates();
-            return certs.Select(x => {
+            return (read().Select(x => {
                 using (x) {
-                    return x.Thumbprint;
+                    return (x.Thumbprint, x.HasPrivateKey);
                 }
-            }).ToList();
-        } catch (CryptographicException) {
-            return [];
+            }).ToList(), null);
+        } catch (CryptographicException ex) {
+            return ([], ex);
         }
-    }
-
-
-    private static (List<string> Found, bool Reported) Find(string name, byte[] data)
-    {
-        var files = new MockFileSystem();
-        files.AddFile($"/files/{name}", new MockFileData(data));
-        var reported = false;
-        var source = new CertificateDirectorySource("/files", fileSystem: files) {
-            Password = Password,
-            OnLoadFailure = (_, _) => reported = true
-        };
-        var found = new CertificateFinder().AddSource(source).AsEnumerable().Select(x => {
-            using (x.Certificate) {
-                return x.Certificate.Thumbprint;
-            }
-        }).ToList();
-        return (found, reported);
     }
 
 

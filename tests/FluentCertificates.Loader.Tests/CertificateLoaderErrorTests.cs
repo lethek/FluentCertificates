@@ -46,7 +46,7 @@ public class CertificateLoaderErrorTests
             await Assert.That(() => new CertificateLoader(files).AddFile(path).LoadKey()).ThrowsExactly<CryptographicException>()
                 .WithMessage($"Expected a key, but {path} holds {holds}.");
         }
-        await Assert.That(() => new CertificateLoader(files).AddFile("cert.der").AddPem("").AddPem("").AddData([]).LoadPrivateKey())
+        await Assert.That(() => new CertificateLoader(files).AddFile("cert.der").AddPem("").AddPem("\n").AddData([]).LoadPrivateKey())
             .ThrowsExactly<CryptographicException>().WithMessage(
                 "Expected a private key, but cert.der holds a certificate, the PEM text holds nothing recognisable, "
                 + "the PEM text #2 holds nothing recognisable, the data holds nothing recognisable.");

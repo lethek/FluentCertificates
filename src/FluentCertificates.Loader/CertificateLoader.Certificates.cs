@@ -10,7 +10,8 @@ public sealed partial record CertificateLoader
     /// <summary>Sets how the private keys of loaded certificates are stored.</summary>
     /// <remarks>
     /// <para>
-    /// The flags apply to every key attached to a certificate, whether it came from a PFX or not. They do not affect
+    /// The flags apply to every key attached to a certificate from a file, PEM text or data, whether it came from a
+    /// PFX or not. A directory has flags of its own. They do not affect
     /// <see cref="LoadKey(KeyAlgorithmFamily?)"/> and <see cref="LoadPrivateKey(KeyAlgorithmFamily?)"/>, whose keys
     /// never enter a key store.
     /// </para>
