@@ -172,7 +172,7 @@ public class CertificateLoaderCertificateTests
         using var second = CreateCertificate("Second", null, key);
         var loader = new CertificateLoader().AddPem(first.ExportCertificatePem()).AddPem(second.ExportCertificatePem());
         var message = $"Expected one certificate, but any of these could be meant: CN=First (thumbprint {first.Thumbprint}), "
-            + $"CN=Second (thumbprint {second.Thumbprint}). Use LoadCertificates() to load them all.";
+            + $"CN=Second (thumbprint {second.Thumbprint}). Use LoadCertificates() to load them all, or FindCertificates() to pick one.";
 
         await Assert.That(() => loader.LoadCertificate()).ThrowsExactly<CryptographicException>().WithMessage(message);
         //The key belongs to both, so it settles nothing

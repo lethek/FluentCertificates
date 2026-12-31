@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using System.IO.Abstractions;
 
 using FluentCertificates.Internals;
@@ -7,19 +6,32 @@ namespace FluentCertificates;
 
 /// <summary>
 /// An immutable fluent API for loading certificates, keys, certificate signing requests and certificate
-/// revocation lists from files, PEM text and bytes.
+/// revocation lists from files, PEM text, bytes and directories, and for searching those, stores, certificates you
+/// already hold and custom sources.
 /// </summary>
 /// <remarks>
 /// <para>
 /// Add the inputs, then call a load method. Nothing is read until then, and each call reads the inputs again.
 /// The format of an input is worked out from its content, so a wrong file extension or PEM label does not matter.
+/// Each input is a source listed in <see cref="Sources"/>, and one equal to another is read once.
 /// </para>
 /// <para>
-/// Every load method throws if there is an input in which nothing is recognised, even when the others hold what was
-/// asked for. An input that holds something recognised but not wanted is passed over.
+/// <see cref="FindCertificates"/> searches every source, and the certificate load methods read every source. The
+/// key, signing request and revocation list load methods read only files, PEM text, data and directories, as stores,
+/// held certificates and custom sources hold certificates only.
 /// </para>
 /// <para>
-/// A password belongs to the input it is given with, and is never printed.
+/// An input added with <c>AddFile</c>, <c>AddPem</c> or <c>AddData</c> is named, and must be readable. Every load
+/// method throws if there is a named input in which nothing is recognised, even when the others hold what was asked
+/// for. An input that holds something recognised but not wanted is passed over.
+/// </para>
+/// <para>
+/// A file in a directory is skipped instead, and reported to the directory's
+/// <see cref="CertificateDirectorySource.OnLoadFailure"/>, when it cannot be read, holds nothing recognised, needs
+/// another password or holds a damaged block of the kind being loaded. A missing directory is reported too.
+/// </para>
+/// <para>
+/// A password belongs to the input or directory it is given with, and is never printed.
 /// </para>
 /// </remarks>
 public sealed partial record CertificateLoader
@@ -38,7 +50,7 @@ public sealed partial record CertificateLoader
     public CertificateLoader AddFile(string path, string? password = null)
     {
         ArgumentNullException.ThrowIfNull(path);
-        return Add(new FileInput(_fileSystem, path, password));
+        return AddSource(new CertificateFileSource(path, password, _fileSystem));
     }
 
 
@@ -50,14 +62,14 @@ public sealed partial record CertificateLoader
     public CertificateLoader AddPem(string pem, string? password = null)
     {
         ArgumentNullException.ThrowIfNull(pem);
-        return Add(new PemInput(GetInputName<PemInput>("the PEM text"), pem, password));
+        return AddSource(new CertificatePemSource(pem, password, GetNextNumber<CertificatePemSource>(x => x.Number)));
     }
 
 
     /// <summary>Adds bytes in any supported format, whether binary or PEM text.</summary>
     /// <remarks>
     /// The array is not copied, so that no copy of a private key is left behind. Keep it unchanged until the last
-    /// load method has run. The loader never changes it.
+    /// load method or search has run. The loader never changes it.
     /// </remarks>
     /// <param name="data">The bytes.</param>
     /// <param name="password">The password that protects what the bytes hold, or null if nothing does.</param>
@@ -66,23 +78,38 @@ public sealed partial record CertificateLoader
     public CertificateLoader AddData(byte[] data, string? password = null)
     {
         ArgumentNullException.ThrowIfNull(data);
-        return Add(new DataInput(GetInputName<DataInput>("the data"), data, password));
+        return AddSource(new CertificateDataSource(data, password, GetNextNumber<CertificateDataSource>(x => x.Number)));
     }
 
 
-    private ImmutableList<LoaderInput> Inputs { get; init; } = [];
-
-
-    private CertificateLoader Add(LoaderInput input)
-        => this with { Inputs = Inputs.Add(input) };
-
-
-    /// <summary>Names an input that has no path, numbering the second and later of its kind so that errors can tell them apart.</summary>
-    private string GetInputName<T>(string name) where T : LoaderInput
+    /// <summary>
+    /// What the load methods read: the named sources, the files of the directories and the sources that hold
+    /// certificates only, in the order the sources were added, each source once however often it was added.
+    /// Directories are listed as this is read.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No source was added.</exception>
+    private IReadOnlyList<ReadRequest> GetInputs(CancellationToken cancellationToken = default)
     {
-        var count = Inputs.OfType<T>().Count();
-        return count == 0 ? name : $"{name} #{count + 1}";
+        if (Sources.IsEmpty) {
+            throw new InvalidOperationException(
+                "There is nothing to load. Add a source first, with a method such as AddFile, AddDirectory or AddStore.");
+        }
+        return Sources.Distinct()
+            .SelectMany(x => x switch {
+                CertificateDirectorySource directory => directory.CreateInputs(cancellationToken).Select(file => (ReadRequest)file),
+                INamedSource named => [named.CreateInput()],
+                _ => [new ReadRequest(null, x)]
+            })
+            .ToList();
     }
+
+
+    /// <summary>
+    /// Numbers a source that has no path, so that errors and results can tell the sources of its kind apart. One
+    /// past the highest in use, so that no name is used twice after a source is removed.
+    /// </summary>
+    private int GetNextNumber<T>(Func<T, int> getNumber) where T : AbstractCertificateSource
+        => Sources.OfType<T>().Select(getNumber).DefaultIfEmpty(0).Max() + 1;
 
 
     private readonly IFileSystem _fileSystem;

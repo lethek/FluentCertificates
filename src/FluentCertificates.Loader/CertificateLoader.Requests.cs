@@ -17,20 +17,20 @@ public sealed partial record CertificateLoader
     /// </para>
     /// <para>
     /// Certificates, keys and anything else that is not a signing request are passed over, but a signing request that
-    /// cannot be read is not.
+    /// cannot be read is not. Stores, held certificates and custom sources are passed over too.
     /// </para>
     /// </remarks>
     /// <param name="options">Options controlling what is loaded and what is verified.</param>
     /// <returns>A CSR with a <see langword="null"/> <see cref="CertificateSigningRequest.SignatureGenerator"/>.</returns>
-    /// <exception cref="InvalidOperationException">No input was added.</exception>
+    /// <exception cref="InvalidOperationException">No source was added.</exception>
     /// <exception cref="CryptographicException">
-    /// There is no signing request, there are several, something cannot be read, or the signature does not verify.
+    /// There is no signing request, there are several, a named input cannot be read, or its signature does not verify.
     /// </exception>
     /// <exception cref="NotSupportedException">This platform or target framework cannot handle the request.</exception>
-    /// <exception cref="IOException">A file cannot be read.</exception>
+    /// <exception cref="IOException">A named file cannot be read.</exception>
     public CertificateSigningRequest LoadCertificateSigningRequest(CertificateRequestLoadOptions options = CertificateRequestLoadOptions.Default)
     {
-        using var contents = LoaderContents.Read(Inputs);
+        using var contents = LoaderContents.Read(GetInputs());
         return ReadCertificateSigningRequest(contents, options);
     }
 
@@ -39,15 +39,15 @@ public sealed partial record CertificateLoader
     /// <remarks>
     /// The signature is not checked. Call <see cref="CertificateRevocationList.VerifySignature"/> with the issuer's
     /// certificate to do that. Certificates, keys and anything else that is not a CRL are passed over, but a CRL that
-    /// cannot be read is not.
+    /// cannot be read is not. Stores, held certificates and custom sources are passed over too.
     /// </remarks>
     /// <returns>The CRL.</returns>
-    /// <exception cref="InvalidOperationException">No input was added.</exception>
-    /// <exception cref="CryptographicException">There is no CRL, there are several, or something cannot be read.</exception>
-    /// <exception cref="IOException">A file cannot be read.</exception>
+    /// <exception cref="InvalidOperationException">No source was added.</exception>
+    /// <exception cref="CryptographicException">There is no CRL, there are several, or a named input cannot be read.</exception>
+    /// <exception cref="IOException">A named file cannot be read.</exception>
     public CertificateRevocationList LoadCertificateRevocationList()
     {
-        using var contents = LoaderContents.Read(Inputs);
+        using var contents = LoaderContents.Read(GetInputs());
         return ReadCertificateRevocationList(contents);
     }
 
@@ -64,7 +64,7 @@ public sealed partial record CertificateLoader
         CertificateRequestLoadOptions options = CertificateRequestLoadOptions.Default,
         CancellationToken cancellationToken = default)
     {
-        using var contents = await LoaderContents.ReadAsync(Inputs, cancellationToken).ConfigureAwait(false);
+        using var contents = await LoaderContents.ReadAsync(GetInputs(cancellationToken), cancellationToken).ConfigureAwait(false);
         return ReadCertificateSigningRequest(contents, options);
     }
 
@@ -78,7 +78,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadCertificateRevocationList"/>
     public async ValueTask<CertificateRevocationList> LoadCertificateRevocationListAsync(CancellationToken cancellationToken = default)
     {
-        using var contents = await LoaderContents.ReadAsync(Inputs, cancellationToken).ConfigureAwait(false);
+        using var contents = await LoaderContents.ReadAsync(GetInputs(cancellationToken), cancellationToken).ConfigureAwait(false);
         return ReadCertificateRevocationList(contents);
     }
 
@@ -93,7 +93,9 @@ public sealed partial record CertificateLoader
             der => CertificateRevocationList.LoadWithoutCopy(der.AsSpan().ToArray()));
 
 
-    /// <summary>Reads the only structure of a kind, and throws if there is not exactly one.</summary>
+    /// <summary>
+    /// Reads the only structure of a kind, and throws if there is not exactly one. Copies with the same bytes are one.
+    /// </summary>
     /// <param name="contents">What the inputs hold.</param>
     /// <param name="kind">The kind to read.</param>
     /// <param name="what">What errors call that kind, with no article.</param>
@@ -101,25 +103,35 @@ public sealed partial record CertificateLoader
     /// <param name="read">Reads the structure. Its argument is cleared afterwards, so the result must hold a copy.</param>
     private static T ReadOne<T>(LoaderContents contents, ContentKind kind, string what, string[] labels, Func<byte[], T> read)
     {
-        var found = new List<(LoaderInput Input, byte[] Der)>();
-        foreach (var item in contents.Items) {
+        var found = new List<(LoaderInput Input, byte[] Der, Func<T> Read)>();
+        contents.ReadEach(item => {
+            var own = new List<(LoaderInput, byte[], Func<T>)>();
             foreach (var content in item.Contents) {
                 if (content.Kind == kind) {
-                    found.Add((item.Input, content.Der));
+                    Func<T> load = () => item.Input.RunAndNameFailure(what, () => read(content.Der));
+                    //A directory's is read now, so that the file is skipped if it cannot be
+                    if (item.Input.SkipsFailures) {
+                        var value = load();
+                        load = () => value;
+                    }
+                    own.Add((item.Input, content.Der, load));
                 } else if (content.Kind is ContentKind.Unknown or ContentKind.DamagedBlock && labels.Contains(content.Label)) {
                     throw item.Input.CreateUnreadableBlockException(content);
                 }
             }
-        }
+            found.AddRange(own);
+            return item.Input.GetFailureUnlessWanted(item.Contents, own.Count > 0);
+        });
 
         if (found.Count == 0) {
             throw contents.CreateNotFoundException($"a {what}");
         }
         contents.ThrowIfAnyUnrecognised();
 
+        found = found.DistinctBy(x => Convert.ToHexString(x.Der)).ToList();
         switch (found) {
-            case [var (input, der)]:
-                return input.RunAndNameFailure(what, () => read(der));
+            case [var (_, _, load)]:
+                return load();
             default:
                 var counts = found.GroupBy(x => x.Input).Select(x => $"{x.Count()} in {x.Key.Name}");
                 throw new CryptographicException($"Expected one {what}, but found several: {string.Join(", ", counts)}.");

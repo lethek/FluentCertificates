@@ -15,22 +15,34 @@ release rather than record it as it happened.
 
 ### Added
 
-- `CertificateLoader`, in the new `FluentCertificates.Loader` package, which loads certificates, keys, certificate signing requests and certificate revocation lists from files, PEM text and bytes.
+- `CertificateLoader`, in the new `FluentCertificates.Loader` package, which loads and searches certificates from files, PEM text, bytes, directories, stores, held certificates and custom sources, and loads keys, certificate signing requests and certificate revocation lists from files, PEM text, bytes and directories.
 - `CertificateKey.HasPrivateKey`.
+- `CertificateDirectorySource.Extensions`, which replaces the file extensions a directory reads.
 
 ### Changed
 
 - **Breaking:** `CertificateKey.CanSign` is `false` for a public key.
-- **Breaking:** `CertificateFinder.AddDirectory` and `AddDirectories` take a `keyStorageFlags` parameter for loading PKCS#12 files, also available as `CertificateDirectorySource.KeyStorageFlags`.
+- `AbstractCertificateSource`, the store, directory and collection sources, `CertificateBatch`, `CertificateFilter`, `CertificateFinderPredicate` and `CertificateFinderResult` move from the `FluentCertificates.Finder` package to the `FluentCertificates.Loader` package.
+- **Breaking:** `CertificateFinder.AddDirectory` and `AddDirectories` take a `keyStorageFlags` parameter for the private keys of a directory, also available as `CertificateDirectorySource.KeyStorageFlags`, which is null unless set.
 - `CertificateFinder` reads every file by its content, whatever its extension or PEM labels.
-- `CertificateFinder` skips and reports a file holding a damaged certificate block, in place of passing over the block.
+- `CertificateFinder` reads `.key`, `.p8`, `.csr` and `.crl` files.
+- **Breaking:** `CertificateFinder` skips and reports a file holding a damaged certificate or private key block, an encrypted key it cannot open or a private key the platform cannot import.
+- **Breaking:** `CertificateFinder` attaches a private key found in any file or directory to its certificate found in any file or directory.
 - **Breaking:** `CertificateBuilder.KeyStorageFlags` is nullable, and an explicit `DefaultKeySet` is applied in place of being ignored.
 - **Breaking:** `CertificateKey`, `KeyAlgorithm`, `KeyAlgorithmFamily`, `SignatureAlgorithm`, `CertificateSigningRequest`, `CertificateRevocationList`, `RevokedCertificate`, `CrlDistributionPoint` and `CrlCoverage` move to the `FluentCertificates.Common` package.
+
+### Deprecated
+
+- `CertificateFinder` and the `FluentCertificates.Finder` package, replaced by `CertificateLoader`.
 
 ### Removed
 
 - **Breaking:** `CertificateSigningRequest.FromPem` and `FromDer`.
 - **Breaking:** `CertificateRevocationList.Load` and `LoadPem`.
+
+### Fixed
+
+- A cancelled asynchronous search of an empty or missing directory with `CertificateFinder` throws `OperationCanceledException`.
 
 ### Security
 

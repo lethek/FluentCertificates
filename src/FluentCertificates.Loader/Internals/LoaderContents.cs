@@ -9,18 +9,31 @@ namespace FluentCertificates.Internals;
 /// </remarks>
 internal sealed class LoaderContents : IDisposable
 {
-    private readonly List<InputContents> _items = [];
+    private readonly List<ReadItem> _items = [];
 
 
-    /// <exception cref="InvalidOperationException">There are no inputs.</exception>
-    internal static LoaderContents Read(IReadOnlyCollection<LoaderInput> inputs)
+    /// <param name="requests">What to read.</param>
+    /// <param name="filter">
+    /// What to search the sources that hold certificates only with, or <see langword="null"/> not to read them.
+    /// </param>
+    internal static LoaderContents Read(IReadOnlyCollection<ReadRequest> requests, CertificateFilter? filter = null)
     {
-        ThrowIfEmpty(inputs);
-
         var contents = new LoaderContents();
         try {
-            foreach (var input in inputs) {
-                contents._items.Add(new(input, input.ReadContents()));
+            foreach (var (input, holder) in requests) {
+                try {
+                    if (input != null) {
+                        contents._items.Add(new InputContents(input, input.ReadContents()));
+                    } else if (filter != null) {
+                        var held = new HeldContents();
+                        contents._items.Add(held);
+                        foreach (var result in holder!.Find(filter)) {
+                            held.Results.Enqueue(result);
+                        }
+                    }
+                } catch (Exception ex) when (input is { SkipsFailures: true }) {
+                    input.Report(ex);
+                }
             }
             return contents;
         } catch {
@@ -31,16 +44,28 @@ internal sealed class LoaderContents : IDisposable
 
 
     /// <summary>The asynchronous counterpart of <see cref="Read"/>.</summary>
-    /// <exception cref="InvalidOperationException">There are no inputs.</exception>
-    internal static async ValueTask<LoaderContents> ReadAsync(IReadOnlyCollection<LoaderInput> inputs, CancellationToken cancellationToken)
+    internal static async ValueTask<LoaderContents> ReadAsync(
+        IReadOnlyCollection<ReadRequest> requests,
+        CancellationToken cancellationToken,
+        CertificateFilter? filter = null)
     {
-        ThrowIfEmpty(inputs);
-
         var contents = new LoaderContents();
         try {
-            foreach (var input in inputs) {
+            foreach (var (input, holder) in requests) {
                 cancellationToken.ThrowIfCancellationRequested();
-                contents._items.Add(new(input, await input.ReadContentsAsync(cancellationToken).ConfigureAwait(false)));
+                try {
+                    if (input != null) {
+                        contents._items.Add(new InputContents(input, await input.ReadContentsAsync(cancellationToken).ConfigureAwait(false)));
+                    } else if (filter != null) {
+                        var held = new HeldContents();
+                        contents._items.Add(held);
+                        await foreach (var result in holder!.FindAsync(filter, cancellationToken).ConfigureAwait(false)) {
+                            held.Results.Enqueue(result);
+                        }
+                    }
+                } catch (Exception ex) when (ex is not OperationCanceledException && input is { SkipsFailures: true }) {
+                    input.Report(ex);
+                }
             }
             cancellationToken.ThrowIfCancellationRequested();
             return contents;
@@ -51,19 +76,44 @@ internal sealed class LoaderContents : IDisposable
     }
 
 
-    private static void ThrowIfEmpty(IReadOnlyCollection<LoaderInput> inputs)
+    /// <summary>The inputs in the order they were added, each with what it holds.</summary>
+    internal IEnumerable<InputContents> Inputs => _items.OfType<InputContents>();
+
+
+    /// <summary>
+    /// Reads each input in turn. A directory file that cannot be read is dropped and reported, and one the caller
+    /// named throws.
+    /// </summary>
+    /// <param name="read">
+    /// Reads one input, and must keep nothing of it if it throws. It returns what to report of a directory file that
+    /// is read all the same, or null.
+    /// </param>
+    /// <param name="take">Takes the certificates of a source that holds nothing else, in its turn.</param>
+    internal void ReadEach(Func<InputContents, Exception?> read, Action<HeldContents>? take = null)
     {
-        if (inputs.Count == 0) {
-            throw new InvalidOperationException("There is nothing to load. Add an input with AddFile, AddPem or AddData first.");
+        for (var i = 0; i < _items.Count;) {
+            if (_items[i] is not InputContents item) {
+                take?.Invoke((HeldContents)_items[i++]);
+                continue;
+            }
+            Exception? failure;
+            try {
+                failure = read(item);
+                i++;
+            } catch (Exception ex) when (item.Input.SkipsFailures) {
+                Clear(item.Contents);
+                _items.RemoveAt(i);
+                failure = ex;
+            }
+            //Outside the try, so that an exception from the caller's callback is not taken for a bad file
+            if (failure != null) {
+                item.Input.Report(failure);
+            }
         }
     }
 
 
-    /// <summary>The inputs in the order they were added, each with what it holds.</summary>
-    internal IReadOnlyList<InputContents> Items => _items;
-
-
-    /// <summary>Refuses an input in which nothing at all is recognised, as the caller named it and it cannot be read.</summary>
+    /// <summary>Refuses a named input in which nothing at all is recognised, as the caller named it and it cannot be read.</summary>
     /// <remarks>
     /// Call this once what was asked for is known to be there, since <see cref="CreateNotFoundException"/> says more when
     /// it is not. Call it before reporting any other mistake, which the input may be the cause of.
@@ -71,7 +121,8 @@ internal sealed class LoaderContents : IDisposable
     /// <exception cref="CryptographicException">An input holds neither a PEM block nor binary data of a known kind.</exception>
     internal void ThrowIfAnyUnrecognised()
     {
-        var unrecognised = _items.Find(item => item.Contents.All(x => x is { Kind: ContentKind.Unknown, Label: null }));
+        var unrecognised = Inputs.FirstOrDefault(item => !item.Input.SkipsFailures
+            && item.Contents.All(x => x is { Kind: ContentKind.Unknown, Label: null }));
         if (unrecognised != null) {
             throw new CryptographicException($"Could not read {unrecognised.Input.Name}, which holds {DescribeContents(unrecognised)}.");
         }
@@ -82,8 +133,10 @@ internal sealed class LoaderContents : IDisposable
     /// <param name="wanted">What was asked for, with its article, such as "a private key".</param>
     internal CryptographicException CreateNotFoundException(string wanted)
     {
-        var inputs = _items.Select(x => $"{x.Input.Name} holds {DescribeContents(x)}");
-        return new($"Expected {wanted}, but {string.Join(", ", inputs)}.");
+        var inputs = Inputs.Select(x => $"{x.Input.Name} holds {DescribeContents(x)}")
+            .ToList();
+        //Empty where no file, PEM text or data was read, as with a store or an empty directory
+        return new($"Expected {wanted}, but {(inputs.Count == 0 ? "nothing was read" : string.Join(", ", inputs))}.");
     }
 
 
@@ -109,7 +162,22 @@ internal sealed class LoaderContents : IDisposable
 
     public void Dispose()
     {
-        foreach (var content in _items.SelectMany(x => x.Contents)) {
+        foreach (var item in Inputs) {
+            Clear(item.Contents);
+        }
+        //Read, but never taken into a certificate set
+        foreach (var held in _items.OfType<HeldContents>()) {
+            while (held.Results.TryDequeue(out var result)) {
+                result.Source.Release(result);
+            }
+        }
+    }
+
+
+    /// <summary>Zeroes the bytes of each structure, any of which may be a private key.</summary>
+    internal static void Clear(IEnumerable<Content> contents)
+    {
+        foreach (var content in contents) {
             CryptographicOperations.ZeroMemory(content.Der);
         }
     }

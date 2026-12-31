@@ -13,7 +13,7 @@
 
     <Authors>Michael Monsour</Authors>
     <Copyright>Copyright © Michael Monsour 2022</Copyright>
-    <Description>FluentCertificates.Finder is part of the FluentCertificates package. This library uses the Immutable Fluent Builder pattern for easily finding/querying certificates in X509Stores, directories, certificates you already hold, and custom sources.</Description>
+    <Description>FluentCertificates.Finder is a compatibility package for code using CertificateFinder, which is replaced by CertificateLoader in FluentCertificates.Loader. It is removed in the next release.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageTags>certificate;certs;fluent;x509;pfx;pem;cert;crt;CA</PackageTags>
     <PackageProjectUrl>https://github.com/lethek/FluentCertificates</PackageProjectUrl>
@@ -48,6 +48,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\FluentCertificates.Common\FluentCertificates.Common.csproj" />
+    <ProjectReference Include="..\FluentCertificates.Loader\FluentCertificates.Loader.csproj" />
   </ItemGroup>
 
   <ItemGroup>

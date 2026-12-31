@@ -5,6 +5,8 @@ using System.Text;
 
 using TUnit.Assertions.Enums;
 
+using static FluentCertificates.TestTools;
+
 namespace FluentCertificates;
 
 public class CertificateLoaderKeyTests
@@ -178,7 +180,7 @@ public class CertificateLoaderKeyTests
     public async Task LoadKey_PassesOverEverythingThatIsNotAKey()
     {
         using var ecdsa = ECDsa.Create();
-        using var cert = CreateCertificate();
+        using var cert = CreateCertificate("Example");
         var pem = PemEncoding.WriteString("EC PARAMETERS", [6, 1, 42]) + "\n" + cert.ExportCertificatePem() + "\n" + ecdsa.ExportECPrivateKeyPem();
 
         using var key = Load(pem);
@@ -234,7 +236,7 @@ public class CertificateLoaderKeyTests
     [Arguments(null)]
     public async Task LoadKey_FromAPfx_ReturnsAnExportableKey(string? password)
     {
-        using var cert = CreateCertificate();
+        using var cert = CreateCertificate("Example");
         using var original = cert.GetPrivateKey();
         var pfx = cert.Export(X509ContentType.Pkcs12, password);
 
@@ -248,7 +250,7 @@ public class CertificateLoaderKeyTests
     [Test]
     public async Task LoadKey_FromAPfxWithNoPassword_TreatsEmptyAndAbsentAlike()
     {
-        using var cert = CreateCertificate();
+        using var cert = CreateCertificate("Example");
 
         using var absent = new CertificateLoader().AddData(cert.Export(X509ContentType.Pkcs12, "")).LoadKey();
         using var empty = new CertificateLoader().AddData(cert.Export(X509ContentType.Pkcs12, (string?)null), "").LoadKey();
@@ -261,7 +263,7 @@ public class CertificateLoaderKeyTests
     [Test]
     public async Task LoadKey_GivesEachInputItsOwnPassword()
     {
-        using var cert = CreateCertificate();
+        using var cert = CreateCertificate("Example");
         using var original = cert.GetPrivateKey();
 
         using var key = new CertificateLoader()
@@ -301,10 +303,6 @@ public class CertificateLoaderKeyTests
 
     /// <summary>A SubjectPublicKeyInfo naming ML-DSA-65 around an empty key: enough to be recognised, not loaded.</summary>
     private static readonly byte[] MLDsaStub = Convert.FromHexString("3010300B0609608648016503040312030100");
-
-
-    private static X509Certificate2 CreateCertificate()
-        => new CertificateBuilder().SetSubject(x => x.SetCommonName("Example")).Create();
 
 
     private static CertificateKey Load(string pem, string? password = null, KeyAlgorithmFamily? family = null)

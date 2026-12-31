@@ -1,4 +1,5 @@
 ﻿using System.Collections.Frozen;
+using System.Collections.Immutable;
 using System.IO.Abstractions;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
@@ -12,8 +13,9 @@ namespace FluentCertificates;
 /// <summary>A certificate source reading certificate files from a directory.</summary>
 /// <remarks>
 /// A file that will not parse, a subdirectory that cannot be opened, and a directory that is not there
-/// are all skipped rather than throwing. Set <see cref="OnLoadFailure"/> to learn of files that failed to
-/// read or parse, and of a missing directory. Subdirectories that cannot be opened are skipped silently.
+/// are all skipped rather than throwing, by a search and by the load methods of <see cref="CertificateLoader"/>. Set
+/// <see cref="OnLoadFailure"/> to learn of files that failed to read or parse, and of a missing directory.
+/// Subdirectories that cannot be opened are skipped silently.
 /// </remarks>
 public sealed record CertificateDirectorySource : AbstractCertificateSource
 {
@@ -41,31 +43,62 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
     /// Which file names to read, matched the way <see cref="System.IO.Directory.EnumerateFiles(string,string)"/>
     /// matches them. Defaults to <c>"*"</c>, every file.
     /// </summary>
-    /// <remarks>Narrows the supported extensions, never widens them, so <c>"*.txt"</c> finds nothing.</remarks>
+    /// <remarks>Narrows the <see cref="Extensions"/> read, never widens them, so by default <c>"*.txt"</c> finds nothing.</remarks>
     public string SearchPattern { get; init; } = "*";
+
+
+    /// <summary>
+    /// The file extensions to read, each with its leading dot, or <see langword="null"/> to read the default ones:
+    /// <c>.crt</c>, <c>.cer</c>, <c>.der</c>, <c>.pem</c>, <c>.ca-bundle</c>, <c>.pfx</c>, <c>.p12</c>,
+    /// <c>.pkcs12</c>, <c>.p7b</c>, <c>.p7c</c>, <c>.key</c>, <c>.p8</c>, <c>.csr</c> and <c>.crl</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A list replaces the default one, and no file with another extension is opened. Extensions are compared without
+    /// regard to case, and two lists holding the same ones are equal in any order. <c>pem</c> and <c>*.pem</c> are
+    /// taken for <c>.pem</c>, and an empty string for the files that have no extension.
+    /// </para>
+    /// <para>
+    /// Every file is read by its content. One with an extension that is not a default one may hold no certificate
+    /// without being reported. It is still reported when nothing in it is recognised, or something being read for is
+    /// damaged. A default extension named in the list is reported as it is without one.
+    /// </para>
+    /// </remarks>
+    public ImmutableHashSet<string>? Extensions {
+        get => _extensions?.Values;
+        init => _extensions = value is null ? null : new(value);
+    }
+
+
+    //Wrapped, as a record compares its fields and a set compares by reference
+    private readonly ExtensionSet? _extensions;
 
 
     /// <summary>The file system this directory is read through.</summary>
     public IFileSystem FileSystem { get; init; }
 
 
-    /// <summary>The one password covering every PKCS#12 file in this directory.</summary>
+    /// <summary>The one password covering every PKCS#12 file and encrypted private key in this directory.</summary>
     /// <remarks>Redacted from <see cref="ToString"/>.</remarks>
     public string? Password { get; init; }
 
 
-    /// <summary>The key storage flags every PKCS#12 file in this directory is loaded with.</summary>
+    /// <summary>
+    /// The key storage flags for the private keys this directory supplies, or <see langword="null"/> to use those
+    /// set with <see cref="CertificateLoader.SetKeyStorageFlags"/>.
+    /// </summary>
     /// <remarks>
-    /// Defaults to <see cref="X509KeyStorageFlags.DefaultKeySet"/>. On Windows, with
-    /// <see cref="X509KeyStorageFlags.PersistKeySet"/>, each search leaves a stored key behind for every
-    /// PKCS#12 key it loads, including those of certificates that don't match and are disposed. Flags the
-    /// platform rejects make every PKCS#12 file be skipped and reported to <see cref="OnLoadFailure"/>.
+    /// Where neither is set, a PKCS#12 file is loaded with <see cref="X509KeyStorageFlags.DefaultKeySet"/>, and a key
+    /// from a PEM or DER file is stored as <see cref="CertificateLoader.SetKeyStorageFlags"/> describes. On Windows,
+    /// with <see cref="X509KeyStorageFlags.PersistKeySet"/>, each search leaves a stored key behind for every private
+    /// key it loads, including those of certificates that don't match and are disposed. Flags the platform rejects
+    /// make every PKCS#12 file be skipped and reported to <see cref="OnLoadFailure"/>.
     /// </remarks>
-    public X509KeyStorageFlags KeyStorageFlags { get; init; } = X509KeyStorageFlags.DefaultKeySet;
+    public X509KeyStorageFlags? KeyStorageFlags { get; init; }
 
 
     /// <summary>Called with the path and the exception each time this source skips what it cannot read.</summary>
-    /// <remarks>An exception thrown here is not caught and will end the search.</remarks>
+    /// <remarks>An exception thrown here is not caught and will end the load or search.</remarks>
     public Action<string, Exception>? OnLoadFailure { get; init; }
 
 
@@ -85,9 +118,10 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
         builder.Append(", Path = ").Append(Path);
         builder.Append(", Recurse = ").Append(Recurse);
         builder.Append(", SearchPattern = ").Append(SearchPattern);
+        builder.Append(", Extensions = ").Append(_extensions?.ToString() ?? "null");
         builder.Append(", FileSystem = ").Append(FileSystem);
         builder.Append(", Password = ").Append(Password is null ? "null" : "***");
-        builder.Append(", KeyStorageFlags = ").Append(KeyStorageFlags);
+        builder.Append(", KeyStorageFlags = ").Append(KeyStorageFlags?.ToString() ?? "null");
         builder.Append(", OnLoadFailure = ").Append(OnLoadFailure);
         return true;
     }
@@ -96,13 +130,13 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
     /// <inheritdoc/>
     /// <remarks>Nothing is filtered natively: answering a predicate means parsing the file anyway.</remarks>
     protected override IEnumerable<CertificateBatch> Enumerate(CertificateFilter filter)
-        => Load(GetCertificateFiles());
+        => Load(filter, descending: false);
 
 
     /// <inheritdoc/>
     /// <remarks>The listing runs to completion before the first certificate is yielded.</remarks>
     protected override IEnumerable<CertificateBatch> EnumerateDescending(CertificateFilter filter)
-        => Load(GetCertificateFiles().Reverse());
+        => Load(filter, descending: true);
 
 
     /// <inheritdoc/>
@@ -110,22 +144,34 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
     protected override IAsyncEnumerable<CertificateBatch> EnumerateAsync(
         CertificateFilter filter,
         CancellationToken cancellationToken)
-        => LoadAsync(GetCertificateFiles(), cancellationToken);
+        => LoadAsync(filter, descending: false, cancellationToken);
 
 
     /// <inheritdoc/>
     protected override IAsyncEnumerable<CertificateBatch> EnumerateDescendingAsync(
         CertificateFilter filter,
         CancellationToken cancellationToken)
-        => LoadAsync(GetCertificateFiles().Reverse(), cancellationToken);
+        => LoadAsync(filter, descending: true, cancellationToken);
 
 
-    /// <summary>The files whose extension names a format, paired with that format.</summary>
+    /// <summary>One input for each file this source reads.</summary>
+    internal IEnumerable<LoaderInput> CreateInputs(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        foreach (var file in GetCertificateFiles()) {
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return new DiscoveredFileInput(this, file.Path, file.Format);
+        }
+    }
+
+
+    /// <summary>The files whose extension is one to read, paired with what it promises.</summary>
     private IEnumerable<(string Path, FileFormat Format)> GetCertificateFiles()
     {
         foreach (var path in ListFiles()) {
-            if (FileFormats.TryGetValue(FileSystem.Path.GetExtension(path), out var format)) {
-                yield return (path, format);
+            var extension = FileSystem.Path.GetExtension(path);
+            if (Extensions?.Contains(extension) ?? FileFormats.ContainsKey(extension)) {
+                yield return (path, FileFormats.GetValueOrDefault(extension, FileFormat.Anything));
             }
         }
     }
@@ -145,121 +191,81 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
     }
 
 
-    private IEnumerable<CertificateBatch> Load(IEnumerable<(string Path, FileFormat Format)> files)
-        => files.Select(x => new CertificateBatch(
-            Load(x.Path, x.Format),
-            FileSystem.Path.GetFullPath(x.Path)
-        ));
-
-
-    private async IAsyncEnumerable<CertificateBatch> LoadAsync(
-        IEnumerable<(string Path, FileFormat Format)> files,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
+    private IEnumerable<CertificateBatch> Load(CertificateFilter filter, bool descending)
     {
-        foreach (var file in files) {
+        using var own = SearchKeys.Join(filter, this, out var keys);
+        keys.Gather();
+        var files = keys.GetFiles(this);
+        foreach (var file in descending ? files.Reverse() : files) {
             yield return new CertificateBatch(
-                await LoadAsync(file.Path, file.Format, cancellationToken).ConfigureAwait(false),
-                FileSystem.Path.GetFullPath(file.Path)
-            );
+                Load(file, filter.KeyStorageFlags),
+                FileSystem.Path.GetFullPath(file.Name)
+            ) { KeyAttacher = keys.AttachKey };
         }
     }
 
 
-    private IEnumerable<X509Certificate2> Load(string path, FileFormat format)
+    private async IAsyncEnumerable<CertificateBatch> LoadAsync(
+        CertificateFilter filter,
+        bool descending,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        using var own = SearchKeys.Join(filter, this, out var keys);
+        await keys.GatherAsync(cancellationToken).ConfigureAwait(false);
+        var files = keys.GetFiles(this);
+        foreach (var file in descending ? files.Reverse() : files) {
+            yield return new CertificateBatch(
+                await LoadAsync(file, filter.KeyStorageFlags, cancellationToken).ConfigureAwait(false),
+                FileSystem.Path.GetFullPath(file.Name)
+            ) { KeyAttacher = keys.AttachKey };
+        }
+    }
+
+
+    private IEnumerable<X509Certificate2> Load(LoaderInput file, X509KeyStorageFlags? loaderFlags)
     {
         try {
-            return Parse(format, FileSystem.File.ReadAllBytes(path));
+            return Parse(file, file.ReadContents(), loaderFlags);
         } catch (Exception ex) {
-            OnLoadFailure?.Invoke(path, ex);
+            file.Report(ex);
             return [];
         }
     }
 
 
     private async ValueTask<IEnumerable<X509Certificate2>> LoadAsync(
-        string path,
-        FileFormat format,
+        LoaderInput file,
+        X509KeyStorageFlags? loaderFlags,
         CancellationToken cancellationToken)
     {
         try {
-            return Parse(format, await FileSystem.File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false));
+            return Parse(file, await file.ReadContentsAsync(cancellationToken).ConfigureAwait(false), loaderFlags);
         } catch (Exception ex) when (ex is not OperationCanceledException) {
             //Cancellation is not an unreadable file: it must propagate rather than be reported and skipped
-            OnLoadFailure?.Invoke(path, ex);
+            file.Report(ex);
             return [];
         }
     }
 
 
     /// <summary>
-    /// Reads every certificate a file holds, then clears its bytes, since they may hold a private key. Only the
-    /// content decides how it is read, since every extension is used for each other's encodings and payloads.
+    /// Reads every certificate a file holds, then clears what they were read from, since it may hold a private key.
+    /// Only the content decides how it is read, since every extension is used for each other's encodings and payloads.
     /// </summary>
-    /// <remarks>
-    /// Only PEM text called <c>.pem</c> or <c>.ca-bundle</c>, and a binary PKCS#7 bundle, may legitimately
-    /// hold no certificates. Any other empty result is reported as a failure.
-    /// </remarks>
-    private X509Certificate2Collection Parse(FileFormat format, byte[] data)
+    /// <remarks>See <see cref="LoaderInput.GetNoCertificateFailure"/> for which empty results are a failure.</remarks>
+    private static X509Certificate2Collection Parse(LoaderInput file, List<Content> contents, X509KeyStorageFlags? loaderFlags)
     {
-        List<Content> contents = [];
-        var certs = new X509Certificate2Collection();
         try {
-            contents = ContentReader.Read(data);
-            foreach (var content in contents) {
-                certs.AddRange(ReadContent(content));
-            }
-
-            var mayBeEmpty = contents.Exists(IsBinary)
-                ? contents.TrueForAll(x => x.Kind == ContentKind.CertificateBundle)
-                : format == FileFormat.Pem;
-            if (certs.Count == 0 && !mayBeEmpty) {
-                throw new CryptographicException(
-                    "The file holds no certificate in any encoding this source reads.");
+            var certs = file.ReadCertificates(contents, loaderFlags);
+            if (certs.Count == 0 && file.GetNoCertificateFailure(contents) is { } failure) {
+                throw failure;
             }
             return certs;
 
-        } catch {
-            //This batch never reaches its caller, so nothing else can release what was read before the bad
-            //block. Unobservable from a test, so a mutation run reports the loop below as a survivor.
-            foreach (var cert in certs) {
-                cert.Dispose();
-            }
-            throw;
-
         } finally {
-            CryptographicOperations.ZeroMemory(data);
-            foreach (var content in contents) {
-                CryptographicOperations.ZeroMemory(content.Der);
-            }
+            LoaderContents.Clear(contents);
         }
     }
-
-
-    /// <summary>
-    /// Reads the certificates out of one structure, passing over one of another kind. What counts as an
-    /// error has to match <c>CertificateLoader</c>, so that the two accept the same files.
-    /// </summary>
-    private X509Certificate2Collection ReadContent(Content content)
-    {
-        if (content.IsUnreadableCertificate) {
-            throw new CryptographicException($"The {content.AddLine($"{content.Label} block")} is damaged or not in a format that can be read.");
-        }
-        try {
-            return content.Kind switch {
-                ContentKind.Certificate => [CertTools.LoadCertificate(content.Der)],
-                ContentKind.CertificateBundle => CertTools.LoadPkcs7Collection(content.Der),
-                ContentKind.Pkcs12 => CertTools.LoadPkcs12Collection(content.Der, Password, KeyStorageFlags),
-                _ => []
-            };
-        } catch (CryptographicException ex) when (content.Line != null) {
-            throw new CryptographicException($"Could not read the {content.AddLine($"{content.Label} block")}: {ex.Message}", ex);
-        }
-    }
-
-
-    /// <summary>Whether content is a whole binary file. A key encrypted by OpenSSL's own method has no label either.</summary>
-    private static bool IsBinary(Content content)
-        => content.Label is null && content.Kind != ContentKind.LegacyEncryptedPrivateKey;
 
 
     /// <summary>
@@ -276,7 +282,7 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
     };
 
 
-    /// <summary>Every file extension this source reads, each with what it promises.</summary>
+    /// <summary>The file extensions read by default, each with what it promises.</summary>
     internal static readonly FrozenDictionary<string, FileFormat> FileFormats =
         new Dictionary<string, FileFormat> {
             [".crt"] = FileFormat.Certificates,
@@ -288,17 +294,10 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
             [".p12"] = FileFormat.Certificates,
             [".pkcs12"] = FileFormat.Certificates,
             [".pem"] = FileFormat.Pem,
-            [".ca-bundle"] = FileFormat.Pem
+            [".ca-bundle"] = FileFormat.Pem,
+            [".key"] = FileFormat.Anything,
+            [".p8"] = FileFormat.Anything,
+            [".csr"] = FileFormat.Anything,
+            [".crl"] = FileFormat.Anything
         }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
-
-
-    /// <summary>What an extension promises. How to read a file is worked out from its content.</summary>
-    internal enum FileFormat
-    {
-        /// <summary>An extension naming certificates outright, so a file holding none is reported.</summary>
-        Certificates,
-
-        /// <summary>An extension that may name a file holding no certificates at all, such as a key.</summary>
-        Pem
-    }
 }

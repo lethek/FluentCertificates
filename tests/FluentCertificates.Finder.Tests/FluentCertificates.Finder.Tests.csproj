@@ -12,6 +12,8 @@
     <RootNamespace>FluentCertificates</RootNamespace>
     <CheckEolTargetFramework>false</CheckEolTargetFramework>
     <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
+    <!-- These tests cover the obsolete CertificateFinder adapter -->
+    <NoWarn>$(NoWarn);CS0618</NoWarn>
 
     <Authors>Michael Monsour</Authors>
     <Copyright>Copyright © Michael Monsour 2025</Copyright>
@@ -32,11 +34,6 @@
     <ProjectReference Include="..\..\src\FluentCertificates.Finder\FluentCertificates.Finder.csproj" />
     <ProjectReference Include="..\..\src\FluentCertificates.Loader\FluentCertificates.Loader.csproj" />
     <ProjectReference Include="..\FluentCertificates.TestSupport\FluentCertificates.TestSupport.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <None Remove="TestData\*" />
-    <EmbeddedResource Include="TestData\*.*" />
   </ItemGroup>
 
 </Project>

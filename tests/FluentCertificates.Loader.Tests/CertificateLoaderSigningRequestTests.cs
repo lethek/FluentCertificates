@@ -51,7 +51,7 @@ public class CertificateLoaderSigningRequestTests
     {
         var first = CreateRequest("First").ToPemString();
         var second = CreateRequest("Second");
-        var loader = new CertificateLoader().AddPem(first + "\n" + second.ToPemString()).AddData(second.RawData);
+        var loader = new CertificateLoader().AddPem(first + "\n" + second.ToPemString()).AddData(CreateRequest("Third").RawData);
 
         await Assert.That(() => loader.LoadCertificateSigningRequest()).ThrowsExactly<CryptographicException>()
             .WithMessage("Expected one certificate signing request, but found several: 2 in the PEM text, 1 in the data.");

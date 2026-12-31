@@ -3,9 +3,9 @@
 namespace FluentCertificates;
 
 /// <summary>
-/// Base type for the sources a <see cref="CertificateFinder"/> can search. A source locates certificates,
-/// materialises them in batches, and honours the <see cref="CertificateFilter"/> it is given. The finder
-/// does no filtering of its own.
+/// Base type for the sources a <see cref="CertificateLoader"/> can hold. A source locates certificates,
+/// materialises them in batches, and honours the <see cref="CertificateFilter"/> it is given. A
+/// <see cref="CertificateQuery"/> does no filtering of its own.
 /// </summary>
 /// <remarks>
 /// <see cref="Find"/> applies the filter in full, so <see cref="Enumerate"/> may push down as much or as
@@ -19,6 +19,13 @@ public abstract record AbstractCertificateSource
     /// reads it; it is there for a caller to group results by.
     /// </summary>
     public abstract string Kind { get; }
+
+
+    /// <summary>
+    /// Whether a certificate from this source may be an instance that someone else holds, so that a load hands out a
+    /// copy of it and releases the original.
+    /// </summary>
+    internal virtual bool LendsCertificates => true;
 
 
     /// <summary>
@@ -215,6 +222,7 @@ public abstract record AbstractCertificateSource
             var handedOver = false;
             try {
                 for (; next < batch.Certificates.Count; next++) {
+                    batch.AttachPrivateKey(GetIndex(batch, next, descending));
                     var result = Project(batch, next, descending);
                     if (!filter.Matches(result)) {
                         Release(result);
@@ -245,6 +253,7 @@ public abstract record AbstractCertificateSource
                 for (; next < batch.Certificates.Count; next++) {
                     //Per certificate, so cancelling stops part way through a large batch
                     cancellationToken.ThrowIfCancellationRequested();
+                    batch.AttachPrivateKey(GetIndex(batch, next, descending));
                     var result = Project(batch, next, descending);
                     if (!filter.Matches(result)) {
                         Release(result);
@@ -282,8 +291,12 @@ public abstract record AbstractCertificateSource
         => new() {
             Source = this,
             Location = batch.Location,
-            Certificate = batch.Certificates[descending ? batch.Certificates.Count - 1 - position : position]
+            Certificate = batch.Certificates[GetIndex(batch, position, descending)]
         };
+
+
+    private static int GetIndex(CertificateBatch batch, int position, bool descending)
+        => descending ? batch.Certificates.Count - 1 - position : position;
 
 
     /// <summary>Bridges a synchronous source to the asynchronous path.</summary>

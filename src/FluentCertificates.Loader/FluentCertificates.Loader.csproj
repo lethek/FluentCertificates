@@ -13,7 +13,7 @@
 
     <Authors>Michael Monsour</Authors>
     <Copyright>Copyright © Michael Monsour 2026</Copyright>
-    <Description>FluentCertificates.Loader is part of the FluentCertificates package. This library uses the Immutable Fluent Builder pattern for easily loading certificates, keys, certificate signing requests and certificate revocation lists from files, PEM text and bytes.</Description>
+    <Description>FluentCertificates.Loader is part of the FluentCertificates package. This library uses the Immutable Fluent Builder pattern for easily loading and finding certificates in files, PEM text, bytes, directories, X509Stores, certificates you already hold and custom sources, and for loading keys, certificate signing requests and certificate revocation lists.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageTags>certificate;certs;fluent;x509;pfx;pem;cert;crt;CA</PackageTags>
     <PackageProjectUrl>https://github.com/lethek/FluentCertificates</PackageProjectUrl>
@@ -25,6 +25,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="LINQPadQuery" />
+    <InternalsVisibleTo Include="FluentCertificates.Finder" />
+    <InternalsVisibleTo Include="FluentCertificates.Finder.Tests" />
     <InternalsVisibleTo Include="FluentCertificates.Loader.Tests" />
   </ItemGroup>
 

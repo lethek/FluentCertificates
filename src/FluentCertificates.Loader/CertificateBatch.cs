@@ -4,7 +4,7 @@ namespace FluentCertificates;
 
 /// <summary>Certificates a source produced together, sharing one location.</summary>
 /// <remarks>
-/// Handing a batch to the finder hands over the certificates in it: every one that does not reach the
+/// Handing over a batch hands over the certificates in it: every one that does not reach the
 /// caller is released through <see cref="AbstractCertificateSource.Release"/>. Produce one batch per group
 /// the source materialises at once, such as a file or a store, since batches are pulled one at a time and
 /// only as far as the caller reads.
@@ -31,6 +31,24 @@ public sealed class CertificateBatch
 
     /// <summary>Where every certificate in this batch was found.</summary>
     public string Location { get; }
+
+
+    /// <summary>
+    /// Gives a certificate read from a file its private key, taking ownership of the certificate and returning the one
+    /// to use.
+    /// </summary>
+    internal Func<X509Certificate2, X509Certificate2>? KeyAttacher { get; init; }
+
+
+    /// <summary>
+    /// Called as a certificate is about to be handed out, so that no key is imported for one the caller never reaches.
+    /// </summary>
+    internal void AttachPrivateKey(int index)
+    {
+        if (KeyAttacher != null) {
+            _certificates[index] = KeyAttacher(_certificates[index]);
+        }
+    }
 
 
     private readonly X509Certificate2[] _certificates;

@@ -14,6 +14,9 @@ public sealed partial record CertificateLoader
     /// key are passed over, but a private key that cannot be read is not.
     /// </para>
     /// <para>
+    /// Stores, held certificates and custom sources hold certificates only, so they are passed over.
+    /// </para>
+    /// <para>
     /// A PFX supplies its private keys only. They never enter a key store, so they can always be exported.
     /// </para>
     /// </remarks>
@@ -23,19 +26,19 @@ public sealed partial record CertificateLoader
     /// <see cref="KeyAlgorithmFamily.ECDiffieHellman"/> is given.
     /// </param>
     /// <returns>A new key, owned by the caller.</returns>
-    /// <exception cref="InvalidOperationException">No input was added.</exception>
+    /// <exception cref="InvalidOperationException">No source was added.</exception>
     /// <exception cref="CryptographicException">
-    /// There is no such key, there are several that do not belong together, something cannot be read, or a password is
-    /// missing or wrong.
+    /// There is no such key, there are several that do not belong together, a named input cannot be read, or its
+    /// password is missing or wrong.
     /// </exception>
     /// <exception cref="NotSupportedException">
     /// Thrown, possibly as a <see cref="PlatformNotSupportedException"/>, when this platform, target framework or
     /// library cannot handle the key.
     /// </exception>
-    /// <exception cref="IOException">A file cannot be read.</exception>
+    /// <exception cref="IOException">A named file cannot be read.</exception>
     public CertificateKey LoadKey(KeyAlgorithmFamily? family = null)
     {
-        using var contents = LoaderContents.Read(Inputs);
+        using var contents = LoaderContents.Read(GetInputs());
         return SelectKey(contents, family, mustBePrivate: false);
     }
 
@@ -48,7 +51,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadKey(KeyAlgorithmFamily?)"/>
     public CertificateKey LoadPrivateKey(KeyAlgorithmFamily? family = null)
     {
-        using var contents = LoaderContents.Read(Inputs);
+        using var contents = LoaderContents.Read(GetInputs());
         return SelectKey(contents, family, mustBePrivate: true);
     }
 
@@ -63,7 +66,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadKey(KeyAlgorithmFamily?)"/>
     public async ValueTask<CertificateKey> LoadKeyAsync(KeyAlgorithmFamily? family = null, CancellationToken cancellationToken = default)
     {
-        using var contents = await LoaderContents.ReadAsync(Inputs, cancellationToken).ConfigureAwait(false);
+        using var contents = await LoaderContents.ReadAsync(GetInputs(cancellationToken), cancellationToken).ConfigureAwait(false);
         return SelectKey(contents, family, mustBePrivate: false);
     }
 
@@ -78,7 +81,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadKey(KeyAlgorithmFamily?)"/>
     public async ValueTask<CertificateKey> LoadPrivateKeyAsync(KeyAlgorithmFamily? family = null, CancellationToken cancellationToken = default)
     {
-        using var contents = await LoaderContents.ReadAsync(Inputs, cancellationToken).ConfigureAwait(false);
+        using var contents = await LoaderContents.ReadAsync(GetInputs(cancellationToken), cancellationToken).ConfigureAwait(false);
         return SelectKey(contents, family, mustBePrivate: true);
     }
 
@@ -86,10 +89,16 @@ public sealed partial record CertificateLoader
     private static CertificateKey SelectKey(LoaderContents contents, KeyAlgorithmFamily? family, bool mustBePrivate)
     {
         var keys = new List<InputKey>();
+        //A private key is still checked against whatever public keys can be decoded
+        var publicKeys = mustBePrivate ? PublicKeys.Try : PublicKeys.Require;
         try {
-            foreach (var item in contents.Items) {
-                KeyReader.ReadKeys(item, keys);
-            }
+            contents.ReadEach(item => {
+                if (item.Input.SkipsFailures) {
+                    return ReadDiscoveredKeys(item, mustBePrivate, publicKeys, keys);
+                }
+                KeyReader.ReadKeys(item, keys, publicKeys);
+                return null;
+            });
 
             var matches = keys.Where(x => family is null || KeyImporter.IsOfFamily(x.Candidate, family.Value)).ToList();
             var found = matches.Exists(x => x.Candidate.IsPrivate || !mustBePrivate);
@@ -106,6 +115,16 @@ public sealed partial record CertificateLoader
         } finally {
             keys.ForEach(x => x.Clear());
         }
+    }
+
+
+    /// <summary>Reads the keys of one directory file, keeping none of them unless all of them can be read.</summary>
+    /// <returns>What to report of the file, or null.</returns>
+    private static Exception? ReadDiscoveredKeys(InputContents item, bool mustBePrivate, PublicKeys publicKeys, List<InputKey> keys)
+    {
+        var found = MatchableKey.ReadAll(item, publicKeys).ConvertAll(x => x.Key);
+        keys.AddRange(found);
+        return item.Input.GetFailureUnlessWanted(item.Contents, found.Exists(x => x.Candidate.IsPrivate || !mustBePrivate));
     }
 
 

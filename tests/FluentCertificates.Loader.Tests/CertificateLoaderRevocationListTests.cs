@@ -44,9 +44,9 @@ public class CertificateLoaderRevocationListTests
     public async Task LoadCertificateRevocationList_WithNoneOrSeveral_SaysWhatWasFound()
     {
         using var ca = CreateCa();
-        var crl = CreateCrl(ca);
+        using var otherCa = CreateCa();
         var none = new CertificateLoader().AddPem(ca.ExportCertificatePem());
-        var several = none.AddData(crl.RawData.ToArray()).AddData(crl.RawData.ToArray());
+        var several = none.AddData(CreateCrl(ca).RawData.ToArray()).AddData(CreateCrl(otherCa).RawData.ToArray());
 
         await Assert.That(() => none.LoadCertificateRevocationList()).ThrowsExactly<CryptographicException>()
             .WithMessage("Expected a certificate revocation list, but the PEM text holds a certificate.");

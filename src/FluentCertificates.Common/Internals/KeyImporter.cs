@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
@@ -125,11 +126,45 @@ internal static class KeyImporter
     /// <summary>ECDsa and ECDiffieHellman each declare SEC1 import themselves, so it is handed in.</summary>
     private static int ImportEc(AsymmetricAlgorithm key, KeyCandidate candidate, EcPrivateKeyImport importSec1)
     {
+        if (candidate.Encoding == KeyEncoding.SubjectPublicKeyInfo && TryDecompressPoint(candidate.Der, out var uncompressed)) {
+            key.ImportSubjectPublicKeyInfo(uncompressed, out _);
+            //The original was already checked for trailing data, when it was classified
+            return candidate.Der.Length;
+        }
         if (candidate.Encoding != KeyEncoding.EcPrivateKey) {
             return ImportStandard(key, candidate);
         }
         importSec1(candidate.Der, out var bytesRead);
         return bytesRead;
+    }
+
+
+    /// <summary>Rewrites a public key whose elliptic-curve point is compressed with the whole point.</summary>
+    /// <remarks>
+    /// Not every platform imports a compressed point directly, but each reads one out of a certificate, so a
+    /// throwaway certificate is made to carry it.
+    /// </remarks>
+    /// <returns>False if the point is not compressed or cannot be read, leaving the direct import to report it.</returns>
+    private static bool TryDecompressPoint(byte[] der, [NotNullWhen(true)] out byte[]? uncompressed)
+    {
+        uncompressed = null;
+        var publicKey = PublicKey.CreateFromSubjectPublicKeyInfo(der, out _);
+        if (publicKey.EncodedKeyValue.RawData is not [2 or 3, ..]) {
+            return false;
+        }
+        try {
+            using var signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var name = new X500DistinguishedName("CN=Decompress");
+            var request = new CertificateRequest(name, publicKey, HashAlgorithmName.SHA256);
+            using var cert = request.Create(name, X509SignatureGenerator.CreateForECDsa(signer),
+                DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddDays(1), [1]);
+            using var key = cert.GetECDsaPublicKey();
+            uncompressed = key?.ExportSubjectPublicKeyInfo();
+            return uncompressed != null;
+
+        } catch (CryptographicException) {
+            return false;
+        }
     }
 
 

@@ -10,7 +10,7 @@ public class CertificateLoaderErrorTests
     [Test]
     public async Task LoadKey_WithNoInputs_SaysHowToAddOne()
     {
-        const string message = "There is nothing to load. Add an input with AddFile, AddPem or AddData first.";
+        const string message = "There is nothing to load. Add a source first, with a method such as AddFile, AddDirectory or AddStore.";
 
         await Assert.That(() => new CertificateLoader().LoadKey()).ThrowsExactly<InvalidOperationException>().WithMessage(message);
         await Assert.That(() => new CertificateLoader().LoadPrivateKey()).ThrowsExactly<InvalidOperationException>().WithMessage(message);
@@ -46,7 +46,7 @@ public class CertificateLoaderErrorTests
             await Assert.That(() => new CertificateLoader(files).AddFile(path).LoadKey()).ThrowsExactly<CryptographicException>()
                 .WithMessage($"Expected a key, but {path} holds {holds}.");
         }
-        await Assert.That(() => new CertificateLoader(files).AddFile("cert.der").AddPem("").AddPem("").AddData([]).LoadPrivateKey())
+        await Assert.That(() => new CertificateLoader(files).AddFile("cert.der").AddPem("").AddPem("\n").AddData([]).LoadPrivateKey())
             .ThrowsExactly<CryptographicException>().WithMessage(
                 "Expected a private key, but cert.der holds a certificate, the PEM text holds nothing recognisable, "
                 + "the PEM text #2 holds nothing recognisable, the data holds nothing recognisable.");

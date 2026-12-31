@@ -7,10 +7,13 @@ namespace FluentCertificates;
 
 public sealed partial record CertificateLoader
 {
-    /// <summary>Sets how the private keys of loaded certificates are stored.</summary>
+    /// <summary>Sets how the private keys of loaded and found certificates are stored.</summary>
     /// <remarks>
     /// <para>
-    /// The flags apply to every key attached to a certificate, whether it came from a PFX or not. They do not affect
+    /// The flags apply to every key attached to a certificate from a file, PEM text, data or a directory, whether it
+    /// came from a PFX or not. A directory's <see cref="CertificateDirectorySource.KeyStorageFlags"/>, where set, apply in place of
+    /// these to the keys it supplies. A store or held copy of a certificate that already has its private key is the one
+    /// used, so neither these flags nor a key from a file apply to it. They do not affect
     /// <see cref="LoadKey(KeyAlgorithmFamily?)"/> and <see cref="LoadPrivateKey(KeyAlgorithmFamily?)"/>, whose keys
     /// never enter a key store.
     /// </para>
@@ -42,8 +45,20 @@ public sealed partial record CertificateLoader
     /// A certificate supplied twice counts once.
     /// </para>
     /// <para>
+    /// Every source is read. A certificate from a store, held certificates or a custom source comes with whatever
+    /// private key it already has, and no key from a file, PEM text, data or a directory is attached to it, unless
+    /// one of those holds the certificate too. A held certificate, or one from a custom source, is returned as a copy.
+    /// The original is passed to the source's <see cref="AbstractCertificateSource.Release"/>, as is every certificate
+    /// that is read and not returned, so certificates added with <c>AddCertificates</c> are never disposed.
+    /// </para>
+    /// <para>
     /// Certificates and private keys may be in the same input or separate ones, in any order. Public keys and anything
-    /// else that is neither are passed over, but a certificate or private key that cannot be read is not.
+    /// else that is neither are passed over, but a certificate or private key that cannot be read is not. A private key
+    /// in a directory that belongs to no certificate is passed over, but a named one is not.
+    /// </para>
+    /// <para>
+    /// A store or a large directory usually holds several certificates that qualify, so use
+    /// <see cref="FindCertificates"/> to pick one of them.
     /// </para>
     /// <para>
     /// On Windows the private key cannot be exported unless <see cref="X509KeyStorageFlags.Exportable"/> is set, and it
@@ -51,20 +66,20 @@ public sealed partial record CertificateLoader
     /// </para>
     /// </remarks>
     /// <returns>A new certificate, owned by the caller.</returns>
-    /// <exception cref="InvalidOperationException">No input was added.</exception>
+    /// <exception cref="InvalidOperationException">No source was added.</exception>
     /// <exception cref="CryptographicException">
-    /// There is no certificate, more than one could be meant, a private key belongs to none of them, something cannot be
-    /// read, or a password is missing or wrong.
+    /// There is no certificate, more than one could be meant, a named private key belongs to none of them, a named
+    /// input cannot be read, or its password is missing or wrong.
     /// </exception>
     /// <exception cref="NotSupportedException">
     /// Thrown, possibly as a <see cref="PlatformNotSupportedException"/>, when this platform, target framework or
     /// library cannot handle a private key.
     /// </exception>
     /// <exception cref="ArgumentException">.NET does not accept the key storage flags.</exception>
-    /// <exception cref="IOException">A file cannot be read.</exception>
+    /// <exception cref="IOException">A named file cannot be read.</exception>
     public X509Certificate2 LoadCertificate()
     {
-        using var contents = LoaderContents.Read(Inputs);
+        using var contents = LoaderContents.Read(GetInputs(), filter: SourceFilter);
         return SelectCertificate(contents, mustHavePrivateKey: false);
     }
 
@@ -74,7 +89,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadCertificate"/>
     public X509Certificate2 LoadCertificateWithPrivateKey()
     {
-        using var contents = LoaderContents.Read(Inputs);
+        using var contents = LoaderContents.Read(GetInputs(), filter: SourceFilter);
         return SelectCertificate(contents, mustHavePrivateKey: true);
     }
 
@@ -94,13 +109,13 @@ public sealed partial record CertificateLoader
     /// </remarks>
     /// <returns>New certificates, owned by the caller.</returns>
     /// <exception cref="CryptographicException">
-    /// There is no certificate, a private key belongs to none of them, something cannot be read, or a password is
-    /// missing or wrong.
+    /// There is no certificate, a named private key belongs to none of them, a named input cannot be read, or its
+    /// password is missing or wrong.
     /// </exception>
     /// <inheritdoc cref="LoadCertificate"/>
     public X509Certificate2Collection LoadCertificates()
     {
-        using var contents = LoaderContents.Read(Inputs);
+        using var contents = LoaderContents.Read(GetInputs(), filter: SourceFilter);
         return SelectCertificates(contents);
     }
 
@@ -114,7 +129,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadCertificate"/>
     public async ValueTask<X509Certificate2> LoadCertificateAsync(CancellationToken cancellationToken = default)
     {
-        using var contents = await LoaderContents.ReadAsync(Inputs, cancellationToken).ConfigureAwait(false);
+        using var contents = await LoaderContents.ReadAsync(GetInputs(cancellationToken), cancellationToken, filter: SourceFilter).ConfigureAwait(false);
         return SelectCertificate(contents, mustHavePrivateKey: false);
     }
 
@@ -128,7 +143,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadCertificateWithPrivateKey"/>
     public async ValueTask<X509Certificate2> LoadCertificateWithPrivateKeyAsync(CancellationToken cancellationToken = default)
     {
-        using var contents = await LoaderContents.ReadAsync(Inputs, cancellationToken).ConfigureAwait(false);
+        using var contents = await LoaderContents.ReadAsync(GetInputs(cancellationToken), cancellationToken, filter: SourceFilter).ConfigureAwait(false);
         return SelectCertificate(contents, mustHavePrivateKey: true);
     }
 
@@ -142,7 +157,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadCertificates"/>
     public async ValueTask<X509Certificate2Collection> LoadCertificatesAsync(CancellationToken cancellationToken = default)
     {
-        using var contents = await LoaderContents.ReadAsync(Inputs, cancellationToken).ConfigureAwait(false);
+        using var contents = await LoaderContents.ReadAsync(GetInputs(cancellationToken), cancellationToken, filter: SourceFilter).ConfigureAwait(false);
         return SelectCertificates(contents);
     }
 
@@ -150,10 +165,14 @@ public sealed partial record CertificateLoader
     private X509KeyStorageFlags? KeyStorageFlags { get; init; }
 
 
+    //No keys of a search, so that a source forwarding to a file or directory gathers its own as it does in a search
+    private CertificateFilter SourceFilter => CertificateFilter.Empty.SetKeyStorageFlags(KeyStorageFlags);
+
+
     private X509Certificate2 SelectCertificate(LoaderContents contents, bool mustHavePrivateKey)
     {
         using var certs = CertificateSet.Read(contents, KeyStorageFlags, mustHavePrivateKey);
-        return certs.TakeOne();
+        return certs.TakeOne(mustHavePrivateKey);
     }
 
 
