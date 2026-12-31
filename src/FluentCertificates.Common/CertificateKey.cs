@@ -26,6 +26,10 @@ namespace FluentCertificates;
 /// </remarks>
 public sealed class CertificateKey : IDisposable
 {
+    /// <summary>The password-based encryption settings for all the library's encrypted PEM output.</summary>
+    internal static readonly PbeParameters DefaultPbeParameters = new(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 600_000);
+
+
     /// <summary>Wraps a classical key.</summary>
     /// <param name="key">The key to wrap. This instance takes ownership of it.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="key"/> is <see langword="null"/>.</exception>
@@ -172,6 +176,16 @@ public sealed class CertificateKey : IDisposable
 #endif
             _ => throw new NotSupportedException($"Cannot export a private key of type {_key.GetType()}")
         };
+
+
+    /// <summary>
+    /// Exports the private key as an encrypted PKCS#8 PEM string, using the settings the library applies to all
+    /// its encrypted PEM output: AES-256-CBC, with a key derived by PBKDF2 using SHA-256 and 600,000 iterations.
+    /// </summary>
+    /// <param name="password">The password to encrypt with. An empty one still produces an encrypted block.</param>
+    /// <exception cref="CryptographicException">Thrown when the key cannot be exported.</exception>
+    public string ExportEncryptedPkcs8PrivateKeyPem(ReadOnlySpan<char> password)
+        => ExportEncryptedPkcs8PrivateKeyPem(password, DefaultPbeParameters);
 
 
     /// <summary>

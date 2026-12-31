@@ -1,3 +1,4 @@
+using System.Formats.Asn1;
 using System.IO.Abstractions.TestingHelpers;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -73,8 +74,53 @@ public class CertificateLoaderKeyTests
     }
 
 
+    [Test]
+    [MethodDataSource(typeof(TestKeys), nameof(TestKeys.GetClassicalFamilies))]
+    public async Task ExportEncryptedPem_WithNoParameters_UsesTheLibraryDefaults(KeyAlgorithmFamily family)
+    {
+        using var original = TestKeys.CreateKey(family);
+
+        await AssertEncryptsWithTheDefaults(original, family, Password);
+    }
+
+
+    [Test]
+    public async Task ExportEncryptedPem_WithAnEmptyPassword_StillEncrypts()
+    {
+        using var original = TestKeys.CreateKey(KeyAlgorithmFamily.ECDsa);
+
+        await AssertEncryptsWithTheDefaults(original, KeyAlgorithmFamily.ECDsa, "");
+    }
+
+
+    [Test]
+    [MethodDataSource(typeof(TestKeys), nameof(TestKeys.GetPostQuantumSets))]
+    public async Task ExportEncryptedPem_OfAPostQuantumKey_UsesTheLibraryDefaults(KeyAlgorithm algorithm)
+    {
+        PostQuantumGate.SkipUnlessSupported(algorithm);
+
+        using var original = TestKeys.CreatePostQuantumKey(algorithm);
+
+        await AssertEncryptsWithTheDefaults(original, algorithm.Family, Password);
+    }
+
+
 #if NET10_0_OR_GREATER
 #pragma warning disable SYSLIB5006
+    [Test]
+    public async Task ExportEncryptedPem_OfACompositeKey_UsesTheLibraryDefaults()
+    {
+        //Not the algorithm gate, for the reason given on LoadKey_ReadsACompositeKeyFromEveryFormat
+        Skip.Unless(
+            CompositeMLDsa.IsSupported && CompositeMLDsa.IsAlgorithmSupported(CompositeMLDsaAlgorithm.MLDsa65WithECDsaP384),
+            "Composite ML-DSA keys are not available on this platform");
+
+        using var original = new CertificateKey(CompositeMLDsa.GenerateKey(CompositeMLDsaAlgorithm.MLDsa65WithECDsaP384));
+
+        await AssertEncryptsWithTheDefaults(original, KeyAlgorithmFamily.CompositeMLDsa, Password);
+    }
+
+
     [Test]
     public async Task LoadKey_ReadsACompositeKeyFromEveryFormat()
     {
@@ -307,6 +353,34 @@ public class CertificateLoaderKeyTests
 
     private static CertificateKey Load(string pem, string? password = null, KeyAlgorithmFamily? family = null)
         => new CertificateLoader().AddPem(pem, password).LoadKey(family);
+
+
+    private static async Task AssertEncryptsWithTheDefaults(CertificateKey original, KeyAlgorithmFamily family, string password)
+    {
+        var pem = original.ExportEncryptedPkcs8PrivateKeyPem(password);
+        var fields = PemEncoding.Find(pem);
+
+        await Assert.That(pem[fields.Label]).IsEqualTo("ENCRYPTED PRIVATE KEY");
+
+        //EncryptedPrivateKeyInfo naming PBES2, whose parameters are RFC 8018's PBKDF2 then the cipher
+        var algorithm = new AsnReader(Convert.FromBase64String(pem[fields.Base64Data]), AsnEncodingRules.DER)
+            .ReadSequence().ReadSequence();
+        await Assert.That(algorithm.ReadObjectIdentifier()).IsEqualTo("1.2.840.113549.1.5.13");
+        var pbes2 = algorithm.ReadSequence();
+        var kdf = pbes2.ReadSequence();
+        await Assert.That(kdf.ReadObjectIdentifier()).IsEqualTo("1.2.840.113549.1.5.12");
+        var pbkdf2 = kdf.ReadSequence();
+        pbkdf2.ReadOctetString();
+        await Assert.That((int)pbkdf2.ReadInteger()).IsEqualTo(600_000);
+        if (pbkdf2.PeekTag().HasSameClassAndValue(Asn1Tag.Integer)) {
+            pbkdf2.ReadInteger();
+        }
+        await Assert.That(pbkdf2.ReadSequence().ReadObjectIdentifier()).IsEqualTo("1.2.840.113549.2.9"); //HMAC-SHA256
+        await Assert.That(pbes2.ReadSequence().ReadObjectIdentifier()).IsEqualTo("2.16.840.1.101.3.4.1.42"); //AES-256-CBC
+
+        using var loaded = Load(pem, password, family);
+        await Assert.That(loaded.ExportPkcs8PrivateKey()).IsEquivalentTo(original.ExportPkcs8PrivateKey(), CollectionOrdering.Matching);
+    }
 
 
     private static async Task AssertLoadsFromEveryFormat(CertificateKey original, KeyAlgorithmFamily family, KeyAlgorithmFamily? asked)
