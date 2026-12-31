@@ -9,8 +9,9 @@ projects.
 All code uses the root namespace `FluentCertificates` regardless of which package it is in.
 
 `Extensions` holds extension methods and the builders they return. Types shared between packages go in
-`Common`. `Loader` holds `CertificateLoader`, the certificate sources and their filter and result types.
-`Finder` holds `CertificateFinder`, depends on `Loader`, and forwards the types that moved there.
+`Common`. `Loader` holds `CertificateLoader`, `CertificateQuery`, the certificate sources and their filter and
+result types. `Finder` is a compatibility package: it holds the obsolete `CertificateFinder` adapter over
+`Loader`, which has no logic of its own, and forwards the types that moved there.
 
 A task starts from a root type the caller can construct, such as `CertificateBuilder`. Extension methods act
 on an object the caller already holds. Do not add new static loaders or factories.

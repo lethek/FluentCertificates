@@ -16,8 +16,8 @@ This project is published in several NuGet packages:
 * [FluentCertificates.Common](https://www.nuget.org/packages/FluentCertificates.Common): Types shared by the other packages, including `CertificateKey`, `KeyAlgorithm`, `SignatureAlgorithm`, `CertificateSigningRequest`, `CertificateRevocationList`, `X500NameComparer` and `Oids`.
 * [FluentCertificates.Builder](https://www.nuget.org/packages/FluentCertificates.Builder): Provides `CertificateBuilder` for building certificates, plus `X509CrlBuilder` and `X500NameBuilder`. [Examples below](#certificatebuilder-examples)
 * [FluentCertificates.Extensions](https://www.nuget.org/packages/FluentCertificates.Extensions): Provides extension methods for .NET's certificate, chain and key types, including `Export()` and `BuildChain()`. [Examples below](#exporting-certificates)
-* [FluentCertificates.Finder](https://www.nuget.org/packages/FluentCertificates.Finder): Provides `CertificateFinder` for finding certificates across X509Stores, directories, certificates you already hold, and sources of your own. [Examples below](#certificatefinder-examples)
-* [FluentCertificates.Loader](https://www.nuget.org/packages/FluentCertificates.Loader): Provides `CertificateLoader` for loading certificates, keys, certificate signing requests and certificate revocation lists from files, PEM text and bytes. [Examples below](#certificateloader-examples)
+* [FluentCertificates.Loader](https://www.nuget.org/packages/FluentCertificates.Loader): Provides `CertificateLoader` for loading certificates, keys, certificate signing requests and certificate revocation lists from files, PEM text and bytes, and for finding certificates across X509Stores, directories, certificates you already hold, and sources of your own. [Examples below](#certificateloader-examples)
+* [FluentCertificates.Finder](https://www.nuget.org/packages/FluentCertificates.Finder): A compatibility package holding the obsolete `CertificateFinder`, which the next release removes. [How to move](#moving-from-certificatefinder)
 
 Documentation is incomplete. More examples can be found in the project's [unit tests](https://github.com/lethek/FluentCertificates/tree/main/tests).
 
@@ -819,10 +819,10 @@ using var cert = new CertificateBuilder().SetSubject(b => b.SetCommonName("Examp
 using var key = cert.GetPrivateKey();
 ```
 
-Certificates the library returns to you are always yours. Nothing in `CertificateFinder` or the export
+Certificates the library returns to you are always yours. Nothing in a certificate search or the export
 path disposes a certificate you can still reach.
 
-`CertificateFinder` does dispose certificates you can't reach: ones it loaded from a store or a file and
+A search does dispose certificates you can't reach: ones it loaded from a store or a file and
 then discarded, because a `Where` rejected them or because a terminal counted them without handing them
 back. You
 never see those, and nothing else could release them. Certificates you supplied yourself, through
@@ -956,302 +956,17 @@ leafCert.Export().AddChain([rootCert, midCert]).AsCert().ToByteArray();
 
 ---
 
-## CertificateFinder examples
-
-`CertificateFinder` requires the [FluentCertificates.Finder](https://www.nuget.org/packages/FluentCertificates.Finder) package and is found under the `FluentCertificates` namespace.
-
-`CertificateFinder` searches certificate stores, directories and certificates you already hold, and
-returns the ones that match. Like the other builders it is immutable, so every `Add*` and `Where` call
-returns a new finder and leaves the original alone.
-
-### Choosing where to search
-
-|Method|Searches|
-|---|---|
-|`AddCommonStores()`|`My`, `CA` and `Root` for `CurrentUser`, plus `My`, `CA`, `Root` and `WebHosting` for `LocalMachine`|
-|`AddStore(...)`, `AddStores(...)`|An `X509Store`, or a store name and `StoreLocation`|
-|`AddDirectory(dir, recurse)`, `AddDirectories(...)`|`.crt`, `.cer`, `.der`, `.pem`, `.ca-bundle`, `.pfx`, `.p12`, `.pkcs12`, `.p7b` and `.p7c` files|
-|`AddCertificates(...)`|Certificates you already hold in memory|
-|`AddSource(...)`, `AddSources(...)`|A source of your own, covered at the end of this section|
-
-```csharp
-var finder = new CertificateFinder()
-    .AddCommonStores()
-    .AddDirectory("/etc/ssl/certs", recurse: true)
-    .AddCertificates(alreadyLoaded);
-```
-
-The same source added twice is searched once. Searching a directory's top level and searching its whole
-tree are different searches, so adding both runs both.
-
-A `searchPattern` narrows a directory by file name, and is the one filter that saves work: a file it
-excludes is never opened or parsed. Everything else you can ask about a certificate needs the file read
-first. The pattern narrows the supported extensions rather than widening them, so `*.txt` finds nothing.
-
-```csharp
-var finder = new CertificateFinder().AddDirectory("/etc/ssl/certs", searchPattern: "ca-*.pem");
-```
-
-Every file is read by what it actually holds rather than by what its name or its PEM labels promised, and
-`CertificateFinder` reads the same certificate files as `CertificateLoader`. PEM or DER, a single certificate,
-several, a PKCS#7 bundle or a PFX: every combination is read under any of those names, because all of them turn
-up under each in practice. Private keys and anything else that is not certificate material are passed over. A
-damaged certificate is not, so the whole file is skipped and reaches `OnLoadFailure`.
-
-The name still decides one thing. A file called `.pem` or `.ca-bundle` may legitimately hold no
-certificates, so an empty one is not reported. Under the other extensions an empty result means the
-file is not what it claims, and it reaches `OnLoadFailure`.
-
-Pass a `password` to read password-protected PKCS#12 files. One password covers the directory, and a
-file it does not open is skipped like any other unreadable file.
-
-```csharp
-var finder = new CertificateFinder().AddDirectory("/opt/deploy/certs", password: pfxPassword);
-```
-
-PKCS#12 files are loaded with `X509KeyStorageFlags.DefaultKeySet`. Pass `keyStorageFlags` to choose other
-flags, as a Windows service may need to:
-
-```csharp
-var finder = new CertificateFinder().AddDirectory(
-    "/opt/deploy/certs",
-    password: pfxPassword,
-    keyStorageFlags: X509KeyStorageFlags.MachineKeySet);
-```
-
-On Windows, with `PersistKeySet`, each search leaves a stored key behind for every PKCS#12 key it loads, including
-those of certificates that don't match and are disposed. Flags the platform rejects make every PKCS#12 file
-be skipped, like one the password does not open.
-
-A source that is not there contributes nothing rather than failing the search: a store that does not
-exist, a directory that does not exist, a directory or subdirectory that cannot be read, and a file that
-cannot be parsed are all skipped. To see what a directory search skipped, give the source a handler:
-
-```csharp
-var certs = new CertificateDirectorySource("/etc/ssl/certs", recurse: true) {
-    OnLoadFailure = (path, ex) => logger.LogWarning(ex, "Skipped {Path}", path)
-};
-
-var finder = new CertificateFinder().AddSource(certs);
-```
-
-`RemoveSource(...)`, `RemoveSources(...)` and `ClearSources()` narrow a finder that is already
-configured. Sources compare by value, so you remove one by describing it rather than by holding on to
-the instance you added.
-
-```csharp
-var withoutDirectories = finder.RemoveSources(x => x.Kind == "Directory");
-```
-
-### Narrowing the search
-
-`Where` hands your predicate to every source, so a source able to answer it natively can, and one that
-cannot applies it itself. Both LINQ forms bind to it:
-
-```csharp
-finder.Where(x => x.Certificate.Subject.Contains("example.com"));
-from x in finder where x.Certificate.HasPrivateKey select x.Certificate;
-```
-
-`Any`, `All`, `First`, `FirstOrDefault`, `Last`, `LastOrDefault`, `Single`, `SingleOrDefault` and `Count`
-take a predicate the same way, and stop as soon as they can: `FirstOrDefault` reads no further than the
-source holding the first match.
-
-Two things filter after collation instead, which is still correct and only costs work:
-
-- Any other LINQ operator, `Select`, `OrderBy` and `Take` included. Once you call one, a later `Where` is
-  ordinary LINQ over the results already gathered.
-- A predicate held in a `Func<>` variable rather than written inline, since only an inline lambda becomes
-  an expression tree.
-
-`Last` and `LastOrDefault` read sources newest-added first. Which certificate is last *within* a source
-is unspecified, because neither a directory listing nor a store enumeration promises an order.
-
-### Searching asynchronously
-
-`AsAsyncEnumerable` returns the same results in the same order, reads files asynchronously, and takes a
-`CancellationToken`, so a recursive scan over a large tree can be abandoned.
-
-```csharp
-await foreach (var result in finder.AsAsyncEnumerable(cancellationToken)) {
-    Console.WriteLine(result.Certificate.Subject);
-}
-```
-
-Every predicate-taking method above has an `Async` counterpart: `AnyAsync`, `AllAsync`, `FirstAsync`,
-`FirstOrDefaultAsync`, `LastAsync`, `LastOrDefaultAsync`, `SingleAsync`, `SingleOrDefaultAsync` and
-`CountAsync`, each taking an optional `CancellationToken`.
-
-```csharp
-var count = await finder.CountAsync(x => x.Certificate.HasPrivateKey, cancellationToken);
-```
-
-Prefer these to async LINQ over `AsAsyncEnumerable`. A terminal that matches certificates without
-returning them has to dispose them, and only these do.
-
-The finder is not itself an `IAsyncEnumerable<T>`, which is why `AsAsyncEnumerable` is a method. A type
-implementing both sequence interfaces makes every LINQ operator ambiguous on .NET 10, where
-`System.Linq.AsyncEnumerable` is part of the framework, so `finder.Select(...)` and
-`from x in finder select x` would stop compiling. EF Core's `DbSet<T>` dropped `IAsyncEnumerable<T>` in
-version 6 over the same ambiguity and offers `AsAsyncEnumerable` in its place.
-
-### Reading a result
-
-Each result carries the `Certificate`, the `Source` that produced it, and a `Location` naming it within
-that source: a full file path, or a store's location and name.
-
-Results are never deduplicated, because where a certificate was found is part of the answer. The same
-certificate in `CurrentUser\My` and `LocalMachine\My` is two results, and a file two overlapping
-directory sources both reach is reported by each. To collapse them:
-
-```csharp
-finder.DistinctBy(r => (r.Certificate.Thumbprint, r.Source.Kind, r.Location));
-```
-
-Certificates the finder hands you are yours to dispose. Ones it loaded and then discarded it disposes
-itself, and ones you supplied through `AddCertificates` it never touches. See
-[Key ownership and disposal](#key-ownership-and-disposal).
-
-### Find a specific certificate by thumbprint
-
-```csharp
-const string thumbprint = "622A2B8374D9BBE3969B91EDBC8F5152783AFC78";
-
-var result = new CertificateFinder()
-    .AddCommonStores()
-    .FirstOrDefault(x => x.Certificate.Thumbprint.Equals(thumbprint, StringComparison.OrdinalIgnoreCase));
-```
-
-The `result.Certificate` from a store or directory source is a new instance that you dispose, while one from
-`AddCertificates` is your own instance and stays yours. See
-[Key ownership and disposal](#key-ownership-and-disposal).
-
-### Find a valid certificate with matching subject, giving preference to included private keys
-
-Both predicates go to the sources. The ordering runs afterwards, over the results that matched.
-
-```csharp
-var subject = new X500NameBuilder()
-    .SetOrganization("My Org")
-    .SetCountry("AU")
-    .SetCommonName("fake.domain");
-
-var cert = new CertificateFinder()
-    .AddCommonStores()
-    .Where(x => x.Certificate.IsValidNow())
-    .Where(x => subject.EquivalentTo(x.Certificate.SubjectName, X500NameComparer.ValuesAnyOrder))
-    .OrderBy(x => !x.Certificate.HasPrivateKey) //Ensure certs with private keys are listed before those without
-    .Select(x => x.Certificate)
-    .FirstOrDefault();
-```
-
-### Find certificates by subject or issuer name
-
-`WhereSubjectMatches` and `WhereIssuerMatches` narrow the search by name, using one of the
-`X500NameComparer` members or any other `IEqualityComparer<X500DistinguishedName>`. See [Comparing names](#comparing-names) for the built-in
-comparers and what each of them disregards.
-
-```csharp
-var issued = new CertificateFinder()
-    .AddCommonStores()
-    .WhereIssuerMatches(ca.SubjectName)
-    .ToList();
-
-//Loosen it to match names that differ only in case, spacing or Unicode spelling
-var alsoMisspelled = new CertificateFinder()
-    .AddCommonStores()
-    .WhereIssuerMatches(ca.SubjectName, X500NameComparer.Folded)
-    .ToList();
-```
-
-Both default to `X500NameComparer.Values`, which disregards how the characters were encoded but nothing
-else, and answers the same on every runtime.
-
-### Find a certificate whose private key can actually sign
-
-`HasPrivateKey` only reports that the certificate carries metadata naming a key. Picking an issuer on
-that basis can select one whose key container was deleted, whose key ACL excludes you, or whose token
-is absent, and the failure then surfaces much later as `CryptographicException: Keyset does not exist`
-from somewhere unrelated. `CanSign()` resolves the key instead, so the dud is rejected at selection
-time:
-
-```csharp
-var ca = new CertificateFinder()
-    .AddCommonStores()
-    .Where(x => subject.EquivalentTo(x.Certificate.SubjectName, X500NameComparer.ValuesAnyOrder))
-    .Select(x => x.Certificate)
-    .FirstOrDefault(x => x.CanSign());
-```
-
-It reaches the key store, so it costs far more than the property read it replaces. Narrow by subject or
-thumbprint first and apply it last, as above.
-
-### Advanced: write your own source
-
-Derive from `AbstractCertificateSource` and hand it to `AddSource`. Two members are required: `Kind`,
-a label for your source type, and `Enumerate`, which produces the candidates as `CertificateBatch`es. A
-batch is one group of certificates your source loads at once, such as a file, paired with the `Location`
-identifying where they came from.
-
-```csharp
-public sealed record EnvironmentCertificateSource(string Prefix) : AbstractCertificateSource
-{
-    public override string Kind => "Environment";
-
-    protected override IEnumerable<CertificateBatch> Enumerate(CertificateFilter filter)
-        => Variables().Select(name => new CertificateBatch(Load(name), name));
-
-    private IEnumerable<string> Variables()
-        => Environment.GetEnvironmentVariables()
-            .Keys.Cast<string>()
-            .Where(name => name.StartsWith(Prefix, StringComparison.Ordinal))
-            .Order();
-
-    private IEnumerable<X509Certificate2> Load(string name)
-    {
-        var pem = new X509Certificate2Collection();
-        pem.ImportFromPem(Environment.GetEnvironmentVariable(name) ?? "");
-        return pem;
-    }
-}
-
-var result = new CertificateFinder()
-    .AddSource(new EnvironmentCertificateSource("TLS_CERT_"))
-    .FirstOrDefault(x => x.Certificate.IsValidNow());
-```
-
-`Enumerate` receives the `CertificateFilter` the caller built with `Where`. Apply as much of it as your
-source can answer cheaply and ignore the rest: **returning more than matches is always correct, and
-returning less never is.** The finder applies the filter in full afterwards, so a source that pushes
-nothing down still gives the right answer and only costs speed. To translate a predicate into a native
-query, read `filter.Predicates`, each of which carries the expression tree and a delegate compiled once.
-
-Yielding a batch hands its certificates to the finder. The ones that match reach the caller, and every
-other one is passed to `Release`, including the ones behind a caller who stopped reading at the first
-match. Batches are pulled one at a time, so a source that yields a batch per file only ever loads as far
-as the caller reads. Keep nothing of your own between batches and your source cannot leak.
-
-The members you can override:
-
-|Member|Why|
-|---|---|
-|`Release(CertificateFinderResult)`|What happens to a certificate the caller never receives. Disposes it by default, which is right for a source that loads certificates. Override it to a no-op for a source passing through certificates someone else owns.|
-|`EnumerateDescending(CertificateFilter)`|Produces the same batches in reverse order. Each batch is read back to front for you, so reverse the order they come in and nothing else. Return `null`, the default, if your source cannot go backwards. Implementing it lets `Last` and `LastOrDefault` stop at the first match from the end instead of reading everything.|
-|`EnumerateAsync(CertificateFilter, CancellationToken)`|Only worth overriding if your source has real asynchronous work, such as reading files or calling a service. By default it wraps `Enumerate`, so a source implementing the synchronous members alone is already usable from `AsAsyncEnumerable` and already cancellable. `EnumerateDescendingAsync` pairs with it the same way.|
-|`Kind`|Required, but free-form. Callers group and deduplicate results on it.|
-
-`AbstractCertificateSource` is an `abstract record`, so your source is a record too. Records compare by
-value, and the finder deduplicates sources on that, so two sources describing the same thing are
-searched once.
-
----
-
 ## CertificateLoader examples
 
 `CertificateLoader` requires the [FluentCertificates.Loader](https://www.nuget.org/packages/FluentCertificates.Loader) package and is found under the `FluentCertificates` namespace.
 
-`CertificateLoader` reads the files, text or bytes you name. Like the other builders it is immutable. Add one or
-more inputs, then call a load method. Nothing is read until then.
+`CertificateLoader` is where reading certificates starts. It loads from files, text and bytes you name, and searches
+certificate stores, directories, certificates you already hold and sources of your own. Like the other builders it is
+immutable, so every `Add*` call returns a new loader and leaves the original alone. Nothing is read until you call a
+load method or run a search.
+
+For now the two halves are separate. The load methods read what `AddFile`, `AddPem` and `AddData` add.
+[`FindCertificates()`](#search-for-certificates) searches every other source.
 
 |Method|Adds|
 |---|---|
@@ -1378,6 +1093,322 @@ Some private keys have to be converted first, and the error says how:
 - RSA and ECDSA keys in OpenSSH's format.
 
 Ed25519 keys cannot be loaded in any format.
+
+### Search for certificates
+
+`FindCertificates()` returns every certificate its sources hold, or the ones that match what you ask for.
+
+#### Choosing where to search
+
+|Method|Searches|
+|---|---|
+|`AddCommonStores()`|`My`, `CA` and `Root` for `CurrentUser`, plus `My`, `CA`, `Root` and `WebHosting` for `LocalMachine`|
+|`AddStore(...)`, `AddStores(...)`|An `X509Store`, or a store name and `StoreLocation`|
+|`AddDirectory(dir, recurse)`, `AddDirectories(...)`|`.crt`, `.cer`, `.der`, `.pem`, `.ca-bundle`, `.pfx`, `.p12`, `.pkcs12`, `.p7b` and `.p7c` files|
+|`AddCertificates(...)`|Certificates you already hold in memory|
+|`AddSource(...)`, `AddSources(...)`|A source of your own, [covered below](#advanced-write-your-own-source)|
+
+```csharp
+var loader = new CertificateLoader()
+    .AddCommonStores()
+    .AddDirectory("/etc/ssl/certs", recurse: true)
+    .AddCertificates(alreadyLoaded);
+
+var query = loader.FindCertificates();
+```
+
+`FindCertificates()` returns a `CertificateQuery` over the sources the loader holds at that moment. Nothing is read
+until you enumerate it or call a method such as `First`. `loader.Sources` lists the sources in the order added.
+
+The same source added twice is searched once. Searching a directory's top level and searching its whole
+tree are different searches, so adding both runs both.
+
+A `searchPattern` narrows a directory by file name, and is the one filter that saves work: a file it
+excludes is never opened or parsed. Everything else you can ask about a certificate needs the file read
+first. The pattern narrows the supported extensions rather than widening them, so `*.txt` finds nothing.
+
+```csharp
+var loader = new CertificateLoader().AddDirectory("/etc/ssl/certs", searchPattern: "ca-*.pem");
+```
+
+Every file is read by what it actually holds rather than by what its name or its PEM labels promised, and
+a search reads the same certificate files as the load methods. PEM or DER, a single certificate,
+several, a PKCS#7 bundle or a PFX: every combination is read under any of those names, because all of them turn
+up under each in practice. Private keys and anything else that is not certificate material are passed over. A
+damaged certificate is not, so the whole file is skipped and reaches `OnLoadFailure`.
+
+The name still decides one thing. A file called `.pem` or `.ca-bundle` may legitimately hold no
+certificates, so an empty one is not reported. Under the other extensions an empty result means the
+file is not what it claims, and it reaches `OnLoadFailure`.
+
+Pass a `password` to read password-protected PKCS#12 files. One password covers the directory, and a
+file it does not open is skipped like any other unreadable file.
+
+```csharp
+var loader = new CertificateLoader().AddDirectory("/opt/deploy/certs", password: pfxPassword);
+```
+
+PKCS#12 files are loaded with `X509KeyStorageFlags.DefaultKeySet`. Pass `keyStorageFlags` to choose other
+flags, as a Windows service may need to:
+
+```csharp
+var loader = new CertificateLoader().AddDirectory(
+    "/opt/deploy/certs",
+    password: pfxPassword,
+    keyStorageFlags: X509KeyStorageFlags.MachineKeySet);
+```
+
+On Windows, with `PersistKeySet`, each search leaves a stored key behind for every PKCS#12 key it loads, including
+those of certificates that don't match and are disposed. Flags the platform rejects make every PKCS#12 file
+be skipped, like one the password does not open.
+
+A source that is not there contributes nothing rather than failing the search: a store that does not
+exist, a directory that does not exist, a directory or subdirectory that cannot be read, and a file that
+cannot be parsed are all skipped. To see what a directory search skipped, give the source a handler:
+
+```csharp
+var certs = new CertificateDirectorySource("/etc/ssl/certs", recurse: true) {
+    OnLoadFailure = (path, ex) => logger.LogWarning(ex, "Skipped {Path}", path)
+};
+
+var loader = new CertificateLoader().AddSource(certs);
+```
+
+`RemoveSource(...)`, `RemoveSources(...)` and `ClearSources()` narrow a loader that is already
+configured. Sources compare by value, so you remove one by describing it rather than by holding on to
+the instance you added.
+
+```csharp
+var withoutDirectories = loader.RemoveSources(x => x.Kind == "Directory");
+```
+
+#### Narrowing the search
+
+`Where` hands your predicate to every source, so a source able to answer it natively can, and one that
+cannot applies it itself. Both LINQ forms bind to it:
+
+```csharp
+query.Where(x => x.Certificate.Subject.Contains("example.com"));
+from x in query where x.Certificate.HasPrivateKey select x.Certificate;
+```
+
+`Any`, `All`, `First`, `FirstOrDefault`, `Last`, `LastOrDefault`, `Single`, `SingleOrDefault` and `Count`
+take a predicate the same way, and stop as soon as they can: `FirstOrDefault` reads no further than the
+source holding the first match.
+
+Two things filter after collation instead, which is still correct and only costs work:
+
+- Any other LINQ operator, `Select`, `OrderBy` and `Take` included. Once you call one, a later `Where` is
+  ordinary LINQ over the results already gathered.
+- A predicate held in a `Func<>` variable rather than written inline, since only an inline lambda becomes
+  an expression tree.
+
+`Last` and `LastOrDefault` read sources newest-added first. Which certificate is last *within* a source
+is unspecified, because neither a directory listing nor a store enumeration promises an order.
+
+#### Searching asynchronously
+
+`AsAsyncEnumerable` returns the same results in the same order, reads files asynchronously, and takes a
+`CancellationToken`, so a recursive scan over a large tree can be abandoned.
+
+```csharp
+await foreach (var result in query.AsAsyncEnumerable(cancellationToken)) {
+    Console.WriteLine(result.Certificate.Subject);
+}
+```
+
+Every predicate-taking method above has an `Async` counterpart: `AnyAsync`, `AllAsync`, `FirstAsync`,
+`FirstOrDefaultAsync`, `LastAsync`, `LastOrDefaultAsync`, `SingleAsync`, `SingleOrDefaultAsync` and
+`CountAsync`, each taking an optional `CancellationToken`.
+
+```csharp
+var count = await query.CountAsync(x => x.Certificate.HasPrivateKey, cancellationToken);
+```
+
+Prefer these to async LINQ over `AsAsyncEnumerable`. A terminal that matches certificates without
+returning them has to dispose them, and only these do.
+
+The query is not itself an `IAsyncEnumerable<T>`, which is why `AsAsyncEnumerable` is a method. A type
+implementing both sequence interfaces makes every LINQ operator ambiguous on .NET 10, where
+`System.Linq.AsyncEnumerable` is part of the framework, so `query.Select(...)` and
+`from x in query select x` would stop compiling. EF Core's `DbSet<T>` dropped `IAsyncEnumerable<T>` in
+version 6 over the same ambiguity and offers `AsAsyncEnumerable` in its place.
+
+#### Reading a result
+
+Each result carries the `Certificate`, the `Source` that produced it, and a `Location` naming it within
+that source: a full file path, or a store's location and name.
+
+Results are never deduplicated, because where a certificate was found is part of the answer. The same
+certificate in `CurrentUser\My` and `LocalMachine\My` is two results, and a file two overlapping
+directory sources both reach is reported by each. To collapse them:
+
+```csharp
+query.DistinctBy(r => (r.Certificate.Thumbprint, r.Source.Kind, r.Location));
+```
+
+Certificates a search hands you are yours to dispose. Ones it loaded and then discarded it disposes
+itself, and ones you supplied through `AddCertificates` it never touches. See
+[Key ownership and disposal](#key-ownership-and-disposal).
+
+#### Find a specific certificate by thumbprint
+
+```csharp
+const string thumbprint = "622A2B8374D9BBE3969B91EDBC8F5152783AFC78";
+
+var result = new CertificateLoader()
+    .AddCommonStores()
+    .FindCertificates()
+    .FirstOrDefault(x => x.Certificate.Thumbprint.Equals(thumbprint, StringComparison.OrdinalIgnoreCase));
+```
+
+The `result.Certificate` from a store or directory source is a new instance that you dispose, while one from
+`AddCertificates` is your own instance and stays yours. See
+[Key ownership and disposal](#key-ownership-and-disposal).
+
+#### Find a valid certificate with matching subject, giving preference to included private keys
+
+Both predicates go to the sources. The ordering runs afterwards, over the results that matched.
+
+```csharp
+var subject = new X500NameBuilder()
+    .SetOrganization("My Org")
+    .SetCountry("AU")
+    .SetCommonName("fake.domain");
+
+var cert = new CertificateLoader()
+    .AddCommonStores()
+    .FindCertificates()
+    .Where(x => x.Certificate.IsValidNow())
+    .Where(x => subject.EquivalentTo(x.Certificate.SubjectName, X500NameComparer.ValuesAnyOrder))
+    .OrderBy(x => !x.Certificate.HasPrivateKey) //Ensure certs with private keys are listed before those without
+    .Select(x => x.Certificate)
+    .FirstOrDefault();
+```
+
+#### Find certificates by subject or issuer name
+
+`WhereSubjectMatches` and `WhereIssuerMatches` narrow the search by name, using one of the
+`X500NameComparer` members or any other `IEqualityComparer<X500DistinguishedName>`. See [Comparing names](#comparing-names) for the built-in
+comparers and what each of them disregards.
+
+```csharp
+var issued = new CertificateLoader()
+    .AddCommonStores()
+    .FindCertificates()
+    .WhereIssuerMatches(ca.SubjectName)
+    .ToList();
+
+//Loosen it to match names that differ only in case, spacing or Unicode spelling
+var alsoMisspelled = new CertificateLoader()
+    .AddCommonStores()
+    .FindCertificates()
+    .WhereIssuerMatches(ca.SubjectName, X500NameComparer.Folded)
+    .ToList();
+```
+
+Both default to `X500NameComparer.Values`, which disregards how the characters were encoded but nothing
+else, and answers the same on every runtime.
+
+#### Find a certificate whose private key can actually sign
+
+`HasPrivateKey` only reports that the certificate carries metadata naming a key. Picking an issuer on
+that basis can select one whose key container was deleted, whose key ACL excludes you, or whose token
+is absent, and the failure then surfaces much later as `CryptographicException: Keyset does not exist`
+from somewhere unrelated. `CanSign()` resolves the key instead, so the dud is rejected at selection
+time:
+
+```csharp
+var ca = new CertificateLoader()
+    .AddCommonStores()
+    .FindCertificates()
+    .Where(x => subject.EquivalentTo(x.Certificate.SubjectName, X500NameComparer.ValuesAnyOrder))
+    .Select(x => x.Certificate)
+    .FirstOrDefault(x => x.CanSign());
+```
+
+It reaches the key store, so it costs far more than the property read it replaces. Narrow by subject or
+thumbprint first and apply it last, as above.
+
+#### Advanced: write your own source
+
+Derive from `AbstractCertificateSource` and hand it to `AddSource`. Two members are required: `Kind`,
+a label for your source type, and `Enumerate`, which produces the candidates as `CertificateBatch`es. A
+batch is one group of certificates your source loads at once, such as a file, paired with the `Location`
+identifying where they came from.
+
+```csharp
+public sealed record EnvironmentCertificateSource(string Prefix) : AbstractCertificateSource
+{
+    public override string Kind => "Environment";
+
+    protected override IEnumerable<CertificateBatch> Enumerate(CertificateFilter filter)
+        => Variables().Select(name => new CertificateBatch(Load(name), name));
+
+    private IEnumerable<string> Variables()
+        => Environment.GetEnvironmentVariables()
+            .Keys.Cast<string>()
+            .Where(name => name.StartsWith(Prefix, StringComparison.Ordinal))
+            .Order();
+
+    private IEnumerable<X509Certificate2> Load(string name)
+    {
+        var pem = new X509Certificate2Collection();
+        pem.ImportFromPem(Environment.GetEnvironmentVariable(name) ?? "");
+        return pem;
+    }
+}
+
+var result = new CertificateLoader()
+    .AddSource(new EnvironmentCertificateSource("TLS_CERT_"))
+    .FindCertificates()
+    .FirstOrDefault(x => x.Certificate.IsValidNow());
+```
+
+`Enumerate` receives the `CertificateFilter` the caller built with `Where`. Apply as much of it as your
+source can answer cheaply and ignore the rest: **returning more than matches is always correct, and
+returning less never is.** `AbstractCertificateSource` applies the filter in full afterwards, so a source that pushes
+nothing down still gives the right answer and only costs speed. To translate a predicate into a native
+query, read `filter.Predicates`, each of which carries the expression tree and a delegate compiled once.
+
+Yielding a batch hands its certificates over. The ones that match reach the caller, and every
+other one is passed to `Release`, including the ones behind a caller who stopped reading at the first
+match. Batches are pulled one at a time, so a source that yields a batch per file only ever loads as far
+as the caller reads. Keep nothing of your own between batches and your source cannot leak.
+
+The members you can override:
+
+|Member|Why|
+|---|---|
+|`Release(CertificateFinderResult)`|What happens to a certificate the caller never receives. Disposes it by default, which is right for a source that loads certificates. Override it to a no-op for a source passing through certificates someone else owns.|
+|`EnumerateDescending(CertificateFilter)`|Produces the same batches in reverse order. Each batch is read back to front for you, so reverse the order they come in and nothing else. Return `null`, the default, if your source cannot go backwards. Implementing it lets `Last` and `LastOrDefault` stop at the first match from the end instead of reading everything.|
+|`EnumerateAsync(CertificateFilter, CancellationToken)`|Only worth overriding if your source has real asynchronous work, such as reading files or calling a service. By default it wraps `Enumerate`, so a source implementing the synchronous members alone is already usable from `AsAsyncEnumerable` and already cancellable. `EnumerateDescendingAsync` pairs with it the same way.|
+|`Kind`|Required, but free-form. Callers group and deduplicate results on it.|
+
+`AbstractCertificateSource` is an `abstract record`, so your source is a record too. Records compare by
+value, and a search deduplicates sources on that, so two sources describing the same thing are
+searched once.
+
+### Moving from CertificateFinder
+
+`CertificateFinder` is obsolete, and the next release removes the `FluentCertificates.Finder` package. Reference
+`FluentCertificates.Loader` instead, then:
+
+- Replace `new CertificateFinder()` with `new CertificateLoader()`. Every method that adds, removes or clears sources
+  keeps its name.
+- Call `FindCertificates()` before `Where`, the name matchers, the terminals, `AsAsyncEnumerable` or enumeration.
+  `Filter` is now on the query it returns.
+- Replace `with { Sources = x }` with `ClearSources().AddSources(x)`.
+
+Result, source and filter types keep their names.
+
+```csharp
+//Before
+var before = new CertificateFinder().AddCommonStores().FirstOrDefault(x => x.Certificate.HasPrivateKey);
+
+//After
+var after = new CertificateLoader().AddCommonStores().FindCertificates().FirstOrDefault(x => x.Certificate.HasPrivateKey);
+```
 
 ---
 

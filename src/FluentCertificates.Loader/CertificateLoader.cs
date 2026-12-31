@@ -7,12 +7,18 @@ namespace FluentCertificates;
 
 /// <summary>
 /// An immutable fluent API for loading certificates, keys, certificate signing requests and certificate
-/// revocation lists from files, PEM text and bytes.
+/// revocation lists from files, PEM text and bytes, and for searching stores, directories, certificates you
+/// already hold and custom sources.
 /// </summary>
 /// <remarks>
 /// <para>
 /// Add the inputs, then call a load method. Nothing is read until then, and each call reads the inputs again.
 /// The format of an input is worked out from its content, so a wrong file extension or PEM label does not matter.
+/// </para>
+/// <para>
+/// Stores, directories, held certificates and custom sources are searched with <see cref="FindCertificates"/>.
+/// The load methods read only the inputs added with <c>AddFile</c>, <c>AddPem</c> and <c>AddData</c>, and a search
+/// does not read those.
 /// </para>
 /// <para>
 /// Every load method throws if there is an input in which nothing is recognised, even when the others hold what was

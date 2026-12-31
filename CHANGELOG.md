@@ -15,7 +15,7 @@ release rather than record it as it happened.
 
 ### Added
 
-- `CertificateLoader`, in the new `FluentCertificates.Loader` package, which loads certificates, keys, certificate signing requests and certificate revocation lists from files, PEM text and bytes.
+- `CertificateLoader`, in the new `FluentCertificates.Loader` package, which loads certificates, keys, certificate signing requests and certificate revocation lists from files, PEM text and bytes, and searches stores, directories, held certificates and custom sources.
 - `CertificateKey.HasPrivateKey`.
 
 ### Changed
@@ -26,6 +26,10 @@ release rather than record it as it happened.
 - `CertificateFinder` skips and reports a file holding a damaged certificate block, in place of passing over the block.
 - **Breaking:** `CertificateBuilder.KeyStorageFlags` is nullable, and an explicit `DefaultKeySet` is applied in place of being ignored.
 - **Breaking:** `CertificateKey`, `KeyAlgorithm`, `KeyAlgorithmFamily`, `SignatureAlgorithm`, `CertificateSigningRequest`, `CertificateRevocationList`, `RevokedCertificate`, `CrlDistributionPoint` and `CrlCoverage` move to the `FluentCertificates.Common` package.
+
+### Deprecated
+
+- `CertificateFinder` and the `FluentCertificates.Finder` package, replaced by `CertificateLoader`.
 
 ### Removed
 
