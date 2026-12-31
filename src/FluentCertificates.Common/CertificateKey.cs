@@ -92,7 +92,8 @@ public sealed class CertificateKey : IDisposable
     /// </summary>
     /// <remarks>
     /// An RSA key that will not export and may only decrypt still reports <see langword="true"/>, because
-    /// holding a private key is all that is checked.
+    /// holding a private key is all that is checked. It is <see langword="true"/> for a DSA private key, although
+    /// <see cref="SignData"/> does not sign with DSA.
     /// </remarks>
 #pragma warning disable FLUENTCERT001 // Classifying a family is not use of the experimental surface
     public bool CanSign
@@ -225,6 +226,107 @@ public sealed class CertificateKey : IDisposable
 #endif
             _ => throw new NotSupportedException($"Cannot attach a private key of type {_key.GetType()} to a certificate")
         };
+    }
+
+
+    /// <summary>
+    /// Signs data with the private key. ECDSA, RSA and the post-quantum signing families can sign.
+    /// </summary>
+    /// <param name="data">The data to sign, which is not hashed beforehand.</param>
+    /// <param name="hashAlgorithm">For ECDSA and RSA, the hash to sign with. The default is SHA-384.</param>
+    /// <param name="padding">For RSA, the signature padding. The default is PKCS#1 v1.5.</param>
+    /// <param name="signatureFormat">For ECDSA, the signature format. The default is IEEE P1363.</param>
+    /// <returns>The signature.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown when an argument is given which the key's family has no use for.</exception>
+    /// <exception cref="NotSupportedException">Thrown for an ECDH, ML-KEM or DSA key.</exception>
+    /// <exception cref="CryptographicException">Thrown when this holds a public key, or the key cannot sign.</exception>
+    public byte[] SignData(
+        byte[] data,
+        HashAlgorithmName? hashAlgorithm = null,
+        RSASignaturePadding? padding = null,
+        DSASignatureFormat? signatureFormat = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ThrowIfCannotSignWith(hashAlgorithm, padding, signatureFormat);
+        return _key switch {
+            ECDsa key => key.SignData(data, hashAlgorithm ?? DefaultSigningHash, signatureFormat ?? DefaultSignatureFormat),
+            RSA key => key.SignData(data, hashAlgorithm ?? DefaultSigningHash, padding ?? RSASignaturePadding.Pkcs1),
+#if NET10_0_OR_GREATER
+#pragma warning disable SYSLIB5006
+            MLDsa key => key.SignData(data),
+            SlhDsa key => key.SignData(data),
+            CompositeMLDsa key => key.SignData(data),
+#pragma warning restore SYSLIB5006
+#endif
+            _ => throw new NotSupportedException($"Cannot sign with a key of type {_key.GetType()}")
+        };
+    }
+
+
+    /// <summary>
+    /// Verifies a signature over data, with either a public or a private key.
+    /// </summary>
+    /// <param name="data">The data which was signed.</param>
+    /// <param name="signature">The signature to check.</param>
+    /// <param name="hashAlgorithm">For ECDSA and RSA, the hash which was signed with. The default is SHA-384.</param>
+    /// <param name="padding">For RSA, the signature padding. The default is PKCS#1 v1.5.</param>
+    /// <param name="signatureFormat">For ECDSA, the signature format. The default is IEEE P1363.</param>
+    /// <returns><see langword="false"/> when the signature is wrong or malformed.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// Thrown when <paramref name="data"/> or <paramref name="signature"/> is <see langword="null"/>.
+    /// </exception>
+    /// <exception cref="ArgumentException">Thrown when an argument is given which the key's family has no use for.</exception>
+    /// <exception cref="NotSupportedException">Thrown for an ECDH, ML-KEM or DSA key.</exception>
+    public bool VerifyData(
+        byte[] data,
+        byte[] signature,
+        HashAlgorithmName? hashAlgorithm = null,
+        RSASignaturePadding? padding = null,
+        DSASignatureFormat? signatureFormat = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(signature);
+        ThrowIfCannotSignWith(hashAlgorithm, padding, signatureFormat);
+        return _key switch {
+            ECDsa key => key.VerifyData(data, signature, hashAlgorithm ?? DefaultSigningHash, signatureFormat ?? DefaultSignatureFormat),
+            RSA key => key.VerifyData(data, signature, hashAlgorithm ?? DefaultSigningHash, padding ?? RSASignaturePadding.Pkcs1),
+#if NET10_0_OR_GREATER
+#pragma warning disable SYSLIB5006
+            MLDsa key => key.VerifyData(data, signature),
+            SlhDsa key => key.VerifyData(data, signature),
+            CompositeMLDsa key => key.VerifyData(data, signature),
+#pragma warning restore SYSLIB5006
+#endif
+            _ => throw new NotSupportedException($"Cannot verify with a key of type {_key.GetType()}")
+        };
+    }
+
+
+    private static HashAlgorithmName DefaultSigningHash => HashAlgorithmName.SHA384;
+
+    private static DSASignatureFormat DefaultSignatureFormat => DSASignatureFormat.IeeeP1363FixedFieldConcatenation;
+
+
+    /// <summary>Refuses a family which does not sign here, then any choice the family has no use for.</summary>
+    private void ThrowIfCannotSignWith(HashAlgorithmName? hashAlgorithm, RSASignaturePadding? padding, DSASignatureFormat? signatureFormat)
+    {
+#pragma warning disable CS0618 // Type or member is obsolete
+        if (!IsSigningFamily || Family == KeyAlgorithmFamily.Dsa) {
+#pragma warning restore CS0618
+            throw new NotSupportedException($"Signing and verifying data is not supported for {Family} keys");
+        }
+        if (hashAlgorithm != null && Family is not (KeyAlgorithmFamily.ECDsa or KeyAlgorithmFamily.Rsa)) {
+            throw new ArgumentException($"A {Family} key takes no hash algorithm", nameof(hashAlgorithm));
+        }
+        if (padding != null && Family != KeyAlgorithmFamily.Rsa) {
+            throw new ArgumentException($"A {Family} key takes no signature padding", nameof(padding));
+        }
+        if (signatureFormat != null && Family != KeyAlgorithmFamily.ECDsa) {
+            throw new ArgumentException($"A {Family} key takes no signature format", nameof(signatureFormat));
+        }
     }
 
 

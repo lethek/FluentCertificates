@@ -447,6 +447,18 @@ var protectedPem = key.ExportEncryptedPkcs8PrivateKeyPem(
     new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 100_000));
 ```
 
+A `CertificateKey` also signs and verifies data, with one call for ECDSA, RSA and every post-quantum signing family.
+Verifying needs only a public key, and a wrong or malformed signature returns `false`.
+
+```csharp
+byte[] signature = key.SignData(data);
+bool valid = key.VerifyData(data, signature);
+```
+
+ECDSA and RSA use SHA-384 unless you name another `hashAlgorithm`. ECDSA signatures are IEEE P1363 unless you
+name a `signatureFormat`, and RSA padding is PKCS#1 v1.5 unless you name a `padding`. Naming a choice the key's
+family lacks throws `ArgumentException`. ECDH, ML-KEM and DSA keys throw `NotSupportedException`.
+
 The `ToPrivateKeyPemString` and `ExportAsPrivateKeyPem` extension methods in
 [AsymmetricAlgorithm extension methods](#asymmetricalgorithm-extension-methods) take an `AsymmetricAlgorithm`, so
 they cannot export a post-quantum key. Use the methods above. `AsMLDsa`, `AsSlhDsa`, `AsMLKem`,
