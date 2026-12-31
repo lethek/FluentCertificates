@@ -294,6 +294,29 @@ public class CertificateLoaderHeldKeyTests
     }
 
 
+    [Test]
+    public async Task AHeldEcKeyThatCannotBeExported_AndCannotAttachToAKeyAgreementCertificate_IsNotSupported()
+    {
+        using var ca = new CertificateBuilder()
+            .SetSubject(x => x.SetCommonName("ca"))
+            .SetUsage(CertificateUsage.CA)
+            .SetKeyAlgorithm(KeyAlgorithm.ECDsa())
+            .Create();
+        using var ecdsa = new NonExportableEcdsa();
+        using var ecdh = ECDiffieHellman.Create(ecdsa.Inner.ExportParameters(true));
+        using var cert = new CertificateBuilder()
+            .SetSubject(x => x.SetCommonName("agreement"))
+            .SetKeyPair(new CertificateKey(ecdh))
+            .AddExtension(new X509KeyUsageExtension(X509KeyUsageFlags.KeyAgreement, true))
+            .SetIssuer(ca)
+            .Create();
+        using var held = new CertificateKey(ecdsa);
+        var loader = new CertificateLoader().AddKeys(held).AddData(cert.RawData);
+
+        await Assert.That(() => loader.LoadCertificate()).Throws<NotSupportedException>().WithMessageMatching("*cannot be exported*");
+    }
+
+
     private static CertificateLoader AddKeys(CertificateLoader loader, string keySource, params CertificateKey[] keys)
         => keySource == "held"
             ? loader.AddKeys(keys)
@@ -313,6 +336,32 @@ public class CertificateLoaderHeldKeyTests
 
     internal static byte[] RawPoint(ECParameters parameters)
         => [4, .. parameters.Q.X!, .. parameters.Q.Y!];
+
+
+    private sealed class NonExportableEcdsa : ECDsa
+    {
+        internal ECDsa Inner { get; } = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+        public override ECParameters ExportParameters(bool includePrivateParameters)
+            => includePrivateParameters ? throw new CryptographicException("Not exportable") : Inner.ExportParameters(false);
+
+        public override ECParameters ExportExplicitParameters(bool includePrivateParameters)
+            => includePrivateParameters ? throw new CryptographicException("Not exportable") : Inner.ExportExplicitParameters(false);
+
+        public override byte[] SignHash(byte[] hash)
+            => Inner.SignHash(hash);
+
+        public override bool VerifyHash(byte[] hash, byte[] signature)
+            => Inner.VerifyHash(hash, signature);
+
+        public override int KeySize => Inner.KeySize;
+
+        protected override void Dispose(bool disposing)
+        {
+            Inner.Dispose();
+            base.Dispose(disposing);
+        }
+    }
 
 
     private sealed class NonExportableRsa : RSA

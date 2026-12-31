@@ -226,7 +226,8 @@ internal sealed class CertificateSet : IDisposable
     {
         try {
             return held.CopyToCertificate(bare);
-        } catch (CryptographicException ex) {
+        } catch (Exception ex) when (ex is CryptographicException or ArgumentException) {
+            //An ArgumentException is an ECDSA key refused for a certificate which only agrees keys, or the reverse
             throw new NotSupportedException(
                 $"The {key.Describe()} cannot be exported, and this platform cannot attach it as it is: {ex.Message}", ex);
         }
