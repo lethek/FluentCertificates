@@ -1003,7 +1003,8 @@ file is not what it claims, and it reaches `OnLoadFailure`.
 
 A file called `.pfx`, `.p12` or `.pkcs12` is not recognised by content, and goes straight to the PKCS#12 loader.
 
-Pass a `password` to read password-protected PKCS#12 files. One password covers the directory, and a file it does not open is skipped like any other unreadable file.
+Pass a `password` to read password-protected PKCS#12 files. One password covers the directory, and a
+file it does not open is skipped like any other unreadable file.
 
 ```csharp
 var finder = new CertificateFinder().AddDirectory("/opt/deploy/certs", password: pfxPassword);
