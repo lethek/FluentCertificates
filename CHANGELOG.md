@@ -19,6 +19,7 @@ release rather than record it as it happened.
 - `CertificateKey.HasPrivateKey`.
 - `CertificateKey.ExportEncryptedPkcs8PrivateKeyPem(password)`, which uses the library's default encryption settings.
 - `CertificateKey.ExportSubjectPublicKeyInfoPem`.
+- `CertificateKey.SignData` and `VerifyData`.
 - `CertificateDirectorySource.Extensions`, which replaces the file extensions a directory reads.
 
 ### Changed
