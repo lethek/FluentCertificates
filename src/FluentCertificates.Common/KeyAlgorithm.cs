@@ -1,6 +1,8 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 
+using FluentCertificates.Internals;
+
 using ECCurveType = System.Security.Cryptography.ECCurve;
 
 
@@ -353,6 +355,80 @@ public sealed record KeyAlgorithm
     /// </para>
     /// </remarks>
     public bool IsSupported => !IsPostQuantum || PostQuantumSupport.IsSupported(this);
+
+
+    /// <summary>Generates a new private key of this algorithm.</summary>
+    /// <remarks>
+    /// This asks only whether the key can be generated, so it succeeds for some algorithms whose
+    /// <see cref="IsSupported"/> is <see langword="false"/> because no certificate can be built from them.
+    /// </remarks>
+    /// <returns>A new <see cref="CertificateKey"/>, which the caller owns and should dispose.</returns>
+    /// <exception cref="CryptographicException">Thrown when the key size is invalid.</exception>
+    /// <exception cref="PlatformNotSupportedException">Thrown when the platform lacks the algorithm or curve.</exception>
+    public CertificateKey GenerateKey()
+    {
+#if !NET10_0_OR_GREATER
+        if (IsPostQuantum) {
+            PostQuantumSupport.ThrowIfUnsupported(this);
+        }
+#endif
+
+        try {
+            return CreateKey();
+
+        } catch (CryptographicException ex) when (IsEllipticCurve || IsPostQuantum) {
+            //A missing curve or parameter set can be reported this way, as a bad RSA or DSA key size also is
+            throw new PlatformNotSupportedException($"{Name} cannot be generated on this platform.", ex);
+        }
+    }
+
+
+    /// <summary>Generates the key for <see cref="GenerateKey"/>, leaving the platform's own exceptions as they are.</summary>
+    internal CertificateKey CreateKey()
+    {
+#if NET10_0_OR_GREATER
+#pragma warning disable SYSLIB5006
+#pragma warning disable FLUENTCERT001 // The caller named the family when it obtained this instance
+        switch (Family) {
+            case KeyAlgorithmFamily.MLDsa:
+                return new CertificateKey(MLDsa.GenerateKey(PostQuantumSupport.GetMLDsaAlgorithmFor(this)));
+            case KeyAlgorithmFamily.SlhDsa:
+                return new CertificateKey(SlhDsa.GenerateKey(PostQuantumSupport.GetSlhDsaAlgorithmFor(this)));
+            case KeyAlgorithmFamily.CompositeMLDsa:
+                return new CertificateKey(CompositeMLDsa.GenerateKey(PostQuantumSupport.GetCompositeAlgorithmFor(this)));
+            case KeyAlgorithmFamily.MLKem:
+                return new CertificateKey(MLKem.GenerateKey(PostQuantumSupport.GetMLKemAlgorithmFor(this)));
+        }
+#pragma warning restore FLUENTCERT001
+#pragma warning restore SYSLIB5006
+#endif
+
+        return new CertificateKey(Family switch {
+            KeyAlgorithmFamily.ECDsa => System.Security.Cryptography.ECDsa.Create(Curve!.Value),
+            KeyAlgorithmFamily.ECDiffieHellman => System.Security.Cryptography.ECDiffieHellman.Create(Curve!.Value),
+            KeyAlgorithmFamily.Rsa => System.Security.Cryptography.RSA.Create(KeyLength!.Value),
+#pragma warning disable CS0618 // Type or member is obsolete
+            KeyAlgorithmFamily.Dsa => System.Security.Cryptography.DSA.Create(KeyLength!.Value),
+#pragma warning restore CS0618 // Type or member is obsolete
+            //Unreachable, so no test kills this: ThrowIfUnsupported rejects a post-quantum family the
+            //target framework cannot generate, and the switch above takes the ones it can
+            _ => throw new InvalidOperationException($"Unsupported {nameof(KeyAlgorithm)}: {Name}")
+        });
+    }
+
+
+    /// <summary>Reads a public key of this algorithm held as raw bytes.</summary>
+    /// <param name="data">
+    /// For an elliptic-curve algorithm, the uncompressed point (0x04, X, Y). For ML-DSA, the encoded public key.
+    /// </param>
+    /// <returns>A new public key, owned by the caller.</returns>
+    /// <exception cref="CryptographicException">The bytes are not a public key of this algorithm.</exception>
+    /// <exception cref="NotSupportedException">
+    /// The family has no raw form. Thrown as a <see cref="PlatformNotSupportedException"/> when this platform or target
+    /// framework cannot read the key.
+    /// </exception>
+    public CertificateKey ImportRawPublicKey(ReadOnlySpan<byte> data)
+        => RawKeys.ImportPublicKey(this, data);
 
 
     /// <summary>Returns the algorithm's <see cref="Name"/>.</summary>

@@ -7,7 +7,7 @@ namespace FluentCertificates;
 /// <summary>
 /// An immutable fluent API for loading certificates, keys, certificate signing requests and certificate
 /// revocation lists from files, PEM text, bytes and directories, and for searching those, stores, certificates you
-/// already hold and custom sources.
+/// already hold and custom sources. Keys you hold and raw public keys can be added too.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -79,6 +79,56 @@ public sealed partial record CertificateLoader
     {
         ArgumentNullException.ThrowIfNull(data);
         return AddSource(new CertificateDataSource(data, password, GetNextNumber<CertificateDataSource>(x => x.Number)));
+    }
+
+
+    /// <summary>
+    /// Adds keys the caller holds, public or private, each as a named source. The loader never disposes them.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A private key is attached to its certificate like one from a file. <see cref="LoadKey(KeyAlgorithmFamily?)"/> and
+    /// <see cref="LoadPrivateKey(KeyAlgorithmFamily?)"/> return a new instance, and throw
+    /// <see cref="NotSupportedException"/> for a key that cannot be exported.
+    /// </para>
+    /// <para>
+    /// A key that cannot be exported is attached as it is, where the platform allows that, and otherwise the certificate
+    /// load throws <see cref="NotSupportedException"/>. The key storage flags do not apply to it.
+    /// </para>
+    /// </remarks>
+    /// <param name="keys">The keys.</param>
+    /// <returns>A new <see cref="CertificateLoader"/> with the keys added.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="keys"/> or one of them is null.</exception>
+    public CertificateLoader AddKeys(params IEnumerable<CertificateKey> keys)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        var loader = this;
+        foreach (var key in keys) {
+            ArgumentNullException.ThrowIfNull(key, nameof(keys));
+            loader = loader.AddSource(new CertificateKeySource(key, loader.GetNextNumber<CertificateKeySource>(x => x.Number)));
+        }
+        return loader;
+    }
+
+
+    /// <summary>
+    /// Adds a public key held as raw bytes, read as <see cref="KeyAlgorithm.ImportRawPublicKey"/> reads it.
+    /// </summary>
+    /// <remarks>
+    /// The array is not copied, so keep it unchanged until the last load method or search has run. Certificate methods
+    /// pass over the key.
+    /// </remarks>
+    /// <param name="data">The uncompressed point of an elliptic-curve key, or an ML-DSA public key.</param>
+    /// <param name="algorithm">The algorithm the bytes are read as.</param>
+    /// <returns>A new <see cref="CertificateLoader"/> with the key added.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="data"/> or <paramref name="algorithm"/> is null.</exception>
+    /// <exception cref="NotSupportedException">The family has no raw form.</exception>
+    public CertificateLoader AddRawPublicKey(byte[] data, KeyAlgorithm algorithm)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(algorithm);
+        RawKeys.ThrowIfNoRawForm(algorithm);
+        return AddSource(new CertificateRawPublicKeySource(data, algorithm, GetNextNumber<CertificateRawPublicKeySource>(x => x.Number)));
     }
 
 

@@ -165,13 +165,16 @@ public sealed partial record CertificateLoader
     /// can differ between the two. One holding no certificate, such as a signing request, yields nothing.
     /// </para>
     /// <para>
-    /// A private key found in any file, PEM text, data or directory is attached to its certificate found in any of
-    /// them, and one that belongs to no certificate is passed over. No such key is attached to a certificate from a
-    /// store, held certificates or a custom source. <see cref="SetKeyStorageFlags"/> says how a key is stored.
+    /// A private key from any source is attached to its certificate from any source, and one that belongs to no
+    /// certificate is passed over. <see cref="SetKeyStorageFlags"/> says how a key is stored.
     /// </para>
     /// <para>
-    /// The keys are gathered when the search reaches the first of those sources. So every file is read for keys before
-    /// the first result from a file, and encrypted keys are decrypted again on each search.
+    /// A certificate from held certificates or a custom source that gets a key is a copy, which the caller owns. See
+    /// <see cref="CertificateFinderResult.Certificate"/>.
+    /// </para>
+    /// <para>
+    /// The keys are gathered when the search reaches the first certificate that may need one. So every file is read for
+    /// keys before that result, and encrypted keys are decrypted again on each search.
     /// </para>
     /// </remarks>
     /// <returns>A query over the sources this loader holds now.</returns>

@@ -255,6 +255,17 @@ using var cert = new CertificateBuilder()
 A key supplied through `SetKeyPair` already carries its own parameters and takes precedence over
 anything set here.
 
+`GenerateKey()` makes a key without building a certificate. It returns a `CertificateKey` which you own and
+should dispose. It throws `CryptographicException` for an invalid key size, and
+`PlatformNotSupportedException` if the platform lacks the algorithm or curve. Some keys generate even though
+`IsSupported` is `false`, because no certificate can be built from them.
+
+```csharp
+using var key = KeyAlgorithm.ECDsa(ECCurve.NamedCurves.nistP256).GenerateKey();
+
+var pem = key.ExportPkcs8PrivateKeyPem();
+```
+
 ### Choose a hash algorithm, RSA padding, serial number and key storage
 
 Four settings shape how a certificate is signed and what comes back. None of them changes what the
@@ -435,9 +446,14 @@ The key can be exported without reaching through to the .NET type underneath:
 |Method|Returns|
 |---|---|
 |`ExportSubjectPublicKeyInfo()`|The public key as DER.|
+|`ExportSubjectPublicKeyInfoPem()`|The public key as PEM.|
+|`ExportRawPublicKey()`|The uncompressed point of an elliptic-curve key, or an ML-DSA public key.|
+|`ExportRawPrivateKey()`|The private scalar of an elliptic-curve key.|
+|`GetKeyAlgorithm()`|The `KeyAlgorithm`, including the curve, RSA size or parameter set.|
 |`ExportPkcs8PrivateKey()`|The private key as unencrypted DER.|
 |`ExportPkcs8PrivateKeyPem()`|The private key as unencrypted PEM.|
-|`ExportEncryptedPkcs8PrivateKeyPem(password, parameters)`|The private key as password-protected PEM.|
+|`ExportEncryptedPkcs8PrivateKeyPem(password)`|The private key as password-protected PEM, using AES-256-CBC, SHA-256 and 600,000 iterations.|
+|`ExportEncryptedPkcs8PrivateKeyPem(password, parameters)`|The private key as password-protected PEM, with your settings.|
 
 ```csharp
 var pem = key.ExportPkcs8PrivateKeyPem();
@@ -446,6 +462,18 @@ var protectedPem = key.ExportEncryptedPkcs8PrivateKeyPem(
     "hunter2",
     new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 100_000));
 ```
+
+A `CertificateKey` also signs and verifies data, with one call for ECDSA, RSA and every post-quantum signing family.
+Verifying needs only a public key, and a wrong or malformed signature returns `false`.
+
+```csharp
+byte[] signature = key.SignData(data);
+bool valid = key.VerifyData(data, signature);
+```
+
+ECDSA and RSA use SHA-384 unless you name another `hashAlgorithm`. ECDSA signatures are IEEE P1363 unless you
+name a `signatureFormat`, and RSA padding is PKCS#1 v1.5 unless you name a `padding`. Naming a choice the key's
+family lacks throws `ArgumentException`. ECDH, ML-KEM and DSA keys throw `NotSupportedException`.
 
 The `ToPrivateKeyPemString` and `ExportAsPrivateKeyPem` extension methods in
 [AsymmetricAlgorithm extension methods](#asymmetricalgorithm-extension-methods) take an `AsymmetricAlgorithm`, so
@@ -975,6 +1003,8 @@ them too.
 |`AddPem(text, password?)`|PEM text.|
 |`AddData(bytes, password?)`|Bytes, whether binary or PEM text. The array is not copied, so keep it unchanged until you have loaded or searched.|
 |`AddDirectory(dir, ...)`, `AddDirectories(...)`|The certificate, key, CSR and CRL files of a directory. See [Loading from a directory](#loading-from-a-directory).|
+|`AddKeys(keys)`|Keys you hold as `CertificateKey`s, public or private. The loader never disposes them.|
+|`AddRawPublicKey(bytes, algorithm)`|A public key held as raw bytes, as `KeyAlgorithm.ImportRawPublicKey` reads it.|
 |`AddStore(...)`, `AddCertificates(...)`, `AddSource(...)`|Sources that hold certificates only. See [Loading from stores and your own certificates](#loading-from-stores-and-your-own-certificates).|
 
 The format is worked out from the content, so a wrong file extension or PEM label does not matter. Each password
@@ -1020,7 +1050,7 @@ using var exportable = new CertificateLoader()
 
 `SetKeyStorageFlags` applies to every certificate's private key, from a PFX or not. A directory can be given flags of
 its own, which apply to the keys it supplies. A store or held copy of a certificate that already has its private key is
-the one used, so neither a key from a file nor these flags apply to it. `EphemeralKeySet` keeps the key in memory. On other platforms the key stays
+the one used, so neither a key from another source nor these flags apply to it. `EphemeralKeySet` keeps the key in memory. On other platforms the key stays
 in memory by default.
 
 ### Loading from a directory
@@ -1052,12 +1082,12 @@ using var cert = new CertificateLoader()
     .LoadCertificateWithPrivateKey();
 ```
 
-A certificate that already has a private key counts as having one. No key from a file, PEM text, data or a directory is
-attached to these certificates, unless one of those holds the certificate too. A store or a source usually holds several
+A private key from any source is attached to its certificate from any of these. A certificate that already has a private
+key keeps it. A store or a source usually holds several
 certificates, so [`FindCertificates()`](#search-for-certificates) is often the better choice.
 
-What you get back is always yours to dispose. A certificate from `AddCertificates` or a custom source is returned as a
-copy, and yours are never disposed. A missing store yields nothing.
+What a load returns is always yours to dispose. A certificate from `AddCertificates` or a custom source is returned as
+a copy, and yours are never disposed or changed. Stores are not written to. A missing store yields nothing.
 
 The key, CSR and CRL load methods pass these sources over.
 
@@ -1093,6 +1123,18 @@ using var postQuantum = loader.LoadKey(KeyAlgorithmFamily.MLDsa);
 ```
 
 Elliptic-curve keys are read as ECDSA unless you ask for `KeyAlgorithmFamily.ECDiffieHellman`.
+
+A key you already hold, or a public key held as raw bytes, is added as a source too:
+
+```csharp
+//Attach a generated key to the certificate a CA sent back for it
+using var issued = new CertificateLoader().AddKeys(myKey).AddPem(certificatePem).LoadCertificateWithPrivateKey();
+
+using var push = new CertificateLoader().AddRawPublicKey(point, KeyAlgorithm.ECDsa(ECCurve.NamedCurves.nistP256)).LoadKey();
+```
+
+A held key that cannot be exported, such as one in a hardware token, is attached as it is where the platform allows.
+Otherwise the load throws `NotSupportedException`, as `LoadKey` does when it cannot copy one.
 
 ### Load a CSR or CRL
 
@@ -1170,10 +1212,12 @@ A file, PEM text and bytes must be readable, as they must for a load. A search, 
 that is missing, holds nothing recognised, needs a password, holds a damaged block or holds a private key the platform
 cannot import. With several such sources, which error comes first can differ between the two.
 
-A search attaches a private key found in any file or directory to its certificate found in any file or directory, as a
-load does. No such key is attached to a certificate from a store, from `AddCertificates` or from a source of your own.
-To do this, a search reads every file-based source (the files, PEM text, bytes and directories) for keys before its
-first file result, and decrypts encrypted keys on each search.
+A search attaches a private key from any source to its certificate from any source, as a load does. To do this, it
+reads every file, PEM text, data, directory and key source before the first result that may need a key, and decrypts
+encrypted keys on each search.
+
+Where a key is attached to a certificate from `AddCertificates` or a source of your own, the result is a copy, which you
+own and should dispose. Yours is left as it was. A result with no key attached is your own instance.
 
 Sources that compare as equal are read once, by a search or a load. A path spelled two ways, two copies of the same
 bytes, or two calls to `AddCertificates` make two sources. Searching a directory's top level and searching its whole

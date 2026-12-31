@@ -3,12 +3,13 @@ using System.Security.Cryptography.X509Certificates;
 namespace FluentCertificates.Internals;
 
 /// <summary>
-/// The private keys held by the files and directories of one search, gathered when the first of them is reached.
-/// Disposing this clears them.
+/// The private keys of one search, gathered from its named sources and directories when the first certificate that
+/// may need one is reached. Disposing this clears them.
 /// </summary>
 internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources, X509KeyStorageFlags? flags) : IDisposable
 {
     private readonly List<AbstractCertificateSource> _sources = sources.Where(x => x is INamedSource or CertificateDirectorySource).Distinct().ToList();
+    private readonly HashSet<AbstractCertificateSource> _searched = [..sources];
     private readonly Dictionary<CertificateDirectorySource, List<LoaderInput>> _files = [];
     private readonly Dictionary<LoaderInput, List<Content>> _unopened = [];
     private readonly Dictionary<INamedSource, LoaderContents> _named = [];
@@ -32,7 +33,15 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
     }
 
 
-    /// <summary>Reads every file and directory for its private keys, the first time only.</summary>
+    /// <summary>
+    /// Whether a source is one of those searched, rather than one inside another, whose certificates the outer one
+    /// attaches keys to.
+    /// </summary>
+    internal bool Searches(AbstractCertificateSource source)
+        => _searched.Contains(source);
+
+
+    /// <summary>Reads every named source and directory for its private keys, the first time only.</summary>
     internal void Gather()
     {
         if (_gathered) {
@@ -96,18 +105,32 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
     /// Gives a certificate the private key found for it, if there is one and it has none. Takes ownership of the
     /// certificate and returns the one to use.
     /// </summary>
-    internal X509Certificate2 AttachKey(X509Certificate2 cert)
+    internal X509Certificate2 ReplaceWithKeyedCopy(X509Certificate2 cert)
+    {
+        if (CopyWithFoundKey(cert) is not { } copy) {
+            return cert;
+        }
+        cert.Dispose();
+        return copy;
+    }
+
+
+    /// <summary>
+    /// Copies a certificate with the private key found for it, leaving the one given as it was.
+    /// </summary>
+    /// <returns>The copy, or null if it has a key already or none was found for it.</returns>
+    internal X509Certificate2? CopyWithFoundKey(X509Certificate2 cert)
     {
         if (cert.HasPrivateKey || _keys.IsEmpty) {
-            return cert;
+            return null;
         }
         var publicKey = cert.GetPublicKey();
         while (_keys.Find(publicKey) is { } match) {
             if (OpenPfxOf(match.Key.Input)) {
-                return CertificateSet.AttachKey(match.Key, cert, flags) ?? cert;
+                return CertificateSet.AttachKey(match.Key, cert, flags);
             }
         }
-        return cert;
+        return null;
     }
 
 
@@ -214,5 +237,6 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
         _named.Clear();
         //So that a filter kept after its search counts as belonging to none
         _sources.Clear();
+        _searched.Clear();
     }
 }

@@ -19,11 +19,17 @@ public sealed partial record CertificateLoader
     /// <para>
     /// A PFX supplies its private keys only. They never enter a key store, so they can always be exported.
     /// </para>
+    /// <para>
+    /// A key added with <c>AddKeys</c> is returned as a new instance, which throws <see cref="NotSupportedException"/>
+    /// if it cannot be exported.
+    /// </para>
     /// </remarks>
     /// <param name="family">
     /// The family of key to load, or <see langword="null"/> to take it from the key. Keys of other families are passed
     /// over. Elliptic-curve keys are read as <see cref="KeyAlgorithmFamily.ECDsa"/> unless
-    /// <see cref="KeyAlgorithmFamily.ECDiffieHellman"/> is given.
+    /// <see cref="KeyAlgorithmFamily.ECDiffieHellman"/> is given. With no family, the key is
+    /// <see cref="KeyAlgorithmFamily.ECDiffieHellman"/> if any matching source says it is, as a held key or a raw
+    /// public key can.
     /// </param>
     /// <returns>A new key, owned by the caller.</returns>
     /// <exception cref="InvalidOperationException">No source was added.</exception>
@@ -101,7 +107,7 @@ public sealed partial record CertificateLoader
             });
 
             var matches = keys.Where(x => family is null || KeyImporter.IsOfFamily(x.Candidate, family.Value)).ToList();
-            var found = matches.Exists(x => x.Candidate.IsPrivate || !mustBePrivate);
+            var found = matches.Exists(x => x.IsPrivate || !mustBePrivate);
             var wanted = mustBePrivate ? "a private key" : "a key";
             if (!found && (family is null || keys.Count == 0)) {
                 throw contents.CreateNotFoundException(wanted);
@@ -124,7 +130,7 @@ public sealed partial record CertificateLoader
     {
         var found = MatchableKey.ReadAll(item, publicKeys).ConvertAll(x => x.Key);
         keys.AddRange(found);
-        return item.Input.GetFailureUnlessWanted(item.Contents, found.Exists(x => x.Candidate.IsPrivate || !mustBePrivate));
+        return item.Input.GetFailureUnlessWanted(item.Contents, found.Exists(x => x.IsPrivate || !mustBePrivate));
     }
 
 
@@ -132,8 +138,14 @@ public sealed partial record CertificateLoader
     private static CertificateKey ImportOne(List<InputKey> matches, KeyAlgorithmFamily? family)
     {
         //Settled before importing, as a key this platform cannot import would otherwise hide the real mistake
-        if (matches.Select(x => x.Candidate.Family).Distinct().Count() > 1) {
+        //An elliptic-curve key does not say what it is for, so a source that does decides for the rest
+        var families = matches.Select(x => x.Candidate.Family)
+            .Select(x => x == KeyAlgorithmFamily.ECDiffieHellman ? KeyAlgorithmFamily.ECDsa : x);
+        if (families.Distinct().Count() > 1) {
             throw CreateUnrelatedException(matches);
+        }
+        if (matches.Exists(x => x.Candidate.Family == KeyAlgorithmFamily.ECDiffieHellman)) {
+            family ??= KeyAlgorithmFamily.ECDiffieHellman;
         }
 
         var imported = new List<CertificateKey>();

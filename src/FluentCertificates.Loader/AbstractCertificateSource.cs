@@ -1,5 +1,7 @@
 ﻿using System.Runtime.CompilerServices;
 
+using FluentCertificates.Internals;
+
 namespace FluentCertificates;
 
 /// <summary>
@@ -10,7 +12,8 @@ namespace FluentCertificates;
 /// <remarks>
 /// <see cref="Find"/> applies the filter in full, so <see cref="Enumerate"/> may push down as much or as
 /// little of it as the source can. Every certificate in a yielded batch reaches either the caller or
-/// <see cref="Release"/>, so a source holding nothing of its own between batches cannot leak.
+/// <see cref="Release"/>, so a source holding nothing of its own between batches cannot leak. Where a search attaches
+/// a private key, the caller gets a copy and the original goes to <see cref="Release"/>.
 /// </remarks>
 public abstract record AbstractCertificateSource
 {
@@ -126,14 +129,14 @@ public abstract record AbstractCertificateSource
         try {
             foreach (var result in Find(filter)) {
                 if (last is not null) {
-                    Release(last);
+                    last.Discard();
                 }
                 last = result;
             }
         } catch {
             //The match being held never reaches the caller now, so this is the last chance to release it
             if (last is not null) {
-                Release(last);
+                last.Discard();
             }
             throw;
         }
@@ -193,14 +196,14 @@ public abstract record AbstractCertificateSource
         try {
             await foreach (var result in FindAsync(filter, cancellationToken).ConfigureAwait(false)) {
                 if (last is not null) {
-                    Release(last);
+                    last.Discard();
                 }
                 last = result;
             }
         } catch {
             //Cancelling is the ordinary way to get here
             if (last is not null) {
-                Release(last);
+                last.Discard();
             }
             throw;
         }
@@ -222,10 +225,15 @@ public abstract record AbstractCertificateSource
             var handedOver = false;
             try {
                 for (; next < batch.Certificates.Count; next++) {
-                    batch.AttachPrivateKey(GetIndex(batch, next, descending));
+                    var index = GetIndex(batch, next, descending);
+                    batch.AttachPrivateKey(index);
+                    if (GetSearchKeys(batch, index, filter) is { } keys) {
+                        keys.Gather();
+                        ReplaceInBatchWithKeyedCopy(batch, index, keys);
+                    }
                     var result = Project(batch, next, descending);
                     if (!filter.Matches(result)) {
-                        Release(result);
+                        result.Discard();
                         continue;
                     }
                     handedOver = true;
@@ -253,10 +261,15 @@ public abstract record AbstractCertificateSource
                 for (; next < batch.Certificates.Count; next++) {
                     //Per certificate, so cancelling stops part way through a large batch
                     cancellationToken.ThrowIfCancellationRequested();
-                    batch.AttachPrivateKey(GetIndex(batch, next, descending));
+                    var index = GetIndex(batch, next, descending);
+                    batch.AttachPrivateKey(index);
+                    if (GetSearchKeys(batch, index, filter) is { } keys) {
+                        await keys.GatherAsync(cancellationToken).ConfigureAwait(false);
+                        ReplaceInBatchWithKeyedCopy(batch, index, keys);
+                    }
                     var result = Project(batch, next, descending);
                     if (!filter.Matches(result)) {
-                        Release(result);
+                        result.Discard();
                         continue;
                     }
                     handedOver = true;
@@ -278,7 +291,7 @@ public abstract record AbstractCertificateSource
     private void ReleaseRemainder(CertificateBatch batch, int next, bool handedOver, bool descending)
     {
         for (var i = handedOver ? next + 1 : next; i < batch.Certificates.Count; i++) {
-            Release(Project(batch, i, descending));
+            Project(batch, i, descending).Discard();
         }
     }
 
@@ -291,8 +304,38 @@ public abstract record AbstractCertificateSource
         => new() {
             Source = this,
             Location = batch.Location,
-            Certificate = batch.Certificates[GetIndex(batch, position, descending)]
+            Certificate = batch.Certificates[GetIndex(batch, position, descending)],
+            IsCopy = batch.IsCopy(GetIndex(batch, position, descending))
         };
+
+
+    /// <summary>
+    /// The keys to attach one of this source's certificates from, or <see langword="null"/> where there is nothing to
+    /// do: a file or directory attaches its own, and a source inside another leaves it to the outer one.
+    /// </summary>
+    private SearchKeys? GetSearchKeys(CertificateBatch batch, int index, CertificateFilter filter)
+        => batch.KeyAttacher == null && filter.SearchKeys is { } keys && keys.Searches(this)
+            && !batch.Certificates[index].HasPrivateKey
+                ? keys
+                : null;
+
+
+    /// <summary>
+    /// Replaces a certificate with a copy that has its private key, and releases the original, which may be someone
+    /// else's and so is left as it was.
+    /// </summary>
+    private void ReplaceInBatchWithKeyedCopy(CertificateBatch batch, int index, SearchKeys keys)
+    {
+        if (keys.CopyWithFoundKey(batch.Certificates[index]) is { } copy) {
+            var original = new CertificateFinderResult {
+                Source = this,
+                Location = batch.Location,
+                Certificate = batch.Certificates[index]
+            };
+            batch.SetCopy(index, copy);
+            Release(original);
+        }
+    }
 
 
     private static int GetIndex(CertificateBatch batch, int position, bool descending)

@@ -21,7 +21,7 @@ public static class AsymmetricAlgorithmExtensions
         sw.Write(
             String.IsNullOrEmpty(password)
                 ? PemEncoding.Write("PRIVATE KEY", keys.ExportPkcs8PrivateKey())
-                : PemEncoding.Write("ENCRYPTED PRIVATE KEY", keys.ExportEncryptedPkcs8PrivateKey(password, DefaultPbeParameters))
+                : PemEncoding.Write("ENCRYPTED PRIVATE KEY", keys.ExportEncryptedPkcs8PrivateKey(password, CertificateKey.DefaultPbeParameters))
         );
         return sw.ToString();
     }
@@ -114,12 +114,6 @@ public static class AsymmetricAlgorithmExtensions
         => writer.Write(
             password.IsEmpty
                 ? key.ExportPkcs8PrivateKeyPem()
-                : key.ExportEncryptedPkcs8PrivateKeyPem(password, DefaultPbeParameters)
+                : key.ExportEncryptedPkcs8PrivateKeyPem(password)
         );
-
-
-    /// <summary>
-    /// The default parameters for password-based encryption (PBE) when exporting encrypted private keys.
-    /// </summary>
-    private static readonly PbeParameters DefaultPbeParameters = new(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 600_000);
 }

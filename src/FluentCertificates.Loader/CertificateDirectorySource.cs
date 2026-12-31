@@ -200,7 +200,7 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
             yield return new CertificateBatch(
                 Load(file, filter.KeyStorageFlags),
                 FileSystem.Path.GetFullPath(file.Name)
-            ) { KeyAttacher = keys.AttachKey };
+            ) { KeyAttacher = keys.ReplaceWithKeyedCopy };
         }
     }
 
@@ -217,7 +217,7 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
             yield return new CertificateBatch(
                 await LoadAsync(file, filter.KeyStorageFlags, cancellationToken).ConfigureAwait(false),
                 FileSystem.Path.GetFullPath(file.Name)
-            ) { KeyAttacher = keys.AttachKey };
+            ) { KeyAttacher = keys.ReplaceWithKeyedCopy };
         }
     }
 

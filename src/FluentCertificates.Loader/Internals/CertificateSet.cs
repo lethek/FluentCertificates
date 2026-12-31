@@ -49,13 +49,13 @@ internal sealed class CertificateSet : IDisposable
                 throw contents.CreateNotFoundException("a certificate");
             }
             //A store or held certificate may have its own key, or else TakeOne says that none has
-            if (mustHavePrivateKey && !set._keys.Exists(x => x.Candidate.IsPrivate) && set._ring.IsEmpty
+            if (mustHavePrivateKey && !set._keys.Exists(x => x.IsPrivate) && set._ring.IsEmpty
                 && set._certs.TrueForAll(x => x.IsFromFile && !x.Certificate.HasPrivateKey)) {
                 throw contents.CreateNotFoundException("a private key");
             }
             contents.ThrowIfAnyUnrecognised();
             //A named key must belong to a certificate, and a directory's that belongs to none is passed over
-            foreach (var key in set._keys.Where(x => x.Candidate.IsPrivate)) {
+            foreach (var key in set._keys.Where(x => x.IsPrivate)) {
                 set.AddNamed(key);
             }
             set.AssignKeys();
@@ -175,14 +175,8 @@ internal sealed class CertificateSet : IDisposable
     {
         var matchable = MatchableKey.Import(key);
         _ring.AddRange([matchable]);
-        if (_certs.Exists(x => x.IsFromFile && matchable.BelongsTo(x.Certificate))) {
+        if (_certs.Exists(x => matchable.BelongsTo(x.Certificate))) {
             return;
-        }
-        //No file holds it, or the search above would have found it
-        if (_certs.Find(x => matchable.BelongsTo(x.Certificate)) is { } other) {
-            throw new CryptographicException(
-                $"The {key.Describe()} belongs to {other.Certificate.Subject}, which came from a store, held certificates "
-                + "or a custom source. A key is attached only to a certificate from a file, PEM text or data.");
         }
         throw new CryptographicException(
             $"The {key.Describe()} does not belong to any certificate supplied: "
@@ -190,16 +184,16 @@ internal sealed class CertificateSet : IDisposable
     }
 
 
-    /// <summary>Gives each certificate from a file, PEM text or data the private key that belongs to it.</summary>
+    /// <summary>Gives each certificate the private key that belongs to it.</summary>
     private void AssignKeys()
     {
-        foreach (var item in _certs.Where(x => x.IsFromFile)) {
+        foreach (var item in _certs) {
             item.Key = _ring.Find(item.Certificate.GetPublicKey())?.Key;
         }
     }
 
 
-    /// <summary>Copies a certificate with its private key attached, and disposes the one given.</summary>
+    /// <summary>Copies a certificate with its private key attached. The one given stays the caller's to let go of.</summary>
     /// <param name="key">The certificate's private key.</param>
     /// <param name="bare">The certificate without it.</param>
     /// <param name="loaderFlags">How the loader stores keys, which a directory's own flags override.</param>
@@ -211,13 +205,31 @@ internal sealed class CertificateSet : IDisposable
     {
         var flags = key.Input.GetKeyStorageFlags(loaderFlags);
         try {
+            if (key.Held is { } held) {
+                return AttachHeldKey(key, held, bare);
+            }
             using var imported = key.Import(GetKeyFamily(key, bare));
-            var withKey = key.Input.RunAndNameFailure("private key", () => Store(imported.CopyToCertificate(bare), flags));
-            bare.Dispose();
-            return withKey;
+            return key.Input.RunAndNameFailure("private key", () => Store(imported.CopyToCertificate(bare), flags));
         } catch (Exception ex) when (key.Input.SkipsFailures) {
             key.Input.Report(ex);
             return null;
+        }
+    }
+
+
+    /// <summary>
+    /// Attaches the caller's key as it is, where it cannot be exported. The storage flags do not apply, as applying them
+    /// takes an export.
+    /// </summary>
+    /// <exception cref="NotSupportedException">The platform cannot attach a key that it cannot export.</exception>
+    private static X509Certificate2 AttachHeldKey(InputKey key, CertificateKey held, X509Certificate2 bare)
+    {
+        try {
+            return held.CopyToCertificate(bare);
+        } catch (Exception ex) when (ex is CryptographicException or ArgumentException) {
+            //An ArgumentException is an ECDSA key refused for a certificate which only agrees keys, or the reverse
+            throw new NotSupportedException(
+                $"The {key.Describe()} cannot be exported, and this platform cannot attach it as it is: {ex.Message}", ex);
         }
     }
 
@@ -230,7 +242,7 @@ internal sealed class CertificateSet : IDisposable
             return true;
         }
         if (AttachKey(key, item.Certificate, _flags) is { } withKey) {
-            item.Certificate = withKey;
+            item.Replace(withKey);
             return true;
         }
         item.Key = null;
@@ -244,11 +256,11 @@ internal sealed class CertificateSet : IDisposable
     /// </summary>
     private static KeyAlgorithmFamily? GetKeyFamily(InputKey key, X509Certificate2 cert)
     {
-        if (key.Candidate.Family != KeyAlgorithmFamily.ECDsa) {
+        if (key.Candidate.Family is not (KeyAlgorithmFamily.ECDsa or KeyAlgorithmFamily.ECDiffieHellman)) {
             return null;
         }
         using var ecdsa = cert.GetECDsaPublicKey();
-        return ecdsa is null ? KeyAlgorithmFamily.ECDiffieHellman : null;
+        return ecdsa is null ? KeyAlgorithmFamily.ECDiffieHellman : KeyAlgorithmFamily.ECDsa;
     }
 
 
