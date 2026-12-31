@@ -17,12 +17,14 @@ release rather than record it as it happened.
 
 - `CertificateLoader`, in the new `FluentCertificates.Loader` package, which loads certificates, keys, certificate signing requests and certificate revocation lists from files, PEM text, bytes and directories, and searches those, stores, held certificates and custom sources.
 - `CertificateKey.HasPrivateKey`.
+- `CertificateDirectorySource.Extensions`, which replaces the file extensions a directory reads.
 
 ### Changed
 
 - **Breaking:** `CertificateKey.CanSign` is `false` for a public key.
 - **Breaking:** `CertificateFinder.AddDirectory` and `AddDirectories` take a `keyStorageFlags` parameter for loading PKCS#12 files, also available as `CertificateDirectorySource.KeyStorageFlags`, which is null unless set.
 - `CertificateFinder` reads every file by its content, whatever its extension or PEM labels.
+- `CertificateFinder` reads `.key`, `.p8`, `.csr` and `.crl` files.
 - `CertificateFinder` skips and reports a file holding a damaged certificate block, in place of passing over the block.
 - **Breaking:** `CertificateBuilder.KeyStorageFlags` is nullable, and an explicit `DefaultKeySet` is applied in place of being ignored.
 - **Breaking:** `CertificateKey`, `KeyAlgorithm`, `KeyAlgorithmFamily`, `SignatureAlgorithm`, `CertificateSigningRequest`, `CertificateRevocationList`, `RevokedCertificate`, `CrlDistributionPoint` and `CrlCoverage` move to the `FluentCertificates.Common` package.

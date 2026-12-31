@@ -7,5 +7,10 @@ internal enum FileFormat
     Certificates,
 
     /// <summary>An extension that may name a file holding no certificates at all, such as a key.</summary>
-    Pem
+    Pem,
+
+    /// <summary>
+    /// An extension that promises no certificate, but whose file is still reported if nothing in it is recognised.
+    /// </summary>
+    Anything
 }

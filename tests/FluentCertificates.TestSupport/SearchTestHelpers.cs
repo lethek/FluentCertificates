@@ -61,6 +61,10 @@ public static class SearchTestHelpers
         yield return ("cert.pkcs12", "pkcs12");
         yield return ("cert.p7b", "pkcs7");
         yield return ("cert.p7c", "pkcs7");
+        yield return ("cert.key", "pem");
+        yield return ("cert.p8", "der");
+        yield return ("cert.csr", "pem");
+        yield return ("cert.crl", "der");
     }
 
 
