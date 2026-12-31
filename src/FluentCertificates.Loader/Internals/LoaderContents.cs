@@ -58,6 +58,7 @@ internal sealed class LoaderContents : IDisposable
             ContentKind.PublicKey or ContentKind.RsaPublicKey => "a public key",
             ContentKind.CertificateSigningRequest => "a certificate signing request",
             ContentKind.CertificateRevocationList => "a certificate revocation list",
+            ContentKind.DamagedBlock => $"a damaged {content.Label} block",
             _ => content.Label is null ? "binary data that is not recognised" : $"an unrecognised {content.Label} block"
         };
 

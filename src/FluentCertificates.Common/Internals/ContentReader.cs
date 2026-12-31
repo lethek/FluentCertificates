@@ -41,15 +41,38 @@ internal static class ContentReader
         var found = new List<Content>();
         var remaining = text;
         while (PemEncoding.TryFind(remaining, out var fields)) {
+            AddDamagedBlocks(remaining[..fields.Location.Start], found);
             var der = PemTools.DecodeBlock(remaining, fields);
             found.Add(new(Recognise(der), der, remaining[fields.Label].ToString()));
             remaining = remaining[fields.Location.End..];
         }
+        AddDamagedBlocks(remaining, found);
         //The header makes a block's body something other than base64, so the search above passes over it
         if (text.IndexOf("Proc-Type: 4,ENCRYPTED") >= 0) {
             found.Add(new(ContentKind.LegacyEncryptedPrivateKey, [], null));
         }
         return found;
+    }
+
+
+    /// <summary>Adds each block opened in text that is known to hold no valid one.</summary>
+    private static void AddDamagedBlocks(ReadOnlySpan<char> text, List<Content> found)
+    {
+        const string opening = "-----BEGIN ";
+        const string closing = "-----";
+        for (var start = text.IndexOf(opening); start >= 0; start = text.IndexOf(opening)) {
+            text = text[(start + opening.Length)..];
+            var length = text.IndexOf(closing);
+            if (length < 0 || text[..length].ContainsAny('\r', '\n')) {
+                continue;
+            }
+            var label = text[..length].ToString();
+            text = text[(length + closing.Length)..];
+            //A block with this header is encrypted and not damaged, and ReadPem reports it
+            if (!text.TrimStart().StartsWith("Proc-Type:")) {
+                found.Add(new(ContentKind.DamagedBlock, [], label));
+            }
+        }
     }
 
 

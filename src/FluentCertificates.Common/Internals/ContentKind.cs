@@ -5,6 +5,8 @@ internal enum ContentKind
 {
     /// <summary>Nothing this library reads.</summary>
     Unknown,
+    /// <summary>A PEM block that is cut short or whose body is not base64, so nothing could be decoded from it.</summary>
+    DamagedBlock,
     Certificate,
     /// <summary>A PKCS#7 signed-data bundle of certificates.</summary>
     CertificateBundle,

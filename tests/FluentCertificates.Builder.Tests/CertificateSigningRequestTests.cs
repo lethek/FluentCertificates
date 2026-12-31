@@ -54,7 +54,7 @@ public class CertificateSigningRequestTests
     {
         var csr = BuildEcdsaRequest("CN=Der Round Trip");
 
-        var parsed = CertificateSigningRequest.Load(csr.RawData);
+        var parsed = new CertificateLoader().AddData(csr.RawData).LoadCertificateSigningRequest();
 
         await Assert.That(parsed.RawData).IsEquivalentTo(csr.RawData, CollectionOrdering.Matching);
         await Assert.That(parsed.CertificateRequest.SubjectName.Name).IsEqualTo(csr.CertificateRequest.SubjectName.Name);
@@ -69,7 +69,7 @@ public class CertificateSigningRequestTests
         var csr = BuildEcdsaRequest("CN=No Signature Generator");
 
         await Assert.That(csr.SignatureGenerator).IsNotNull();
-        await Assert.That(CertificateSigningRequest.Load(csr.RawData).SignatureGenerator).IsNull();
+        await Assert.That(new CertificateLoader().AddData(csr.RawData).LoadCertificateSigningRequest().SignatureGenerator).IsNull();
     }
 
 
@@ -85,7 +85,7 @@ public class CertificateSigningRequestTests
 
         //LoadSigningRequest takes any hash the caller offers without checking it against the request, so the
         //value has to come out of the DER for the parsed CertificateRequest to be able to sign anything
-        var parsed = CertificateSigningRequest.Load(csr.RawData);
+        var parsed = new CertificateLoader().AddData(csr.RawData).LoadCertificateSigningRequest();
 
         await Assert.That(parsed.CertificateRequest.HashAlgorithm).IsEqualTo(HashAlgorithmName.SHA384);
     }
@@ -102,7 +102,7 @@ public class CertificateSigningRequestTests
             .SetRSASignaturePadding(RSASignaturePadding.Pss)
             .CreateCertificateSigningRequest();
 
-        var parsed = CertificateSigningRequest.Load(csr.RawData);
+        var parsed = new CertificateLoader().AddData(csr.RawData).LoadCertificateSigningRequest();
 
         await Assert.That(parsed.GetSignatureAlgorithm().RSASignaturePadding).IsEqualTo(RSASignaturePadding.Pss);
         await Assert.That(parsed.CertificateRequest.HashAlgorithm).IsEqualTo(HashAlgorithmName.SHA256);
@@ -130,7 +130,7 @@ public class CertificateSigningRequestTests
         var tampered = csr.RawData;
         tampered[^1] ^= 0xFF;
 
-        await Assert.That(() => CertificateSigningRequest.Load(tampered)).Throws<CryptographicException>();
+        await Assert.That(() => new CertificateLoader().AddData(tampered).LoadCertificateSigningRequest()).Throws<CryptographicException>();
     }
 
 
@@ -142,7 +142,7 @@ public class CertificateSigningRequestTests
         var tampered = csr.RawData;
         tampered[^1] ^= 0xFF;
 
-        var parsed = CertificateSigningRequest.Load(tampered, CertificateRequestLoadOptions.SkipSignatureValidation);
+        var parsed = new CertificateLoader().AddData(tampered).LoadCertificateSigningRequest(CertificateRequestLoadOptions.SkipSignatureValidation);
 
         await Assert.That(parsed.CertificateRequest.SubjectName.Name).IsEqualTo("CN=Tampered But Skipped");
     }
@@ -155,7 +155,7 @@ public class CertificateSigningRequestTests
 
         var padded = csr.RawData.Concat(new byte[] { 0, 0, 0 }).ToArray();
 
-        await Assert.That(() => CertificateSigningRequest.Load(padded)).Throws<CryptographicException>();
+        await Assert.That(() => new CertificateLoader().AddData(padded).LoadCertificateSigningRequest()).Throws<CryptographicException>();
     }
 
 
@@ -166,20 +166,20 @@ public class CertificateSigningRequestTests
 
         await Assert.That(csr.CertificateRequest.CertificateExtensions).IsNotEmpty();
 
-        var safe = CertificateSigningRequest.Load(csr.RawData);
+        var safe = new CertificateLoader().AddData(csr.RawData).LoadCertificateSigningRequest();
         await Assert.That(safe.CertificateRequest.CertificateExtensions).IsEmpty();
 
-        var unsafeLoad = CertificateSigningRequest.Load(csr.RawData, CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
+        var unsafeLoad = new CertificateLoader().AddData(csr.RawData).LoadCertificateSigningRequest(CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
         await Assert.That(unsafeLoad.CertificateRequest.CertificateExtensions.Count).IsEqualTo(csr.CertificateRequest.CertificateExtensions.Count);
     }
 
 
     [Test]
-    public async Task LoadPem_RoundTripsABuiltRequest()
+    public async Task Load_FromPem_RoundTripsABuiltRequest()
     {
         var csr = BuildEcdsaRequest("CN=Pem Round Trip");
 
-        var parsed = CertificateSigningRequest.LoadPem(csr.ToPemString());
+        var parsed = new CertificateLoader().AddPem(csr.ToPemString()).LoadCertificateSigningRequest();
 
         await Assert.That(parsed.RawData).IsEquivalentTo(csr.RawData, CollectionOrdering.Matching);
         await Assert.That(parsed.CertificateRequest.SubjectName.Name).IsEqualTo("CN=Pem Round Trip");
@@ -187,7 +187,7 @@ public class CertificateSigningRequestTests
 
 
     [Test]
-    public async Task LoadPem_SkipsSurroundingTextAndOtherLabels()
+    public async Task Load_FromPem_SkipsSurroundingTextAndOtherLabels()
     {
         var csr = BuildEcdsaRequest("CN=Pem Among Others");
         using var cert = new CertificateBuilder().SetSubject("CN=Decoy").Create();
@@ -197,20 +197,20 @@ public class CertificateSigningRequestTests
             + csr.ToPemString() + "\n"
             + "trailing notes";
 
-        var parsed = CertificateSigningRequest.LoadPem(pem);
+        var parsed = new CertificateLoader().AddPem(pem).LoadCertificateSigningRequest();
 
         await Assert.That(parsed.RawData).IsEquivalentTo(csr.RawData, CollectionOrdering.Matching);
     }
 
 
     [Test]
-    public async Task LoadPem_WithNoCertificateRequestBlock_Throws()
+    public async Task Load_FromPem_WithNoCertificateRequestBlock_Throws()
     {
         using var cert = new CertificateBuilder().SetSubject("CN=Not A Request").Create();
         var pem = new string(PemEncoding.Write("CERTIFICATE", cert.RawData));
 
-        await Assert.That(() => CertificateSigningRequest.LoadPem(pem)).Throws<ArgumentException>();
-        await Assert.That(() => CertificateSigningRequest.LoadPem("no pem here at all")).Throws<ArgumentException>();
+        await Assert.That(() => new CertificateLoader().AddPem(pem).LoadCertificateSigningRequest()).Throws<CryptographicException>();
+        await Assert.That(() => new CertificateLoader().AddPem("no pem here at all").LoadCertificateSigningRequest()).Throws<CryptographicException>();
     }
 
 
@@ -228,7 +228,7 @@ public class CertificateSigningRequestTests
 
         var csr = BuildEcdsaRequest("CN=Issued From Parsed");
 
-        var parsed = CertificateSigningRequest.Load(csr.RawData);
+        var parsed = new CertificateLoader().AddData(csr.RawData).LoadCertificateSigningRequest();
         using var issued = parsed.CertificateRequest.Create(
             issuer,
             issuer.NotBefore,
@@ -247,12 +247,22 @@ public class CertificateSigningRequestTests
     [Arguments(8)]
     public async Task Load_WithMalformedData_ThrowsCryptographicException(int length)
     {
+        var malformed = Enumerable.Range(1, length).Select(x => (byte)x).ToArray();
+
+        await Assert.That(() => new CertificateLoader().AddData(malformed).LoadCertificateSigningRequest()).Throws<CryptographicException>();
+    }
+
+
+    [Test]
+    public async Task Load_WithAnEmptyAlgorithmIdentifier_ThrowsCryptographicException()
+    {
         //The signature algorithm is read out of the DER before anything has validated it, so malformed input
         //reaches an AsnReader first. AsnContentException does not derive from CryptographicException, so
         //letting it out would mean a caller guarding the documented exception still faults
-        var malformed = Enumerable.Range(1, length).Select(x => (byte)x).ToArray();
+        using var keys = RSA.Create(2048);
+        var der = BuildRsaPssRequest(keys, [0x30, 0x00], HashAlgorithmName.SHA256);
 
-        await Assert.That(() => CertificateSigningRequest.Load(malformed)).Throws<CryptographicException>();
+        await Assert.That(() => new CertificateLoader().AddData(der).LoadCertificateSigningRequest()).Throws<CryptographicException>();
     }
 
 
@@ -262,44 +272,32 @@ public class CertificateSigningRequestTests
         var csr = BuildEcdsaRequest("CN=Truncated");
         var truncated = csr.RawData.AsSpan(0, csr.RawData.Length / 2).ToArray();
 
-        await Assert.That(() => CertificateSigningRequest.Load(truncated)).Throws<CryptographicException>();
+        await Assert.That(() => new CertificateLoader().AddData(truncated).LoadCertificateSigningRequest()).Throws<CryptographicException>();
     }
 
 
     [Test]
-    public async Task LoadPem_WithAnEmptyRequestBlock_ThrowsCryptographicException()
+    public async Task Load_FromPem_WithAnEmptyRequestBlock_ThrowsCryptographicException()
     {
         const string pem = "-----BEGIN CERTIFICATE REQUEST-----\n-----END CERTIFICATE REQUEST-----";
 
-        await Assert.That(() => CertificateSigningRequest.LoadPem(pem)).Throws<CryptographicException>();
+        await Assert.That(() => new CertificateLoader().AddPem(pem).LoadCertificateSigningRequest()).Throws<CryptographicException>();
     }
 
 
     [Test]
-    public async Task LoadPem_PassesOverABlockWhoseBodyIsNotBase64()
+    public async Task Load_FromPem_PassesOverABlockWhoseBodyIsNotBase64()
     {
-        //PemEncoding does not recognise such a block as PEM at all, so it is not the "first" request block
+        //PemEncoding does not recognise such a block as PEM at all, so it is not one of several requests
         var csr = BuildEcdsaRequest("CN=After The Garbage");
         var pem = "-----BEGIN CERTIFICATE REQUEST-----\n!!!!\n-----END CERTIFICATE REQUEST-----\n" + csr.ToPemString();
 
-        var parsed = CertificateSigningRequest.LoadPem(pem);
+        var parsed = new CertificateLoader().AddPem(pem).LoadCertificateSigningRequest();
 
         await Assert.That(parsed.RawData).IsEquivalentTo(csr.RawData, CollectionOrdering.Matching);
         await Assert
-            .That(() => CertificateSigningRequest.LoadPem("-----BEGIN CERTIFICATE REQUEST-----\n!!!!\n-----END CERTIFICATE REQUEST-----"))
-            .Throws<ArgumentException>();
-    }
-
-
-    [Test]
-    public async Task LoadPem_TakesTheFirstRequestBlock()
-    {
-        var first = BuildEcdsaRequest("CN=First Request");
-        var second = BuildEcdsaRequest("CN=Second Request");
-
-        var parsed = CertificateSigningRequest.LoadPem(first.ToPemString() + "\n" + second.ToPemString());
-
-        await Assert.That(parsed.CertificateRequest.SubjectName.Name).IsEqualTo("CN=First Request");
+            .That(() => new CertificateLoader().AddPem("-----BEGIN CERTIFICATE REQUEST-----\n!!!!\n-----END CERTIFICATE REQUEST-----").LoadCertificateSigningRequest())
+            .Throws<CryptographicException>();
     }
 
 
@@ -314,7 +312,7 @@ public class CertificateSigningRequestTests
             .SetRSASignaturePadding(RSASignaturePadding.Pkcs1)
             .CreateCertificateSigningRequest();
 
-        var parsed = CertificateSigningRequest.Load(csr.RawData);
+        var parsed = new CertificateLoader().AddData(csr.RawData).LoadCertificateSigningRequest();
 
         await Assert.That(parsed.RawData).IsEquivalentTo(csr.RawData, CollectionOrdering.Matching);
         await Assert.That(parsed.GetSignatureAlgorithm()).IsEqualTo(SignatureAlgorithm.SHA256RSA);
@@ -329,7 +327,7 @@ public class CertificateSigningRequestTests
         var csr = BuildRsaRequest("CN=Unmodelled Signature");
         var spliced = SpliceSignatureOid(csr.RawData, Oids.RsaPkcs1Sha256, DsaWithSha3_256Oid);
 
-        var parsed = CertificateSigningRequest.Load(spliced, CertificateRequestLoadOptions.SkipSignatureValidation);
+        var parsed = new CertificateLoader().AddData(spliced).LoadCertificateSigningRequest(CertificateRequestLoadOptions.SkipSignatureValidation);
 
         await Assert.That(parsed.CertificateRequest.SubjectName.Name).IsEqualTo("CN=Unmodelled Signature");
         await Assert.That(parsed.RawData).IsEquivalentTo(spliced, CollectionOrdering.Matching);
@@ -347,7 +345,7 @@ public class CertificateSigningRequestTests
         using var keys = RSA.Create(2048);
         var der = BuildRsaPssRequest(keys, EncodeRsaPssAlgorithm(hashOid: null), HashAlgorithmName.SHA1);
 
-        var parsed = CertificateSigningRequest.Load(der);
+        var parsed = new CertificateLoader().AddData(der).LoadCertificateSigningRequest();
 
         await Assert.That(parsed.GetSignatureAlgorithm().HashAlgorithm).IsEqualTo((HashAlgorithmName?)HashAlgorithmName.SHA1);
         await Assert.That(parsed.GetSignatureAlgorithm().RSASignaturePadding).IsEqualTo(RSASignaturePadding.Pss);
@@ -360,7 +358,7 @@ public class CertificateSigningRequestTests
         using var keys = RSA.Create(2048);
         var der = BuildRsaPssRequest(keys, EncodeRsaPssAlgorithm(hashOid: "1.2.3.4"), HashAlgorithmName.SHA256);
 
-        var parsed = CertificateSigningRequest.Load(der, CertificateRequestLoadOptions.SkipSignatureValidation);
+        var parsed = new CertificateLoader().AddData(der).LoadCertificateSigningRequest(CertificateRequestLoadOptions.SkipSignatureValidation);
 
         await Assert.That(parsed.CertificateRequest.SubjectName.Name).IsEqualTo("CN=Pss Parameters");
         await Assert.That(() => parsed.GetSignatureAlgorithm()).Throws<NotSupportedException>();
