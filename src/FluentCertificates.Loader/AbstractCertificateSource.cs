@@ -229,7 +229,7 @@ public abstract record AbstractCertificateSource
                     batch.AttachPrivateKey(index);
                     if (GetSearchKeys(batch, index, filter) is { } keys) {
                         keys.Gather();
-                        AttachSearchKey(batch, index, keys);
+                        ReplaceInBatchWithKeyedCopy(batch, index, keys);
                     }
                     var result = Project(batch, next, descending);
                     if (!filter.Matches(result)) {
@@ -265,7 +265,7 @@ public abstract record AbstractCertificateSource
                     batch.AttachPrivateKey(index);
                     if (GetSearchKeys(batch, index, filter) is { } keys) {
                         await keys.GatherAsync(cancellationToken).ConfigureAwait(false);
-                        AttachSearchKey(batch, index, keys);
+                        ReplaceInBatchWithKeyedCopy(batch, index, keys);
                     }
                     var result = Project(batch, next, descending);
                     if (!filter.Matches(result)) {
@@ -324,9 +324,9 @@ public abstract record AbstractCertificateSource
     /// Replaces a certificate with a copy that has its private key, and releases the original, which may be someone
     /// else's and so is left as it was.
     /// </summary>
-    private void AttachSearchKey(CertificateBatch batch, int index, SearchKeys keys)
+    private void ReplaceInBatchWithKeyedCopy(CertificateBatch batch, int index, SearchKeys keys)
     {
-        if (keys.CopyWithKey(batch.Certificates[index]) is { } copy) {
+        if (keys.CopyWithFoundKey(batch.Certificates[index]) is { } copy) {
             var original = new CertificateFinderResult {
                 Source = this,
                 Location = batch.Location,

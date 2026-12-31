@@ -36,6 +36,6 @@ internal static class NamedSource
     {
         var contents = keys.GetContents(source);
         var item = contents.Inputs.Single();
-        return new(item.Input.ReadCertificates(item.Contents, flags), source.GetLocation()) { KeyAttacher = keys.AttachKey };
+        return new(item.Input.ReadCertificates(item.Contents, flags), source.GetLocation()) { KeyAttacher = keys.ReplaceWithKeyedCopy };
     }
 }

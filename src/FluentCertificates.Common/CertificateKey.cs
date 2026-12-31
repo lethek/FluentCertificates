@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using FluentCertificates.Internals;
 
 
 namespace FluentCertificates;
@@ -203,7 +204,7 @@ public sealed class CertificateKey : IDisposable
         }
 #pragma warning restore SYSLIB5006, FLUENTCERT001
 #endif
-        throw new NotSupportedException($"{Family} keys have no raw public form. Only elliptic-curve and ML-DSA keys do.");
+        throw RawKeys.CreateNoRawFormException(Family);
     }
 
 
@@ -347,7 +348,7 @@ public sealed class CertificateKey : IDisposable
     )
     {
         ArgumentNullException.ThrowIfNull(data);
-        ThrowIfCannotSignWith(hashAlgorithm, padding, signatureFormat);
+        ThrowIfCannotSignOrVerifyWith(hashAlgorithm, padding, signatureFormat);
         return _key switch {
             ECDsa key => key.SignData(data, hashAlgorithm ?? DefaultSigningHash, signatureFormat ?? DefaultSignatureFormat),
             RSA key => key.SignData(data, hashAlgorithm ?? DefaultSigningHash, padding ?? RSASignaturePadding.Pkcs1),
@@ -387,7 +388,7 @@ public sealed class CertificateKey : IDisposable
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(signature);
-        ThrowIfCannotSignWith(hashAlgorithm, padding, signatureFormat);
+        ThrowIfCannotSignOrVerifyWith(hashAlgorithm, padding, signatureFormat);
         return _key switch {
             ECDsa key => key.VerifyData(data, signature, hashAlgorithm ?? DefaultSigningHash, signatureFormat ?? DefaultSignatureFormat),
             RSA key => key.VerifyData(data, signature, hashAlgorithm ?? DefaultSigningHash, padding ?? RSASignaturePadding.Pkcs1),
@@ -409,7 +410,7 @@ public sealed class CertificateKey : IDisposable
 
 
     /// <summary>Refuses a family which does not sign here, then any choice the family has no use for.</summary>
-    private void ThrowIfCannotSignWith(HashAlgorithmName? hashAlgorithm, RSASignaturePadding? padding, DSASignatureFormat? signatureFormat)
+    private void ThrowIfCannotSignOrVerifyWith(HashAlgorithmName? hashAlgorithm, RSASignaturePadding? padding, DSASignatureFormat? signatureFormat)
     {
 #pragma warning disable CS0618 // Type or member is obsolete
         if (!IsSigningFamily || Family == KeyAlgorithmFamily.Dsa) {

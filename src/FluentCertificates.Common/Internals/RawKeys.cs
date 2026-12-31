@@ -15,9 +15,13 @@ internal static class RawKeys
 #pragma warning disable FLUENTCERT001 // Classifying a family is not use of the experimental surface
         if (!algorithm.IsEllipticCurve && algorithm.Family != KeyAlgorithmFamily.MLDsa) {
 #pragma warning restore FLUENTCERT001
-            throw new NotSupportedException($"{algorithm.Family} keys have no raw public form. Only elliptic-curve and ML-DSA keys do.");
+            throw CreateNoRawFormException(algorithm.Family);
         }
     }
+
+
+    internal static NotSupportedException CreateNoRawFormException(KeyAlgorithmFamily family)
+        => new($"{family} keys have no raw public form. Only elliptic-curve and ML-DSA keys do.");
 
 
     /// <returns>A new public key, owned by the caller.</returns>

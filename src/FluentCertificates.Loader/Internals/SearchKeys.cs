@@ -105,9 +105,9 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
     /// Gives a certificate the private key found for it, if there is one and it has none. Takes ownership of the
     /// certificate and returns the one to use.
     /// </summary>
-    internal X509Certificate2 AttachKey(X509Certificate2 cert)
+    internal X509Certificate2 ReplaceWithKeyedCopy(X509Certificate2 cert)
     {
-        if (CopyWithKey(cert) is not { } copy) {
+        if (CopyWithFoundKey(cert) is not { } copy) {
             return cert;
         }
         cert.Dispose();
@@ -119,7 +119,7 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
     /// Copies a certificate with the private key found for it, leaving the one given as it was.
     /// </summary>
     /// <returns>The copy, or null if it has a key already or none was found for it.</returns>
-    internal X509Certificate2? CopyWithKey(X509Certificate2 cert)
+    internal X509Certificate2? CopyWithFoundKey(X509Certificate2 cert)
     {
         if (cert.HasPrivateKey || _keys.IsEmpty) {
             return null;
