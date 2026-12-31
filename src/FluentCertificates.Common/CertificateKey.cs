@@ -137,6 +137,14 @@ public sealed class CertificateKey : IDisposable
 
 
     /// <summary>
+    /// Exports the public key as a SubjectPublicKeyInfo PEM string.
+    /// </summary>
+    /// <exception cref="CryptographicException">Thrown when the key cannot be exported.</exception>
+    public string ExportSubjectPublicKeyInfoPem()
+        => new(PemEncoding.Write("PUBLIC KEY", ExportSubjectPublicKeyInfo()));
+
+
+    /// <summary>
     /// Exports the private key as a DER-encoded PKCS#8 PrivateKeyInfo structure.
     /// </summary>
     /// <exception cref="CryptographicException">Thrown when the key cannot be exported.</exception>
