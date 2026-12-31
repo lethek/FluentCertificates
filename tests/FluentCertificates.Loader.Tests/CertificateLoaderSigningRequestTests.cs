@@ -1,0 +1,109 @@
+using System.IO.Abstractions.TestingHelpers;
+using System.Security.Cryptography;
+using System.Text;
+
+using TUnit.Assertions.Enums;
+
+namespace FluentCertificates;
+
+public class CertificateLoaderSigningRequestTests
+{
+    [Test]
+    public async Task LoadCertificateSigningRequest_ReadsPemAndDerFromEverySource()
+    {
+        var original = CreateRequest("Example");
+        var files = new MockFileSystem(new Dictionary<string, MockFileData> {
+            ["csr.pem"] = new(original.ToPemString()),
+            ["csr.der"] = new(original.RawData)
+        });
+        CertificateLoader[] loaders = [
+            new CertificateLoader(files).AddFile("csr.pem"),
+            new CertificateLoader(files).AddFile("csr.der"),
+            new CertificateLoader().AddPem(original.ToPemString()),
+            new CertificateLoader().AddPem(PemEncoding.WriteString("NEW CERTIFICATE REQUEST", original.RawData)),
+            new CertificateLoader().AddData(original.RawData),
+            new CertificateLoader().AddData(Encoding.ASCII.GetBytes(original.ToPemString()))
+        ];
+
+        foreach (var loader in loaders) {
+            var csr = loader.LoadCertificateSigningRequest();
+
+            await Assert.That(csr.RawData).IsEquivalentTo(original.RawData, CollectionOrdering.Matching);
+            await Assert.That(csr.CertificateRequest.SubjectName.Name).IsEqualTo("CN=Example");
+        }
+    }
+
+
+    [Test]
+    public async Task LoadCertificateSigningRequest_WithNone_SaysWhatEachInputHolds()
+    {
+        using var cert = new CertificateBuilder().SetSubject(x => x.SetCommonName("Example")).Create();
+        var loader = new CertificateLoader().AddPem(cert.ExportCertificatePem()).AddData([1, 2, 3]);
+
+        await Assert.That(() => loader.LoadCertificateSigningRequest()).ThrowsExactly<CryptographicException>().WithMessage(
+            "Expected a certificate signing request, but the PEM text holds a certificate, the data holds nothing recognisable.");
+        await Assert.That(() => new CertificateLoader().LoadCertificateSigningRequest()).ThrowsExactly<InvalidOperationException>();
+    }
+
+
+    [Test]
+    public async Task LoadCertificateSigningRequest_WithSeveral_SaysWhereTheyAre()
+    {
+        var first = CreateRequest("First").ToPemString();
+        var second = CreateRequest("Second");
+        var loader = new CertificateLoader().AddPem(first + "\n" + second.ToPemString()).AddData(second.RawData);
+
+        await Assert.That(() => loader.LoadCertificateSigningRequest()).ThrowsExactly<CryptographicException>()
+            .WithMessage("Expected one certificate signing request, but found several: 2 in the PEM text, 1 in the data.");
+    }
+
+
+    [Test]
+    public async Task LoadCertificateSigningRequest_ThatIsMalformed_NamesTheInput()
+    {
+        var der = CreateRequest("Example").RawData;
+        der[^1] ^= 0xFF;
+
+        await Assert.That(() => new CertificateLoader().AddData(der).LoadCertificateSigningRequest()).ThrowsExactly<CryptographicException>()
+            .WithMessageMatching("Could not read the certificate signing request in the data: *");
+    }
+
+
+    [Test]
+    [Arguments("CERTIFICATE REQUEST")]
+    [Arguments("NEW CERTIFICATE REQUEST")]
+    public async Task LoadCertificateSigningRequest_WithAnUnrecognisableBlock_DoesNotSettleForAnother(string label)
+    {
+        var damaged = PemEncoding.WriteString(label, [1, 2, 3]);
+        var good = CreateRequest("Example").ToPemString();
+
+        foreach (var pem in new[] { damaged, damaged + "\n" + good, good + "\n" + damaged }) {
+            await Assert.That(() => new CertificateLoader().AddPem(pem).LoadCertificateSigningRequest()).ThrowsExactly<CryptographicException>()
+                .WithMessage($"The {label} block in the PEM text is not in a format that can be read.");
+        }
+    }
+
+
+    [Test]
+    public async Task LoadCertificateSigningRequest_WithABlockThatIsNotValidPem_SaysItIsDamaged()
+    {
+        var pem = CreateRequest("Example").ToPemString();
+        string[] damaged = [
+            pem.Replace("MI", "!!"),
+            pem[..(pem.Length / 2)],
+            pem.Replace("END CERTIFICATE REQUEST", "END CERTIFICATE")
+        ];
+
+        foreach (var text in damaged) {
+            await Assert.That(() => new CertificateLoader().AddPem(text).LoadCertificateSigningRequest()).ThrowsExactly<CryptographicException>()
+                .WithMessage("Expected a certificate signing request, but the PEM text holds a damaged CERTIFICATE REQUEST block.");
+        }
+    }
+
+
+    private static CertificateSigningRequest CreateRequest(string commonName)
+    {
+        using var keys = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        return new CertificateBuilder().SetSubject(x => x.SetCommonName(commonName)).SetKeyPair(keys).CreateCertificateSigningRequest();
+    }
+}
