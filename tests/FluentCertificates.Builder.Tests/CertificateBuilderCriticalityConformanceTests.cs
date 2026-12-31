@@ -282,7 +282,7 @@ public class CertificateBuilderCriticalityConformanceTests
 
         var request = new CertificateRequest("CN=Critical Aki From Csr", requesterKeys, HashAlgorithmName.SHA256);
         request.CertificateExtensions.Add(new X509Extension(Oids.AuthorityKeyIdentifier, X509AuthorityKeyIdentifierExtension.CreateFromCertificate(ca, includeKeyIdentifier: true, includeIssuerAndSerial: false).RawData, critical: true));
-        var csr = CertificateSigningRequest.Load(request.CreateSigningRequest(), CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
+        var csr = new CertificateLoader().AddData(request.CreateSigningRequest()).LoadCertificateSigningRequest(CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
 
         using var cert = new CertificateBuilder()
             .SetIssuer(ca)
@@ -303,7 +303,7 @@ public class CertificateBuilderCriticalityConformanceTests
 
         var request = new CertificateRequest("CN=Critical Aia From Csr", requesterKeys, HashAlgorithmName.SHA256);
         request.CertificateExtensions.Add(new X509AuthorityInformationAccessExtension([OcspUri], null, critical: true));
-        var csr = CertificateSigningRequest.Load(request.CreateSigningRequest(), CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
+        var csr = new CertificateLoader().AddData(request.CreateSigningRequest()).LoadCertificateSigningRequest(CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
 
         using var cert = new CertificateBuilder()
             .SetIssuer(ca)

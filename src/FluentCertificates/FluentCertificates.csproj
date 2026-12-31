@@ -13,7 +13,7 @@
 
     <Authors>Michael Monsour</Authors>
     <Copyright>Copyright © Michael Monsour 2022</Copyright>
-    <Description>FluentCertificates is a library using the Immutable Fluent Builder pattern for easily creating, finding/querying and exporting certificates.</Description>
+    <Description>FluentCertificates is a library using the Immutable Fluent Builder pattern for easily creating, loading, finding/querying and exporting certificates.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageTags>certificate;certs;fluent;x509;pfx;pem;cert;crt;CA</PackageTags>
     <PackageProjectUrl>https://github.com/lethek/FluentCertificates</PackageProjectUrl>
@@ -27,6 +27,7 @@
     <ProjectReference Include="..\FluentCertificates.Builder\FluentCertificates.Builder.csproj" />
     <ProjectReference Include="..\FluentCertificates.Extensions\FluentCertificates.Extensions.csproj" />
     <ProjectReference Include="..\FluentCertificates.Finder\FluentCertificates.Finder.csproj" />
+    <ProjectReference Include="..\FluentCertificates.Loader\FluentCertificates.Loader.csproj" />
   </ItemGroup>
 
   <ItemGroup>

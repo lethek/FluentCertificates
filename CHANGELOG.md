@@ -15,15 +15,22 @@ release rather than record it as it happened.
 
 ### Added
 
-- `CertificateKey.ImportFromPem`, `ImportFromEncryptedPem`, `ImportPkcs8PrivateKey`, `ImportEncryptedPkcs8PrivateKey` and `ImportSubjectPublicKeyInfo`.
+- `CertificateLoader`, in the new `FluentCertificates.Loader` package, which loads certificates, keys, certificate signing requests and certificate revocation lists from files, PEM text and bytes.
 - `CertificateKey.HasPrivateKey`.
 
 ### Changed
 
 - **Breaking:** `CertificateKey.CanSign` is `false` for a public key.
-- **Breaking:** `CertificateSigningRequest.FromPem` and `FromDer` are renamed to `LoadPem` and `Load`.
 - **Breaking:** `CertificateFinder.AddDirectory` and `AddDirectories` take a `keyStorageFlags` parameter for loading PKCS#12 files, also available as `CertificateDirectorySource.KeyStorageFlags`.
+- `CertificateFinder` reads every file by its content, whatever its extension or PEM labels.
+- `CertificateFinder` skips and reports a file holding a damaged certificate block, in place of passing over the block.
 - **Breaking:** `CertificateBuilder.KeyStorageFlags` is nullable, and an explicit `DefaultKeySet` is applied in place of being ignored.
+- **Breaking:** `CertificateKey`, `KeyAlgorithm`, `KeyAlgorithmFamily`, `SignatureAlgorithm`, `CertificateSigningRequest`, `CertificateRevocationList`, `RevokedCertificate`, `CrlDistributionPoint` and `CrlCoverage` move to the `FluentCertificates.Common` package.
+
+### Removed
+
+- **Breaking:** `CertificateSigningRequest.FromPem` and `FromDer`.
+- **Breaking:** `CertificateRevocationList.Load` and `LoadPem`.
 
 ### Security
 

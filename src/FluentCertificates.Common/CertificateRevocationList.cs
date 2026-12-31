@@ -91,14 +91,6 @@ public sealed class CertificateRevocationList
     public ImmutableList<RevokedCertificate> RevokedCertificates { get; private init; } = [];
 
 
-    /// <summary>Reads a CRL from its binary encoding.</summary>
-    /// <param name="data">The BER or DER encoded <c>CertificateList</c>.</param>
-    /// <returns>The CRL.</returns>
-    /// <exception cref="CryptographicException"><paramref name="data"/> is not a well-formed CRL.</exception>
-    public static CertificateRevocationList Load(ReadOnlySpan<byte> data)
-        => LoadWithoutCopy(data.ToArray());
-
-
     /// <summary>Reads a CRL from an array it then keeps and never copies.</summary>
     /// <param name="data">The BER or DER encoded <c>CertificateList</c>. The caller must not change it afterwards.</param>
     /// <exception cref="CryptographicException"><paramref name="data"/> is not a well-formed CRL.</exception>
@@ -110,28 +102,6 @@ public sealed class CertificateRevocationList
         } catch (AsnContentException ex) {
             throw new CryptographicException("The data is not a well-formed certificate revocation list", ex);
         }
-    }
-
-
-    /// <summary>Reads a CRL from PEM text, taking the first <c>X509 CRL</c> block in it.</summary>
-    /// <param name="pem">The PEM text.</param>
-    /// <returns>The CRL.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="pem"/> is <see langword="null"/>.</exception>
-    /// <exception cref="CryptographicException"><paramref name="pem"/> holds no <c>X509 CRL</c> block, or the
-    /// block is not a well-formed CRL.</exception>
-    public static CertificateRevocationList LoadPem(string pem)
-    {
-        ArgumentNullException.ThrowIfNull(pem);
-
-        var remaining = pem.AsSpan();
-        while (PemEncoding.TryFind(remaining, out var fields)) {
-            if (remaining[fields.Label].SequenceEqual(PemLabel.AsSpan())) {
-                return LoadWithoutCopy(PemTools.DecodeBlock(remaining, fields));
-            }
-            remaining = remaining[fields.Location.End..];
-        }
-
-        throw new CryptographicException($"The text holds no {PemLabel} PEM block");
     }
 
 
@@ -147,7 +117,7 @@ public sealed class CertificateRevocationList
     public bool VerifySignature(X509Certificate2 issuer)
     {
         ArgumentNullException.ThrowIfNull(issuer);
-        return X509Certificate2Extensions.VerifySignature(_signatureAlgorithm,_toBeSigned.Span, _signature.Span, issuer);
+        return SignatureVerifier.VerifySignature(_signatureAlgorithm,_toBeSigned.Span, _signature.Span, issuer);
     }
 
 

@@ -2144,6 +2144,173 @@ public class CertificateFinderTests
     }
 
 
+    [Test]
+    [Arguments("cert.crt")]
+    [Arguments("cert.cer")]
+    [Arguments("cert.der")]
+    [Arguments("cert.p7b")]
+    [Arguments("cert.p7c")]
+    [Arguments("cert.pem")]
+    [Arguments("cert.ca-bundle")]
+    public async Task EnumerateCertificates_Pkcs12UnderAnotherExtension_IsReadWithTheDirectoryPassword(string fileName)
+    {
+        const string password = "correct horse battery staple";
+        using var cert = CreateSelfSignedCertificate("Mislabelled");
+        var fs = CreateEmptyMockFileSystem();
+        fs.AddFile($"/mislabelled/{fileName}", new MockFileData(cert.Export(X509ContentType.Pkcs12, password)));
+
+        var results = new CertificateFinder(fs).AddDirectory("/mislabelled", password: password).ToList();
+
+        await Assert.That(results.Single().Certificate.HasPrivateKey).IsTrue();
+        await Assert.That(ThumbprintsOf(results)).IsEquivalentTo([cert.Thumbprint]);
+    }
+
+
+    /// <summary><c>certutil -encode</c> labels a PFX <c>CERTIFICATE</c>, as it does whatever it converts.</summary>
+    [Test]
+    [Arguments("CERTIFICATE")]
+    [Arguments("PKCS12")]
+    public async Task EnumerateCertificates_Pkcs12WrittenAsPem_IsLoaded(string label)
+    {
+        const string password = "correct horse battery staple";
+        using var cert = CreateSelfSignedCertificate("Pem Pkcs12");
+        var fs = CreateEmptyMockFileSystem();
+        fs.AddFile("/pempfx/cert.pem", new MockFileData(
+            PemEncoding.WriteString(label, cert.Export(X509ContentType.Pkcs12, password))
+        ));
+
+        var results = new CertificateFinder(fs).AddDirectory("/pempfx", password: password).ToList();
+
+        await Assert.That(ThumbprintsOf(results)).IsEquivalentTo([cert.Thumbprint]);
+    }
+
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("wrong password")]
+    public async Task EnumerateCertificates_Pkcs12UnderAnotherExtension_WithTheWrongPassword_IsSkippedAndReported(string? password)
+    {
+        using var cert = CreateSelfSignedCertificate("Mislabelled");
+        var pfx = cert.Export(X509ContentType.Pkcs12, "the real one");
+
+        var (results, skipped) = ReadReportingFailures(password, ("cert.crt", pfx), ("cert.pem", pfx));
+
+        await Assert.That(results).IsEmpty();
+        await Assert.That(skipped).IsEquivalentTo(["cert.crt", "cert.pem"], CollectionOrdering.Any);
+    }
+
+
+    [Test]
+    public async Task EnumerateCertificates_Pkcs12HoldingOnlyAKeyUnderAnotherExtension_IsReported()
+    {
+        using var key = ECDsa.Create();
+        var safe = new Pkcs12SafeContents();
+        safe.AddKeyUnencrypted(key);
+        var builder = new Pkcs12Builder();
+        builder.AddSafeContentsUnencrypted(safe);
+        builder.SealWithMac("password", HashAlgorithmName.SHA256, 1000);
+        var pfx = builder.Encode();
+
+        var (results, skipped) = ReadReportingFailures("password", ("key.crt", pfx), ("key.pem", pfx));
+
+        await Assert.That(results).IsEmpty();
+        await Assert.That(skipped).IsEquivalentTo(["key.crt", "key.pem"], CollectionOrdering.Any);
+    }
+
+
+    /// <summary>
+    /// OpenSSL's old key encryption writes headers into the block, so it is no longer base64. Such a key is
+    /// passed over like any other.
+    /// </summary>
+    [Test]
+    public async Task EnumerateCertificates_LegacyEncryptedKey_IsPassedOver()
+    {
+        const string key = """
+            -----BEGIN RSA PRIVATE KEY-----
+            Proc-Type: 4,ENCRYPTED
+            DEK-Info: AES-256-CBC,00112233445566778899AABBCCDDEEFF
+
+            AAAA
+            -----END RSA PRIVATE KEY-----
+
+            """;
+        using var cert = CreateSelfSignedCertificate("Beside A Legacy Key");
+
+        var (results, skipped) = ReadReportingFailures(
+            null,
+            ("both.crt", Encoding.UTF8.GetBytes(key + cert.ExportCertificatePem())),
+            ("only.crt", Encoding.UTF8.GetBytes(key)),
+            ("only.pem", Encoding.UTF8.GetBytes(key))
+        );
+
+        await Assert.That(ThumbprintsOf(results)).IsEquivalentTo([cert.Thumbprint]);
+        await Assert.That(skipped).IsEquivalentTo(["only.crt"]);
+    }
+
+
+    /// <summary>A damaged certificate costs the whole file, so that a bundle missing one is never taken for complete.</summary>
+    [Test]
+    public async Task EnumerateCertificates_CertificateBlockThatIsNotBase64_ReportsTheFile()
+    {
+        const string damaged = "-----BEGIN CERTIFICATE-----\nM!I\n-----END CERTIFICATE-----\n";
+        using var cert = CreateSelfSignedCertificate("Beside A Damaged Block");
+
+        var (results, skipped) = ReadReportingFailures(
+            null,
+            ("both.crt", Encoding.UTF8.GetBytes(damaged + cert.ExportCertificatePem())),
+            ("only.crt", Encoding.UTF8.GetBytes(damaged)),
+            ("only.pem", Encoding.UTF8.GetBytes(damaged))
+        );
+
+        await Assert.That(results).IsEmpty();
+        await Assert.That(skipped).IsEquivalentTo(["both.crt", "only.crt", "only.pem"], CollectionOrdering.Any);
+    }
+
+
+    /// <summary>In a long bundle, the file name alone does not lead anyone to the certificate at fault.</summary>
+    [Test]
+    public async Task OnLoadFailure_ForADamagedBlock_SaysWhichLineItIsOn()
+    {
+        using var cert = CreateSelfSignedCertificate("Before The Damage");
+        var good = cert.ExportCertificatePem() + "\n";
+        var line = good.Split('\n').Length;
+        //The version, whose tag still makes this look like a certificate
+        var misread = cert.RawData;
+        misread[misread.AsSpan().IndexOf((ReadOnlySpan<byte>)[0xA0, 0x03, 0x02, 0x01]) + 2] = 0x04;
+
+        var fs = CreateEmptyMockFileSystem();
+        fs.AddFile("/lines/cut-short.pem", new MockFileData(good + "-----BEGIN CERTIFICATE-----\nMIIB"));
+        fs.AddFile("/lines/misread.pem", new MockFileData(good + PemEncoding.WriteString("CERTIFICATE", misread)));
+        var messages = new Dictionary<string, string>();
+        var source = new CertificateDirectorySource("/lines", fileSystem: fs) {
+            OnLoadFailure = (path, ex) => messages.Add(fs.Path.GetFileName(path), ex.Message)
+        };
+
+        await Assert.That(new CertificateFinder().AddSource(source).ToList()).IsEmpty();
+        await Assert.That(messages["cut-short.pem"]).IsEqualTo($"The CERTIFICATE block on line {line} is damaged or not in a format that can be read.");
+        await Assert.That(messages["misread.pem"]).StartsWith($"Could not read the CERTIFICATE block on line {line}: ");
+    }
+
+
+    private static (List<CertificateFinderResult> Results, List<string> Skipped) ReadReportingFailures(
+        string? password, params (string Name, byte[] Data)[] files)
+    {
+        var fs = CreateEmptyMockFileSystem();
+        foreach (var (name, data) in files) {
+            fs.AddFile($"/reporting/{name}", new MockFileData(data));
+        }
+
+        var skipped = new List<string>();
+        var results = new CertificateFinder()
+            .AddSource(new CertificateDirectorySource("/reporting", fileSystem: fs) {
+                Password = password,
+                OnLoadFailure = (path, _) => skipped.Add(fs.Path.GetFileName(path))
+            })
+            .ToList();
+        return (results, skipped);
+    }
+
+
     /// <summary>
     /// A wrong or absent password must not look the same as a directory holding no certificates, which is
     /// what the handler is for.

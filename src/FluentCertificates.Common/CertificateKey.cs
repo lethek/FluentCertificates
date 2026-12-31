@@ -2,8 +2,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
-using FluentCertificates.Internals;
-
 
 namespace FluentCertificates;
 
@@ -46,107 +44,6 @@ public sealed class CertificateKey : IDisposable
             _ => throw new NotSupportedException($"Unsupported {nameof(AsymmetricAlgorithm)}: {key.GetType()}")
         };
     }
-
-
-    /// <summary>
-    /// Imports the one key held in PEM text, from a <c>PRIVATE KEY</c>, <c>PUBLIC KEY</c>, <c>RSA PRIVATE KEY</c>,
-    /// <c>EC PRIVATE KEY</c> or <c>RSA PUBLIC KEY</c> block. Other blocks, such as certificates and encrypted keys,
-    /// are ignored.
-    /// </summary>
-    /// <remarks>
-    /// Without <paramref name="family"/> the text must hold exactly one key, so a private and public pair is refused.
-    /// With it, the text must hold exactly one key of that family.
-    /// </remarks>
-    /// <param name="pem">The PEM text.</param>
-    /// <param name="family">
-    /// The family of key to read, or <see langword="null"/> to take it from the key. Elliptic-curve keys are read as
-    /// <see cref="KeyAlgorithmFamily.ECDsa"/> unless <see cref="KeyAlgorithmFamily.ECDiffieHellman"/> is given.
-    /// </param>
-    /// <returns>A new key, owned by the caller.</returns>
-    /// <exception cref="ArgumentException">Thrown when no key matches, or more than one does.</exception>
-    /// <exception cref="CryptographicException">Thrown when a key is malformed.</exception>
-    /// <exception cref="NotSupportedException">
-    /// Thrown, possibly as a <see cref="PlatformNotSupportedException"/>, when this platform, target framework or
-    /// library cannot handle the key.
-    /// </exception>
-    public static CertificateKey ImportFromPem(ReadOnlySpan<char> pem, KeyAlgorithmFamily? family = null)
-        => KeyImporter.ImportPem(pem, family);
-
-
-    /// <summary>
-    /// Imports the one key held in <c>ENCRYPTED PRIVATE KEY</c> blocks of PEM text. Other blocks are ignored.
-    /// </summary>
-    /// <remarks>
-    /// Every encrypted block is decrypted with <paramref name="password"/> to learn its family, so blocks
-    /// encrypted under different passwords cannot be read from one text.
-    /// </remarks>
-    /// <param name="pem">The PEM text.</param>
-    /// <param name="password">The password the key is encrypted with.</param>
-    /// <param name="family">
-    /// The family of key to read, or <see langword="null"/> to take it from the key. Elliptic-curve keys are read as
-    /// <see cref="KeyAlgorithmFamily.ECDsa"/> unless <see cref="KeyAlgorithmFamily.ECDiffieHellman"/> is given.
-    /// </param>
-    /// <returns>A new key, owned by the caller.</returns>
-    /// <exception cref="ArgumentException">Thrown when no key matches, or more than one does.</exception>
-    /// <exception cref="CryptographicException">Thrown when the password is wrong or a key is malformed.</exception>
-    /// <exception cref="NotSupportedException">
-    /// Thrown, possibly as a <see cref="PlatformNotSupportedException"/>, when this platform, target framework or
-    /// library cannot handle the key.
-    /// </exception>
-    public static CertificateKey ImportFromEncryptedPem(ReadOnlySpan<char> pem, ReadOnlySpan<char> password, KeyAlgorithmFamily? family = null)
-        => KeyImporter.ImportEncryptedPem(pem, password, family);
-
-
-    /// <summary>Imports a private key from a DER-encoded PKCS#8 PrivateKeyInfo structure.</summary>
-    /// <param name="source">The DER bytes, with nothing after the structure.</param>
-    /// <param name="family">
-    /// The family of key to read, or <see langword="null"/> to take it from the key. Elliptic-curve keys are read as
-    /// <see cref="KeyAlgorithmFamily.ECDsa"/> unless <see cref="KeyAlgorithmFamily.ECDiffieHellman"/> is given.
-    /// </param>
-    /// <returns>A new key, owned by the caller.</returns>
-    /// <exception cref="ArgumentException">Thrown when no key matches, or more than one does.</exception>
-    /// <exception cref="CryptographicException">Thrown when a key is malformed.</exception>
-    /// <exception cref="NotSupportedException">
-    /// Thrown, possibly as a <see cref="PlatformNotSupportedException"/>, when this platform, target framework or
-    /// library cannot handle the key.
-    /// </exception>
-    public static CertificateKey ImportPkcs8PrivateKey(ReadOnlySpan<byte> source, KeyAlgorithmFamily? family = null)
-        => KeyImporter.ImportPkcs8(source, family);
-
-
-    /// <summary>Imports a private key from a DER-encoded PKCS#8 EncryptedPrivateKeyInfo structure.</summary>
-    /// <param name="password">The password the key is encrypted with.</param>
-    /// <param name="source">The DER bytes, with nothing after the structure.</param>
-    /// <param name="family">
-    /// The family of key to read, or <see langword="null"/> to take it from the key. Elliptic-curve keys are read as
-    /// <see cref="KeyAlgorithmFamily.ECDsa"/> unless <see cref="KeyAlgorithmFamily.ECDiffieHellman"/> is given.
-    /// </param>
-    /// <returns>A new key, owned by the caller.</returns>
-    /// <exception cref="ArgumentException">Thrown when no key matches, or more than one does.</exception>
-    /// <exception cref="CryptographicException">Thrown when the password is wrong or a key is malformed.</exception>
-    /// <exception cref="NotSupportedException">
-    /// Thrown, possibly as a <see cref="PlatformNotSupportedException"/>, when this platform, target framework or
-    /// library cannot handle the key.
-    /// </exception>
-    public static CertificateKey ImportEncryptedPkcs8PrivateKey(ReadOnlySpan<char> password, ReadOnlySpan<byte> source, KeyAlgorithmFamily? family = null)
-        => KeyImporter.ImportEncryptedPkcs8(password, source, family);
-
-
-    /// <summary>Imports a public key from a DER-encoded SubjectPublicKeyInfo structure.</summary>
-    /// <param name="source">The DER bytes, with nothing after the structure.</param>
-    /// <param name="family">
-    /// The family of key to read, or <see langword="null"/> to take it from the key. Elliptic-curve keys are read as
-    /// <see cref="KeyAlgorithmFamily.ECDsa"/> unless <see cref="KeyAlgorithmFamily.ECDiffieHellman"/> is given.
-    /// </param>
-    /// <returns>A new key, owned by the caller.</returns>
-    /// <exception cref="ArgumentException">Thrown when no key matches, or more than one does.</exception>
-    /// <exception cref="CryptographicException">Thrown when a key is malformed.</exception>
-    /// <exception cref="NotSupportedException">
-    /// Thrown, possibly as a <see cref="PlatformNotSupportedException"/>, when this platform, target framework or
-    /// library cannot handle the key.
-    /// </exception>
-    public static CertificateKey ImportSubjectPublicKeyInfo(ReadOnlySpan<byte> source, KeyAlgorithmFamily? family = null)
-        => KeyImporter.ImportSubjectPublicKeyInfo(source, family);
 
 
     /// <summary>Gets the family of key this holds.</summary>

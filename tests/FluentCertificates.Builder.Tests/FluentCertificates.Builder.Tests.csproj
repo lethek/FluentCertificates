@@ -30,6 +30,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\FluentCertificates.Builder\FluentCertificates.Builder.csproj" />
+    <ProjectReference Include="..\..\src\FluentCertificates.Loader\FluentCertificates.Loader.csproj" />
     <ProjectReference Include="..\FluentCertificates.TestSupport\FluentCertificates.TestSupport.csproj" />
   </ItemGroup>
 

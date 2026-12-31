@@ -6,87 +6,15 @@ using System.Security.Cryptography.X509Certificates;
 namespace FluentCertificates.Internals;
 
 /// <summary>
-/// Picks the one key asked for out of the encoded keys on offer, and imports it.
+/// Classifies encoded keys by algorithm, and imports them.
 /// </summary>
 /// <remarks>
-/// Every candidate is classified by its algorithm identifier before any key is created, so a key that was not
-/// asked for is never loaded, and one this runtime cannot load does not stand in the way of one it can.
+/// The two are separate so that a key that was not asked for is never imported, and one this runtime cannot
+/// import does not stand in the way of one it can.
 /// </remarks>
 internal static class KeyImporter
 {
     private const string EcPublicKeyOid = "1.2.840.10045.2.1";
-
-
-    internal static CertificateKey ImportPem(ReadOnlySpan<char> pem, KeyAlgorithmFamily? family)
-    {
-        var candidates = new List<KeyCandidate>();
-        try {
-            while (PemEncoding.TryFind(pem, out var fields)) {
-                switch (pem[fields.Label]) {
-                    case "PRIVATE KEY":
-                        candidates.Add(ReadPkcs8(PemTools.DecodeBlock(pem, fields)));
-                        break;
-                    case "PUBLIC KEY":
-                        candidates.Add(ReadSubjectPublicKeyInfo(PemTools.DecodeBlock(pem, fields)));
-                        break;
-                    case "RSA PRIVATE KEY":
-                        candidates.Add(new(KeyEncoding.RsaPrivateKey, PemTools.DecodeBlock(pem, fields), KeyAlgorithmFamily.Rsa));
-                        break;
-                    case "EC PRIVATE KEY":
-                        candidates.Add(new(KeyEncoding.EcPrivateKey, PemTools.DecodeBlock(pem, fields), KeyAlgorithmFamily.ECDsa));
-                        break;
-                    case "RSA PUBLIC KEY":
-                        candidates.Add(new(KeyEncoding.RsaPublicKey, PemTools.DecodeBlock(pem, fields), KeyAlgorithmFamily.Rsa));
-                        break;
-                }
-                pem = pem[fields.Location.End..];
-            }
-            return ImportOne(candidates, family);
-
-        } finally {
-            Clear(candidates);
-        }
-    }
-
-
-    internal static CertificateKey ImportEncryptedPem(ReadOnlySpan<char> pem, ReadOnlySpan<char> password, KeyAlgorithmFamily? family)
-    {
-        var candidates = new List<KeyCandidate>();
-        try {
-            while (PemEncoding.TryFind(pem, out var fields)) {
-                if (pem[fields.Label] is "ENCRYPTED PRIVATE KEY") {
-                    candidates.Add(ReadEncryptedPkcs8(password, PemTools.DecodeBlock(pem, fields)));
-                }
-                pem = pem[fields.Location.End..];
-            }
-            return ImportOne(candidates, family);
-
-        } finally {
-            Clear(candidates);
-        }
-    }
-
-
-    internal static CertificateKey ImportPkcs8(ReadOnlySpan<byte> source, KeyAlgorithmFamily? family)
-        => ImportDer(ReadPkcs8(source.ToArray()), family);
-
-
-    internal static CertificateKey ImportEncryptedPkcs8(ReadOnlySpan<char> password, ReadOnlySpan<byte> source, KeyAlgorithmFamily? family)
-        => ImportDer(ReadEncryptedPkcs8(password, source.ToArray()), family);
-
-
-    internal static CertificateKey ImportSubjectPublicKeyInfo(ReadOnlySpan<byte> source, KeyAlgorithmFamily? family)
-        => ImportDer(ReadSubjectPublicKeyInfo(source.ToArray()), family);
-
-
-    private static CertificateKey ImportDer(KeyCandidate candidate, KeyAlgorithmFamily? family)
-    {
-        try {
-            return ImportOne([candidate], family);
-        } finally {
-            CryptographicOperations.ZeroMemory(candidate.Der);
-        }
-    }
 
 
     internal static KeyCandidate ReadPkcs8(byte[] der)
@@ -104,7 +32,7 @@ internal static class KeyImporter
     }
 
 
-    private static KeyCandidate ReadEncryptedPkcs8(ReadOnlySpan<char> password, byte[] der)
+    internal static KeyCandidate ReadEncryptedPkcs8(ReadOnlySpan<char> password, byte[] der)
     {
         var info = Pkcs8PrivateKeyInfo.DecryptAndDecode(password, der, out var bytesRead);
         ThrowIfTrailing(der, bytesRead);
@@ -112,7 +40,7 @@ internal static class KeyImporter
     }
 
 
-    private static KeyCandidate ReadSubjectPublicKeyInfo(byte[] der)
+    internal static KeyCandidate ReadSubjectPublicKeyInfo(byte[] der)
     {
         var publicKey = PublicKey.CreateFromSubjectPublicKeyInfo(der, out var bytesRead);
         ThrowIfTrailing(der, bytesRead);
@@ -136,33 +64,24 @@ internal static class KeyImporter
     }
 
 
-    private static CertificateKey ImportOne(IReadOnlyList<KeyCandidate> candidates, KeyAlgorithmFamily? family)
+    /// <summary>Whether a key can be imported as a family.</summary>
+    /// <remarks>An elliptic-curve identifier does not say what the key is for, so it answers to either family.</remarks>
+    internal static bool IsOfFamily(KeyCandidate candidate, KeyAlgorithmFamily family)
+        => candidate.Family == family
+            || (candidate.Family == KeyAlgorithmFamily.ECDsa && family == KeyAlgorithmFamily.ECDiffieHellman);
+
+
+    /// <param name="candidate">The key to import. Its buffer is left for the caller to clear.</param>
+    /// <param name="family">The family to read it as, or <see langword="null"/> to take it from the key.</param>
+    /// <returns>A new key, owned by the caller.</returns>
+    /// <exception cref="NotSupportedException">The library or platform cannot handle the key.</exception>
+    /// <exception cref="CryptographicException">The key is malformed.</exception>
+    internal static CertificateKey Import(KeyCandidate candidate, KeyAlgorithmFamily? family)
     {
-        //An elliptic-curve identifier does not say what the key is for, so it answers to either family
-        var matches = candidates
-            .Where(x => family == null
-                || x.Family == family
-                || (x.Family == KeyAlgorithmFamily.ECDsa && family == KeyAlgorithmFamily.ECDiffieHellman))
-            .ToList();
+        switch (family ?? candidate.Family) {
+            case null:
+                throw new NotSupportedException($"Unsupported key algorithm: {candidate.Oid}");
 
-        if (matches.Count != 1) {
-            var wanted = family == null ? "key" : $"{family} key";
-            throw new ArgumentException(matches.Count == 0
-                ? $"The input holds no {wanted} that can be read by this method."
-                : $"The input holds {matches.Count} keys that match. Exactly one {wanted} is required.");
-        }
-
-        var match = matches[0];
-        var target = family ?? match.Family
-            ?? throw new NotSupportedException($"Unsupported key algorithm: {match.Oid}");
-
-        return Import(match, target);
-    }
-
-
-    private static CertificateKey Import(KeyCandidate candidate, KeyAlgorithmFamily family)
-    {
-        switch (family) {
             case KeyAlgorithmFamily.Rsa:
                 return ImportClassical(RSA.Create(), candidate, static (key, x) => {
                     int bytesRead;
@@ -194,8 +113,8 @@ internal static class KeyImporter
             case KeyAlgorithmFamily.ECDiffieHellman:
                 return ImportClassical(ECDiffieHellman.Create(), candidate, static (key, x) => ImportEc(key, x, key.ImportECPrivateKey));
 
-            default:
-                return ImportPostQuantum(candidate, family);
+            case { } postQuantum:
+                return ImportPostQuantum(candidate, postQuantum);
         }
     }
 
@@ -231,7 +150,7 @@ internal static class KeyImporter
     {
         try {
             ThrowIfTrailing(candidate.Der, import(key, candidate));
-            return new CertificateKey(key) { KnownHasPrivateKey = IsPrivate(candidate.Encoding) };
+            return new CertificateKey(key) { KnownHasPrivateKey = candidate.IsPrivate };
         } catch {
             key.Dispose();
             throw;
@@ -243,7 +162,7 @@ internal static class KeyImporter
     {
 #if NET10_0_OR_GREATER
 #pragma warning disable FLUENTCERT001, SYSLIB5006 // The family was named by the caller or by the key itself
-        var isPrivate = IsPrivate(candidate.Encoding);
+        var isPrivate = candidate.IsPrivate;
         var der = candidate.Der;
         var key = family switch {
             KeyAlgorithmFamily.MLDsa => new CertificateKey(isPrivate
@@ -269,22 +188,10 @@ internal static class KeyImporter
     }
 
 
-    private static bool IsPrivate(KeyEncoding encoding)
-        => encoding is KeyEncoding.Pkcs8 or KeyEncoding.RsaPrivateKey or KeyEncoding.EcPrivateKey;
-
-
     private static void ThrowIfTrailing(byte[] der, int bytesRead)
     {
         if (bytesRead != der.Length) {
             throw new CryptographicException("The key is followed by unexpected data.");
-        }
-    }
-
-
-    private static void Clear(List<KeyCandidate> candidates)
-    {
-        foreach (var candidate in candidates) {
-            CryptographicOperations.ZeroMemory(candidate.Der);
         }
     }
 }

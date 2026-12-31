@@ -6,17 +6,18 @@
 [![Build & Publish](https://github.com/lethek/FluentCertificates/actions/workflows/dotnet.yml/badge.svg)](https://github.com/lethek/FluentCertificates/actions/workflows/dotnet.yml)
 [![GitHub license](https://img.shields.io/github/license/lethek/FluentCertificates)](https://github.com/lethek/FluentCertificates/blob/main/LICENSE)
 
-FluentCertificates is a library for creating, finding, and exporting certificates, built around an immutable fluent builder pattern. Use it to generate your own certificate chains, or just stand-alone self-signed certificates.
+FluentCertificates is a library for creating, loading, finding, and exporting certificates, built around an immutable fluent builder pattern. Use it to generate your own certificate chains, or just stand-alone self-signed certificates.
 
 ## NuGet packages
 
 This project is published in several NuGet packages:
 
-* [FluentCertificates](https://www.nuget.org/packages/FluentCertificates): Top-level package that imports the Builder, Extensions, and Finder packages.
-* [FluentCertificates.Common](https://www.nuget.org/packages/FluentCertificates.Common): Types shared by the other packages, including `X500NameComparer` and `Oids`.
-* [FluentCertificates.Builder](https://www.nuget.org/packages/FluentCertificates.Builder): Provides `CertificateBuilder` for building certificates and also includes a bunch of convenient extension methods. [Examples below](#certificatebuilder-examples)
-* [FluentCertificates.Extensions](https://www.nuget.org/packages/FluentCertificates.Extensions): Provides certificate exporting via `Export()`, plus additional extension methods. [Examples below](#exporting-certificates)
+* [FluentCertificates](https://www.nuget.org/packages/FluentCertificates): Top-level package that imports the Builder, Extensions, Finder, and Loader packages.
+* [FluentCertificates.Common](https://www.nuget.org/packages/FluentCertificates.Common): Types shared by the other packages, including `CertificateKey`, `KeyAlgorithm`, `SignatureAlgorithm`, `CertificateSigningRequest`, `CertificateRevocationList`, `X500NameComparer` and `Oids`.
+* [FluentCertificates.Builder](https://www.nuget.org/packages/FluentCertificates.Builder): Provides `CertificateBuilder` for building certificates, plus `X509CrlBuilder` and `X500NameBuilder`. [Examples below](#certificatebuilder-examples)
+* [FluentCertificates.Extensions](https://www.nuget.org/packages/FluentCertificates.Extensions): Provides extension methods for .NET's certificate, chain and key types, including `Export()` and `BuildChain()`. [Examples below](#exporting-certificates)
 * [FluentCertificates.Finder](https://www.nuget.org/packages/FluentCertificates.Finder): Provides `CertificateFinder` for finding certificates across X509Stores, directories, certificates you already hold, and sources of your own. [Examples below](#certificatefinder-examples)
+* [FluentCertificates.Loader](https://www.nuget.org/packages/FluentCertificates.Loader): Provides `CertificateLoader` for loading certificates, keys, certificate signing requests and certificate revocation lists from files, PEM text and bytes. [Examples below](#certificateloader-examples)
 
 Documentation is incomplete. More examples can be found in the project's [unit tests](https://github.com/lethek/FluentCertificates/tree/main/tests).
 
@@ -72,7 +73,7 @@ many requests. The requester keeps the private key, so the certificate comes bac
 
 ```csharp
 //Note: the 'issuer' certificate used must have a private-key attached in order to sign the new certificate
-var csr = CertificateSigningRequest.LoadPem(File.ReadAllText("csr.pem"));
+var csr = new CertificateLoader().AddFile("csr.pem").LoadCertificateSigningRequest();
 
 using var issued = new CertificateBuilder()
     .SetUsage(CertificateUsage.Server)
@@ -89,9 +90,9 @@ some of it, pass a predicate deciding one extension at a time:
 
 ```csharp
 //Requested extensions are only readable at all when you ask for them at parse time
-var csr = CertificateSigningRequest.LoadPem(
-    File.ReadAllText("csr.pem"),
-    CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
+var csr = new CertificateLoader()
+    .AddFile("csr.pem")
+    .LoadCertificateSigningRequest(CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
 
 using var issued = new CertificateBuilder()
     .SetUsage(CertificateUsage.Server)
@@ -114,7 +115,7 @@ builder that call returns, so issue each
 further request from your configured builder rather than from the result of the previous one, or the next
 requester inherits the last one's extensions.
 
-`LoadPem` and `Load` verify the request's signature, which is how a PKCS#10 request proves the requester
+`LoadCertificateSigningRequest` verifies the request's signature, which is how a PKCS#10 request proves the requester
 holds the private key. Passing `CertificateRequestLoadOptions.SkipSignatureValidation` gives that up.
 
 ### Build a self-signed web server certificate
@@ -454,40 +455,7 @@ Dispose the `CertificateKey` rather than anything reached through them. The `Cer
 post-quantum types exist only when the library is built for .NET 10, and the export methods work on every
 target framework for a classical key.
 
-### Import a key from PEM or DER
-
-`CertificateKey` reads a key of any family it can wrap, so you don't need to know the family or use the .NET
-key types. The results are new keys which you own and should dispose.
-
-```csharp
-using var key = CertificateKey.ImportFromPem(pem);
-using var protectedKey = CertificateKey.ImportFromEncryptedPem(encryptedPem, "hunter2");
-using var publicKey = CertificateKey.ImportSubjectPublicKeyInfo(spkiBytes);
-```
-
-|Method|Reads|
-|---|---|
-|`ImportFromPem(pem, family?)`|`PRIVATE KEY`, `PUBLIC KEY`, `RSA PRIVATE KEY`, `EC PRIVATE KEY` and `RSA PUBLIC KEY` blocks.|
-|`ImportFromEncryptedPem(pem, password, family?)`|`ENCRYPTED PRIVATE KEY` blocks.|
-|`ImportPkcs8PrivateKey(source, family?)`|DER PKCS#8.|
-|`ImportEncryptedPkcs8PrivateKey(password, source, family?)`|DER encrypted PKCS#8.|
-|`ImportSubjectPublicKeyInfo(source, family?)`|DER public key.|
-
-Each returns exactly one key. Without a family the input must hold one key; with a family it must hold one
-key of that family. Otherwise the call throws `ArgumentException`. Other PEM blocks, such as certificates,
-are ignored.
-
-```csharp
-#pragma warning disable FLUENTCERT001
-
-//A file holding an ECDSA key and an ML-DSA key
-using var classical = CertificateKey.ImportFromEncryptedPem(pem, password, KeyAlgorithmFamily.ECDsa);
-using var postQuantum = CertificateKey.ImportFromEncryptedPem(pem, password, KeyAlgorithmFamily.MLDsa);
-```
-
-Elliptic-curve keys are read as ECDSA unless you ask for `KeyAlgorithmFamily.ECDiffieHellman`.
-`HasPrivateKey` is `false` for a public key, which cannot sign, export a private key or be attached to a
-certificate.
+To read a key back from PEM, DER or a PFX, see [CertificateLoader examples](#certificateloader-examples).
 
 ### Advanced: signing with a key held in an HSM, TPM or cloud KMS
 
@@ -821,10 +789,10 @@ Client support is uneven. Windows and .NET on Linux honour a scope and treat a C
 unusable. Windows uses delta CRLs; .NET on Linux never fetches them. Neither honours indirect CRLs. Browsers
 do not read CRLs named in certificates. Reason partitioning is not supported.
 
-`CertificateRevocationList.Load` and `LoadPem` read any CRL, not only ones built here:
+`CertificateLoader` reads any CRL, not only ones built here:
 
 ```csharp
-var crl = CertificateRevocationList.LoadPem(File.ReadAllText("ca.crl.pem"));
+var crl = new CertificateLoader().AddFile("ca.crl.pem").LoadCertificateRevocationList();
 bool genuine = crl.VerifySignature(ca);
 foreach (var revoked in crl.RevokedCertificates) { /* serial, date, reason, invalidity date */ }
 ```
@@ -1024,19 +992,18 @@ first. The pattern narrows the supported extensions rather than widening them, s
 var finder = new CertificateFinder().AddDirectory("/etc/ssl/certs", searchPattern: "ca-*.pem");
 ```
 
-Every extension above except `.pfx`, `.p12` and `.pkcs12` is read by what the file actually holds
-rather than by what its name promised. PEM or DER, a single certificate or a PKCS#7 bundle: all four
-combinations are read under any of those names, because all of them turn up under each in practice.
-Private keys and anything else that is not certificate material are passed over.
+Every file is read by what it actually holds rather than by what its name or its PEM labels promised, and
+`CertificateFinder` reads the same certificate files as `CertificateLoader`. PEM or DER, a single certificate,
+several, a PKCS#7 bundle or a PFX: every combination is read under any of those names, because all of them turn
+up under each in practice. Private keys and anything else that is not certificate material are passed over. A
+damaged certificate is not, so the whole file is skipped and reaches `OnLoadFailure`.
 
 The name still decides one thing. A file called `.pem` or `.ca-bundle` may legitimately hold no
 certificates, so an empty one is not reported. Under the other extensions an empty result means the
 file is not what it claims, and it reaches `OnLoadFailure`.
 
-PKCS#12 is the exception to all of this, since it has no text form and needs its own loader.
-
-Pass a `password` to read password-protected `.pfx`, `.p12` and `.pkcs12` files. One password covers
-the directory, and a file it does not open is skipped like any other unreadable file.
+Pass a `password` to read password-protected PKCS#12 files. One password covers the directory, and a
+file it does not open is skipped like any other unreadable file.
 
 ```csharp
 var finder = new CertificateFinder().AddDirectory("/opt/deploy/certs", password: pfxPassword);
@@ -1276,6 +1243,141 @@ The members you can override:
 `AbstractCertificateSource` is an `abstract record`, so your source is a record too. Records compare by
 value, and the finder deduplicates sources on that, so two sources describing the same thing are
 searched once.
+
+---
+
+## CertificateLoader examples
+
+`CertificateLoader` requires the [FluentCertificates.Loader](https://www.nuget.org/packages/FluentCertificates.Loader) package and is found under the `FluentCertificates` namespace.
+
+`CertificateLoader` reads the files, text or bytes you name. Like the other builders it is immutable. Add one or
+more inputs, then call a load method. Nothing is read until then.
+
+|Method|Adds|
+|---|---|
+|`AddFile(path, password?)`|A file, whether binary or PEM text.|
+|`AddPem(text, password?)`|PEM text.|
+|`AddData(bytes, password?)`|Bytes, whether binary or PEM text. The array is not copied, so keep it unchanged until you have loaded.|
+
+The format is worked out from the content, so a wrong file extension or PEM label does not matter. Each password
+belongs to the input it is given with, and is never printed. The constructor takes an `IFileSystem` to read files
+through, which lets a test avoid the disk.
+
+### Load a certificate with its private key
+
+```csharp
+using var fromPem = new CertificateLoader()
+    .AddFile("fullchain.pem")
+    .AddFile("privkey.pem", "hunter2")
+    .LoadCertificateWithPrivateKey();
+using var fromPfx = new CertificateLoader().AddFile("server.pfx", "hunter2").LoadCertificateWithPrivateKey();
+```
+
+|Method|Returns|
+|---|---|
+|`LoadCertificate()`|One certificate, with its private key attached if you supplied one.|
+|`LoadCertificateWithPrivateKey()`|The same, but it throws if there is no private key.|
+|`LoadCertificates()`|Every certificate, leaf first and then its issuers. Private keys are attached to the certificates they match.|
+
+You own the certificates and should dispose them. Certificates are read from X.509, PKCS#7 and PFX, each as PEM or
+DER. They can be mixed with keys in one input or spread over several, in any order.
+
+A private key selects the certificate it belongs to, even when that certificate is not the leaf. A CA with its private
+key is therefore returned ahead of a leaf without one. If you supply no private key you get the leaf, meaning the
+certificate that issued none of the others. If more than one certificate could still be meant, the load throws and lists
+them. A private key that belongs to none of the certificates throws too. A certificate supplied twice counts once.
+
+On Windows a loaded private key goes into the default key store, usually the current user's, because Windows TLS
+refuses a key held only in memory. The key is removed when you dispose the certificate, and it cannot be exported unless you ask for
+that:
+
+```csharp
+using var exportable = new CertificateLoader()
+    .AddFile("server.crt")
+    .AddFile("server.key")
+    .SetKeyStorageFlags(X509KeyStorageFlags.Exportable)
+    .LoadCertificate();
+```
+
+`SetKeyStorageFlags` applies to every certificate's private key, from a PFX or not. `EphemeralKeySet` keeps the key in
+memory. On other platforms the key stays in memory by default.
+
+### Load a key
+
+```csharp
+using var key = new CertificateLoader().AddFile("server.key").LoadKey();
+using var protectedKey = new CertificateLoader().AddFile("server.pfx", "hunter2").LoadPrivateKey();
+using var publicKey = new CertificateLoader().AddData(spkiBytes).LoadKey();
+```
+
+|Method|Returns|
+|---|---|
+|`LoadKey(family?)`|The key the inputs hold, whichever half is there. It is the private key when both halves of one key are present.|
+|`LoadPrivateKey(family?)`|The private key. It throws if there is none.|
+
+Both return a new `CertificateKey`, which you own and should dispose. `HasPrivateKey` is `false` for a public key,
+which cannot sign, export a private key or be attached to a certificate.
+
+Keys are read from PKCS#8, encrypted PKCS#8, SubjectPublicKeyInfo, the traditional RSA and EC formats, and PFX, each
+as PEM or DER. A PFX supplies its private keys only. They never enter a key store, so they can always be exported.
+
+Certificates and anything else that is not a key are passed over. Keys that do not belong together are refused unless
+you name the family you want:
+
+```csharp
+#pragma warning disable FLUENTCERT001
+
+//A file holding an ECDSA key and an ML-DSA key
+var loader = new CertificateLoader().AddFile("both.pem", password);
+using var classical = loader.LoadKey(KeyAlgorithmFamily.ECDsa);
+using var postQuantum = loader.LoadKey(KeyAlgorithmFamily.MLDsa);
+```
+
+Elliptic-curve keys are read as ECDSA unless you ask for `KeyAlgorithmFamily.ECDiffieHellman`.
+
+### Load a CSR or CRL
+
+```csharp
+var csr = new CertificateLoader().AddFile("csr.pem").LoadCertificateSigningRequest();
+var crl = new CertificateLoader().AddFile("ca.crl").LoadCertificateRevocationList();
+```
+
+Each expects exactly one, as PEM or DER, and passes over other kinds of content. A damaged block of the kind you asked
+for throws, even beside a good one.
+
+A CSR's signature is verified and the extensions it requests are discarded, unless you pass
+`CertificateRequestLoadOptions` that say otherwise. A CRL's signature is not checked until you call `VerifySignature`.
+
+### Load asynchronously
+
+```csharp
+using var cert = await new CertificateLoader()
+    .AddFile("fullchain.pem")
+    .AddFile("privkey.pem", "hunter2")
+    .LoadCertificateWithPrivateKeyAsync(cancellationToken);
+```
+
+Every load method has an `Async` counterpart, which takes an optional `CancellationToken` as its last parameter.
+Results and errors are the same. Files are read asynchronously, and parsing them is still synchronous.
+
+### Errors
+
+A failed load throws `CryptographicException`, naming the input and what it holds, such as "Expected a key, but
+fullchain.pem holds a certificate". A missing password and a wrong one give different messages. A key or CSR that the
+platform or library cannot handle throws `NotSupportedException`, and a file that cannot be read throws as it would
+from .NET.
+
+An input in which nothing is recognised, such as an empty file, a truncated DER file or a PuTTY key, always throws, even
+when the other inputs hold what you asked for.
+
+Some private keys have to be converted first, and the error says how:
+
+- PEM keys encrypted in OpenSSL's old format.
+- PKCS#8 keys encrypted with a scheme .NET does not support, such as scrypt.
+- DSA keys in the traditional format.
+- RSA and ECDSA keys in OpenSSH's format.
+
+Ed25519 keys cannot be loaded in any format.
 
 ---
 
