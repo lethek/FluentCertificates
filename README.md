@@ -255,6 +255,16 @@ using var cert = new CertificateBuilder()
 A key supplied through `SetKeyPair` already carries its own parameters and takes precedence over
 anything set here.
 
+`GenerateKey()` makes a key without building a certificate. It returns a `CertificateKey` which you own and
+should dispose, and throws `PlatformNotSupportedException` if the platform cannot generate the key. Some
+keys generate even though `IsSupported` is `false`, because no certificate can be built from them.
+
+```csharp
+using var key = KeyAlgorithm.ECDsa(ECCurve.NamedCurves.nistP256).GenerateKey();
+
+var pem = key.ExportPkcs8PrivateKeyPem();
+```
+
 ### Choose a hash algorithm, RSA padding, serial number and key storage
 
 Four settings shape how a certificate is signed and what comes back. None of them changes what the
