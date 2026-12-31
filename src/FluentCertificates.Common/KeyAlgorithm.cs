@@ -355,6 +355,63 @@ public sealed record KeyAlgorithm
     public bool IsSupported => !IsPostQuantum || PostQuantumSupport.IsSupported(this);
 
 
+    /// <summary>Generates a new private key of this algorithm.</summary>
+    /// <remarks>
+    /// This asks only whether the key can be generated, so it succeeds for some algorithms whose
+    /// <see cref="IsSupported"/> is <see langword="false"/> because no certificate can be built from them.
+    /// </remarks>
+    /// <returns>A new <see cref="CertificateKey"/>, which the caller owns and should dispose.</returns>
+    /// <exception cref="PlatformNotSupportedException">Thrown when the key cannot be generated here.</exception>
+    public CertificateKey GenerateKey()
+    {
+#if !NET10_0_OR_GREATER
+        if (IsPostQuantum) {
+            PostQuantumSupport.ThrowIfUnsupported(this);
+        }
+#endif
+
+        try {
+            return CreateKey();
+
+        } catch (CryptographicException ex) {
+            //A key size the platform does not offer is reported this way
+            throw new PlatformNotSupportedException($"{Name} cannot be generated on this platform.", ex);
+        }
+    }
+
+
+    /// <summary>Generates the key for <see cref="GenerateKey"/>, leaving the platform's own exceptions as they are.</summary>
+    internal CertificateKey CreateKey()
+    {
+#if NET10_0_OR_GREATER
+#pragma warning disable SYSLIB5006
+#pragma warning disable FLUENTCERT001 // The caller named the family when it obtained this instance
+        switch (Family) {
+            case KeyAlgorithmFamily.MLDsa:
+                return new CertificateKey(MLDsa.GenerateKey(PostQuantumSupport.GetMLDsaAlgorithmFor(this)));
+            case KeyAlgorithmFamily.SlhDsa:
+                return new CertificateKey(SlhDsa.GenerateKey(PostQuantumSupport.GetSlhDsaAlgorithmFor(this)));
+            case KeyAlgorithmFamily.CompositeMLDsa:
+                return new CertificateKey(CompositeMLDsa.GenerateKey(PostQuantumSupport.GetCompositeAlgorithmFor(this)));
+            case KeyAlgorithmFamily.MLKem:
+                return new CertificateKey(MLKem.GenerateKey(PostQuantumSupport.GetMLKemAlgorithmFor(this)));
+        }
+#pragma warning restore FLUENTCERT001
+#pragma warning restore SYSLIB5006
+#endif
+
+        return new CertificateKey(Family switch {
+            KeyAlgorithmFamily.ECDsa => System.Security.Cryptography.ECDsa.Create(Curve!.Value),
+            KeyAlgorithmFamily.ECDiffieHellman => System.Security.Cryptography.ECDiffieHellman.Create(Curve!.Value),
+            KeyAlgorithmFamily.Rsa => System.Security.Cryptography.RSA.Create(KeyLength!.Value),
+#pragma warning disable CS0618 // Type or member is obsolete
+            KeyAlgorithmFamily.Dsa => System.Security.Cryptography.DSA.Create(KeyLength!.Value),
+#pragma warning restore CS0618 // Type or member is obsolete
+            _ => throw new InvalidOperationException($"Unsupported {nameof(KeyAlgorithm)}: {Name}")
+        });
+    }
+
+
     /// <summary>Returns the algorithm's <see cref="Name"/>.</summary>
     public override string ToString() => Name;
 
