@@ -6,7 +6,7 @@ namespace FluentCertificates;
 public sealed partial record CertificateLoader
 {
     /// <summary>The sources <see cref="FindCertificates"/> searches, in the order they were added.</summary>
-    /// <remarks>Inputs added with <c>AddFile</c>, <c>AddPem</c> and <c>AddData</c> are not listed here.</remarks>
+    /// <remarks>The load methods read those added with <c>AddFile</c>, <c>AddPem</c> and <c>AddData</c>.</remarks>
     public ImmutableList<AbstractCertificateSource> Sources { get; private init; } = [];
 
 
@@ -154,12 +154,21 @@ public sealed partial record CertificateLoader
 
     /// <summary>A search over the <see cref="Sources"/>.</summary>
     /// <remarks>
-    /// Nothing is read until the query is enumerated or a terminal is called. Inputs added with <c>AddFile</c>,
-    /// <c>AddPem</c> and <c>AddData</c> are not searched.
+    /// <para>Nothing is read until the query is enumerated or a terminal is called.</para>
+    /// <para>
+    /// A file, PEM text and data must be readable. The search throws what <see cref="LoadCertificates"/> would
+    /// when it reaches one that cannot be read, holds nothing recognised, needs a password it was not given, or
+    /// holds a damaged or unrecognised certificate or private key block. One holding no certificate, such as a
+    /// signing request, yields nothing.
+    /// </para>
+    /// <para>
+    /// A certificate found in a file, PEM text or data has its private key only if a PFX supplied both.
+    /// <see cref="SetKeyStorageFlags"/> says how that key is stored.
+    /// </para>
     /// </remarks>
     /// <returns>A query over the sources this loader holds now.</returns>
     public CertificateQuery FindCertificates()
-        => new(Sources);
+        => new(Sources, KeyStorageFlags);
 
 
     private static readonly ImmutableList<CertificateStoreSource> CommonStores = [

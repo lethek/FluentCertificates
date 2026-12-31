@@ -965,17 +965,18 @@ certificate stores, directories, certificates you already hold and sources of yo
 immutable, so every `Add*` call returns a new loader and leaves the original alone. Nothing is read until you call a
 load method or run a search.
 
-For now the two halves are separate. The load methods read what `AddFile`, `AddPem` and `AddData` add.
-[`FindCertificates()`](#search-for-certificates) searches every other source.
+Each `Add*` call adds a source, and `loader.Sources` lists them in the order added.
+[`FindCertificates()`](#search-for-certificates) searches all of them. For now the load methods read only what
+`AddFile`, `AddPem` and `AddData` add.
 
 |Method|Adds|
 |---|---|
 |`AddFile(path, password?)`|A file, whether binary or PEM text.|
 |`AddPem(text, password?)`|PEM text.|
-|`AddData(bytes, password?)`|Bytes, whether binary or PEM text. The array is not copied, so keep it unchanged until you have loaded.|
+|`AddData(bytes, password?)`|Bytes, whether binary or PEM text. The array is not copied, so keep it unchanged until you have loaded or searched.|
 
 The format is worked out from the content, so a wrong file extension or PEM label does not matter. Each password
-belongs to the input it is given with, and is never printed. The constructor takes an `IFileSystem` to read files
+belongs to the source it is given with, and is never printed. The constructor takes an `IFileSystem` to read files
 through, which lets a test avoid the disk.
 
 ### Load a certificate with its private key
@@ -1102,6 +1103,7 @@ Ed25519 keys cannot be loaded in any format.
 
 |Method|Searches|
 |---|---|
+|`AddFile(...)`, `AddPem(...)`, `AddData(...)`|The file, PEM text or bytes you name, [listed above](#certificateloader-examples)|
 |`AddCommonStores()`|`My`, `CA` and `Root` for `CurrentUser`, plus `My`, `CA`, `Root` and `WebHosting` for `LocalMachine`|
 |`AddStore(...)`, `AddStores(...)`|An `X509Store`, or a store name and `StoreLocation`|
 |`AddDirectory(dir, recurse)`, `AddDirectories(...)`|`.crt`, `.cer`, `.der`, `.pem`, `.ca-bundle`, `.pfx`, `.p12`, `.pkcs12`, `.p7b` and `.p7c` files|
@@ -1120,7 +1122,12 @@ var query = loader.FindCertificates();
 `FindCertificates()` returns a `CertificateQuery` over the sources the loader holds at that moment. Nothing is read
 until you enumerate it or call a method such as `First`. `loader.Sources` lists the sources in the order added.
 
-The same source added twice is searched once. Searching a directory's top level and searching its whole
+A file, PEM text and bytes must be readable, as they must for a load. A search throws what `LoadCertificates()` would
+when it reaches one that is missing, holds nothing recognised, needs a password or holds a damaged block. In a search,
+a certificate has its private key only if it came from a PFX or from a store that holds the key. A load attaches a PEM
+or DER key, and a search does not yet.
+
+The same source added twice is read once, by a search or a load. Searching a directory's top level and searching its whole
 tree are different searches, so adding both runs both.
 
 A `searchPattern` narrows a directory by file name, and is the one filter that saves work: a file it
@@ -1237,7 +1244,8 @@ version 6 over the same ambiguity and offers `AsAsyncEnumerable` in its place.
 #### Reading a result
 
 Each result carries the `Certificate`, the `Source` that produced it, and a `Location` naming it within
-that source: a full file path, or a store's location and name.
+that source: a full file path, a store's location and name, or a name such as `the PEM text #2` for PEM text and
+bytes.
 
 Results are never deduplicated, because where a certificate was found is part of the answer. The same
 certificate in `CurrentUser\My` and `LocalMachine\My` is two results, and a file two overlapping

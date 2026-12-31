@@ -19,8 +19,11 @@ namespace FluentCertificates;
 /// </remarks>
 public sealed record CertificateQuery : IEnumerable<CertificateFinderResult>
 {
-    internal CertificateQuery(ImmutableList<AbstractCertificateSource> sources)
-        => _sources = sources;
+    internal CertificateQuery(ImmutableList<AbstractCertificateSource> sources, X509KeyStorageFlags? keyStorageFlags)
+    {
+        _sources = sources;
+        Filter = CertificateFilter.Empty.WithKeyStorageFlags(keyStorageFlags);
+    }
 
 
     /// <summary>The sources this query searches, in the order they were added.</summary>
@@ -28,7 +31,7 @@ public sealed record CertificateQuery : IEnumerable<CertificateFinderResult>
 
 
     /// <summary>The predicates handed to every source.</summary>
-    public CertificateFilter Filter { get; internal init; } = CertificateFilter.Empty;
+    public CertificateFilter Filter { get; internal init; }
 
 
     /// <summary>Narrows the search. Calling this more than once combines the predicates with AND.</summary>
