@@ -839,7 +839,7 @@ public record CertificateBuilder
 
             if (builder.KeyStorageFlags is { } keyStorageFlags) {
                 using (cert) {
-                    return CertTools.LoadPkcs12(cert.Export(X509ContentType.Pkcs12), (string?)null, keyStorageFlags);
+                    return CertTools.ReloadWithFlags(cert, keyStorageFlags);
                 }
             } else {
                 return cert;

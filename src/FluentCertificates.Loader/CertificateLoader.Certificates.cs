@@ -1,0 +1,121 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+
+using FluentCertificates.Internals;
+
+namespace FluentCertificates;
+
+public sealed partial record CertificateLoader
+{
+    /// <summary>Sets how the private keys of loaded certificates are stored.</summary>
+    /// <remarks>
+    /// <para>
+    /// The flags apply to every key attached to a certificate, whether it came from a PFX or not. They do not affect
+    /// <see cref="LoadKey(KeyAlgorithmFamily?)"/> and <see cref="LoadPrivateKey(KeyAlgorithmFamily?)"/>, whose keys
+    /// never enter a key store.
+    /// </para>
+    /// <para>
+    /// When none are set, Windows stores each key as <see cref="X509KeyStorageFlags.DefaultKeySet"/> does, because
+    /// Windows TLS refuses a key held only in memory. This writes the key to disk until the certificate is disposed,
+    /// and the key cannot be exported unless <see cref="X509KeyStorageFlags.Exportable"/> is set. On other platforms
+    /// the key stays in memory.
+    /// </para>
+    /// <para>
+    /// <see cref="X509KeyStorageFlags.EphemeralKeySet"/> keeps the key in memory, and
+    /// <see cref="X509KeyStorageFlags.PersistKeySet"/> leaves it in the key store after the certificate is disposed.
+    /// <see cref="X509KeyStorageFlags.PersistKeySet"/> applies to every key in a PFX, including those of certificates
+    /// that are not returned.
+    /// </para>
+    /// </remarks>
+    /// <param name="flags">The key storage flags.</param>
+    /// <returns>A new <see cref="CertificateLoader"/> with the flags set.</returns>
+    public CertificateLoader SetKeyStorageFlags(X509KeyStorageFlags flags)
+        => this with { KeyStorageFlags = flags };
+
+
+    /// <summary>Loads one certificate, with its private key attached if one was supplied.</summary>
+    /// <remarks>
+    /// <para>
+    /// A private key selects the certificate it belongs to. Without one, the leaf is chosen, meaning the certificate
+    /// that issued none of the others. A certificate supplied twice counts once.
+    /// </para>
+    /// <para>
+    /// Certificates and private keys may be in the same input or separate ones, in any order. Public keys and anything
+    /// else that is neither are passed over, but a private key that cannot be read is not.
+    /// </para>
+    /// <para>
+    /// On Windows the private key cannot be exported unless <see cref="X509KeyStorageFlags.Exportable"/> is set, and it
+    /// is removed from the key store when the certificate is disposed. See <see cref="SetKeyStorageFlags"/>.
+    /// </para>
+    /// </remarks>
+    /// <returns>A new certificate, owned by the caller.</returns>
+    /// <exception cref="InvalidOperationException">No input was added.</exception>
+    /// <exception cref="CryptographicException">
+    /// There is no certificate, more than one could be meant, a private key belongs to none of them, something cannot be
+    /// read, or a password is missing or wrong.
+    /// </exception>
+    /// <exception cref="NotSupportedException">
+    /// Thrown, possibly as a <see cref="PlatformNotSupportedException"/>, when this platform, target framework or
+    /// library cannot handle a private key.
+    /// </exception>
+    /// <exception cref="ArgumentException">.NET does not accept the key storage flags.</exception>
+    /// <exception cref="IOException">A file cannot be read.</exception>
+    public X509Certificate2 LoadCertificate()
+    {
+        using var contents = LoaderContents.Read(Inputs);
+        return SelectCertificate(contents, mustHavePrivateKey: false);
+    }
+
+
+    /// <summary>Loads one certificate with its private key attached, and throws if no private key was supplied.</summary>
+    /// <remarks>Everything else is as for <see cref="LoadCertificate"/>.</remarks>
+    /// <inheritdoc cref="LoadCertificate"/>
+    public X509Certificate2 LoadCertificateWithPrivateKey()
+    {
+        using var contents = LoaderContents.Read(Inputs);
+        return SelectCertificate(contents, mustHavePrivateKey: true);
+    }
+
+
+    /// <summary>
+    /// Loads every certificate, leaf first and then its issuers, with private keys attached to the certificates they
+    /// match.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Where there are several leaves, each is followed by its own issuers, and those with a private key come first.
+    /// A certificate supplied twice is returned once. Issuers are recognised by name, and signatures are not checked.
+    /// </para>
+    /// <para>
+    /// Inputs and key storage are handled as for <see cref="LoadCertificate"/>.
+    /// </para>
+    /// </remarks>
+    /// <returns>New certificates, owned by the caller.</returns>
+    /// <exception cref="CryptographicException">
+    /// There is no certificate, a private key belongs to none of them, something cannot be read, or a password is
+    /// missing or wrong.
+    /// </exception>
+    /// <inheritdoc cref="LoadCertificate"/>
+    public X509Certificate2Collection LoadCertificates()
+    {
+        using var contents = LoaderContents.Read(Inputs);
+        return SelectCertificates(contents);
+    }
+
+
+    private X509KeyStorageFlags? KeyStorageFlags { get; init; }
+
+
+    private X509Certificate2 SelectCertificate(LoaderContents contents, bool mustHavePrivateKey)
+    {
+        using var certs = CertificateSet.Read(contents, KeyStorageFlags);
+        return certs.TakeOne(mustHavePrivateKey);
+    }
+
+
+    private X509Certificate2Collection SelectCertificates(LoaderContents contents)
+    {
+        using var certs = CertificateSet.Read(contents, KeyStorageFlags);
+        return certs.TakeAll();
+    }
+}
