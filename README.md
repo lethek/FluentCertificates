@@ -435,9 +435,11 @@ The key can be exported without reaching through to the .NET type underneath:
 |Method|Returns|
 |---|---|
 |`ExportSubjectPublicKeyInfo()`|The public key as DER.|
+|`ExportSubjectPublicKeyInfoPem()`|The public key as PEM.|
 |`ExportPkcs8PrivateKey()`|The private key as unencrypted DER.|
 |`ExportPkcs8PrivateKeyPem()`|The private key as unencrypted PEM.|
-|`ExportEncryptedPkcs8PrivateKeyPem(password, parameters)`|The private key as password-protected PEM.|
+|`ExportEncryptedPkcs8PrivateKeyPem(password)`|The private key as password-protected PEM, using AES-256-CBC, SHA-256 and 600,000 iterations.|
+|`ExportEncryptedPkcs8PrivateKeyPem(password, parameters)`|The private key as password-protected PEM, with your settings.|
 
 ```csharp
 var pem = key.ExportPkcs8PrivateKeyPem();
