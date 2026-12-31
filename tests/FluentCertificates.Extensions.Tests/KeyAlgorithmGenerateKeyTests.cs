@@ -62,8 +62,12 @@ public class KeyAlgorithmGenerateKeyTests
 
 
     [Test]
-    public async Task RSA_SizeThePlatformCannotGenerate_ThrowsPlatformNotSupported()
-        => await Assert.That(() => KeyAlgorithm.RSA(1023).GenerateKey()).ThrowsExactly<PlatformNotSupportedException>();
+    public async Task RSA_InvalidKeySize_ThrowsCryptographicException()
+    {
+        var generate = () => KeyAlgorithm.RSA(1023).GenerateKey();
+
+        await Assert.That(generate).Throws<CryptographicException>();
+    }
 
 
     [Test]

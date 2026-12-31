@@ -363,7 +363,8 @@ public sealed record KeyAlgorithm
     /// <see cref="IsSupported"/> is <see langword="false"/> because no certificate can be built from them.
     /// </remarks>
     /// <returns>A new <see cref="CertificateKey"/>, which the caller owns and should dispose.</returns>
-    /// <exception cref="PlatformNotSupportedException">Thrown when the key cannot be generated here.</exception>
+    /// <exception cref="CryptographicException">Thrown when the key size is invalid.</exception>
+    /// <exception cref="PlatformNotSupportedException">Thrown when the platform lacks the algorithm or curve.</exception>
     public CertificateKey GenerateKey()
     {
 #if !NET10_0_OR_GREATER
@@ -375,8 +376,8 @@ public sealed record KeyAlgorithm
         try {
             return CreateKey();
 
-        } catch (CryptographicException ex) {
-            //A key size the platform does not offer is reported this way
+        } catch (CryptographicException ex) when (IsEllipticCurve || IsPostQuantum) {
+            //A missing curve or parameter set can be reported this way, as a bad RSA or DSA key size also is
             throw new PlatformNotSupportedException($"{Name} cannot be generated on this platform.", ex);
         }
     }
