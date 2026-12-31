@@ -1,6 +1,8 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 
+using FluentCertificates.Internals;
+
 using ECCurveType = System.Security.Cryptography.ECCurve;
 
 
@@ -410,6 +412,20 @@ public sealed record KeyAlgorithm
             _ => throw new InvalidOperationException($"Unsupported {nameof(KeyAlgorithm)}: {Name}")
         });
     }
+
+
+    /// <summary>Reads a public key of this algorithm held as raw bytes.</summary>
+    /// <param name="data">
+    /// For an elliptic-curve algorithm, the uncompressed point (0x04, X, Y). For ML-DSA, the encoded public key.
+    /// </param>
+    /// <returns>A new public key, owned by the caller.</returns>
+    /// <exception cref="CryptographicException">The bytes are not a public key of this algorithm.</exception>
+    /// <exception cref="NotSupportedException">
+    /// The family has no raw form. Thrown as a <see cref="PlatformNotSupportedException"/> when this platform or target
+    /// framework cannot read the key.
+    /// </exception>
+    public CertificateKey ImportRawPublicKey(ReadOnlySpan<byte> data)
+        => RawKeys.ImportPublicKey(this, data);
 
 
     /// <summary>Returns the algorithm's <see cref="Name"/>.</summary>

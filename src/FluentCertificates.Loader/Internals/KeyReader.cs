@@ -30,6 +30,15 @@ internal static class KeyReader
     internal static void ReadKeys(InputContents item, List<InputKey> found, PublicKeys publicKeys)
     {
         var input = item.Input;
+        if (input is SuppliedKeyInput supplied) {
+            var key = supplied.CreateKey();
+            if (key.IsPrivate || publicKeys != PublicKeys.Skip) {
+                found.Add(key);
+            } else {
+                key.Clear();
+            }
+            return;
+        }
         foreach (var content in item.Contents) {
             var der = content.Der;
             switch (content.Kind) {

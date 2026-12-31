@@ -5,7 +5,7 @@ namespace FluentCertificates.Internals;
 /// <summary>A certificate found in the inputs, and the private key found for it.</summary>
 internal sealed class InputCertificate
 {
-    private readonly CertificateFinderResult? _result;
+    private CertificateFinderResult? _result;
 
 
     /// <param name="certificate">A certificate read from a file, PEM text or data, which this then owns.</param>
@@ -25,14 +25,14 @@ internal sealed class InputCertificate
 
 
     /// <summary>The certificate, which may already carry its private key, as from a PFX or a store.</summary>
-    internal X509Certificate2 Certificate { get; set; }
+    internal X509Certificate2 Certificate { get; private set; }
 
-    /// <summary>The key to attach, or <see langword="null"/> if no file, PEM text or data holds it.</summary>
+    /// <summary>The key to attach, or <see langword="null"/> if no input holds it.</summary>
     internal InputKey? Key { get; set; }
 
     internal bool HasPrivateKey => Key != null || Certificate.HasPrivateKey;
 
-    /// <summary>Whether any copy came from a file, PEM text or data, which is what lets a key from one be attached.</summary>
+    /// <summary>Whether any copy came from a file, PEM text or data.</summary>
     internal bool IsFromFile { get; set; }
 
     /// <summary>Whether the instance may be someone else's, so that the caller gets a copy.</summary>
@@ -41,11 +41,19 @@ internal sealed class InputCertificate
 
     /// <summary>Whether to keep this copy of a certificate rather than the other one.</summary>
     /// <remarks>
-    /// A copy with a private key comes first, and then a file's, which a key can be attached to without disposing
-    /// an instance that a source owns.
+    /// A copy with a private key comes first, and then a file's, which needs no copying to hand over.
     /// </remarks>
     internal bool IsPreferredTo(InputCertificate other)
         => (Certificate.HasPrivateKey, _result is null).CompareTo((other.Certificate.HasPrivateKey, other._result is null)) > 0;
+
+
+    /// <summary>Lets go of the certificate and holds a copy of it in its place, which this then owns.</summary>
+    internal void Replace(X509Certificate2 copy)
+    {
+        Release();
+        _result = null;
+        Certificate = copy;
+    }
 
 
     /// <summary>Lets go of a certificate that the caller is not getting.</summary>

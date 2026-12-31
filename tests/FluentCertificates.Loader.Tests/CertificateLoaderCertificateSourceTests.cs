@@ -144,15 +144,15 @@ public class CertificateLoaderCertificateSourceTests
 
 
     [Test]
-    public async Task LoadCertificate_AttachesNoNamedKeyToAHeldCertificate()
+    public async Task LoadCertificate_AttachesANamedKeyToACopyOfAHeldCertificate()
     {
         using var cert = CreateSelfSignedCertificate("held");
         using var publicOnly = WithoutKey(cert);
-        var loader = new CertificateLoader().AddCertificates(publicOnly).AddPem(ExportKeyPem(cert));
 
-        await Assert.That(() => loader.LoadCertificate()).ThrowsExactly<CryptographicException>().WithMessage(
-            "The ECDsa private key in the PEM text belongs to CN=held, which came from a store, held certificates or a "
-            + "custom source. A key is attached only to a certificate from a file, PEM text or data.");
+        using var loaded = new CertificateLoader().AddCertificates(publicOnly).AddPem(ExportKeyPem(cert)).LoadCertificate();
+
+        await Assert.That(loaded.CanSign()).IsTrue();
+        await Assert.That(publicOnly.HasPrivateKey).IsFalse();
     }
 
 
@@ -174,7 +174,7 @@ public class CertificateLoaderCertificateSourceTests
 
 
     [Test]
-    public async Task LoadCertificate_AttachesNoDirectoryKeyToAHeldCertificate()
+    public async Task LoadCertificate_AttachesADirectoryKeyToAHeldCertificate()
     {
         using var cert = CreateSelfSignedCertificate("held");
         using var publicOnly = WithoutKey(cert);
@@ -182,7 +182,7 @@ public class CertificateLoaderCertificateSourceTests
 
         using var loaded = new CertificateLoader(files).AddCertificates(publicOnly).AddDirectory("/keys").LoadCertificate();
 
-        await Assert.That(loaded.HasPrivateKey).IsFalse();
+        await Assert.That(loaded.HasPrivateKey).IsTrue();
     }
 
 

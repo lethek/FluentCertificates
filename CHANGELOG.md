@@ -15,12 +15,13 @@ release rather than record it as it happened.
 
 ### Added
 
-- `CertificateLoader`, in the new `FluentCertificates.Loader` package, which loads and searches certificates from files, PEM text, bytes, directories, stores, held certificates and custom sources, and loads keys, certificate signing requests and certificate revocation lists from files, PEM text, bytes and directories.
+- `CertificateLoader`, in the new `FluentCertificates.Loader` package, which loads and searches certificates from files, PEM text, bytes, directories, stores, held certificates and custom sources, loads keys, certificate signing requests and certificate revocation lists from files, PEM text, bytes and directories, takes held keys and raw public keys as sources, and attaches every private key to its certificate from any source.
 - `CertificateKey.HasPrivateKey`.
 - `KeyAlgorithm.GenerateKey`.
 - `CertificateKey.ExportEncryptedPkcs8PrivateKeyPem(password)`, which uses the library's default encryption settings.
 - `CertificateKey.ExportSubjectPublicKeyInfoPem`.
 - `CertificateKey.SignData` and `VerifyData`.
+- `CertificateKey.GetKeyAlgorithm`, `ExportRawPublicKey` and `ExportRawPrivateKey`, and `KeyAlgorithm.ImportRawPublicKey`.
 - `CertificateDirectorySource.Extensions`, which replaces the file extensions a directory reads.
 
 ### Changed
@@ -31,7 +32,7 @@ release rather than record it as it happened.
 - `CertificateFinder` reads every file by its content, whatever its extension or PEM labels.
 - `CertificateFinder` reads `.key`, `.p8`, `.csr` and `.crl` files.
 - **Breaking:** `CertificateFinder` skips and reports a file holding a damaged certificate or private key block, an encrypted key it cannot open or a private key the platform cannot import.
-- **Breaking:** `CertificateFinder` attaches a private key found in any file or directory to its certificate found in any file or directory.
+- **Breaking:** `CertificateFinder` attaches a private key found in any file or directory to its certificate from any source.
 - **Breaking:** `CertificateBuilder.KeyStorageFlags` is nullable, and an explicit `DefaultKeySet` is applied in place of being ignored.
 - **Breaking:** `CertificateKey`, `KeyAlgorithm`, `KeyAlgorithmFamily`, `SignatureAlgorithm`, `CertificateSigningRequest`, `CertificateRevocationList`, `RevokedCertificate`, `CrlDistributionPoint` and `CrlCoverage` move to the `FluentCertificates.Common` package.
 

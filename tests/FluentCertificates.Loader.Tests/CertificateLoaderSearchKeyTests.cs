@@ -87,7 +87,7 @@ public class CertificateLoaderSearchKeyTests
 
 
     [Test]
-    public async Task ASearch_AttachesNoKeyFromAFile_ToAHeldCertificateOrOneFromACustomSource()
+    public async Task ASearch_AttachesAKeyFromAFile_ToAHeldCertificateAndOneFromACustomSource()
     {
         using var original = CreateCertificate("Example");
         using var key = original.GetECDsaPrivateKey()!;
@@ -103,8 +103,9 @@ public class CertificateLoaderSearchKeyTests
             .FindCertificates()
             .ToList();
 
-        await Assert.That(results.Select(x => x.Certificate.HasPrivateKey)).IsEquivalentTo([false, false]);
-        results[1].Certificate.Dispose();
+        await Assert.That(results.Select(x => x.Certificate.HasPrivateKey)).IsEquivalentTo([true, true]);
+        await Assert.That(bare.HasPrivateKey).IsFalse();
+        results.ForEach(x => x.Certificate.Dispose());
     }
 
 

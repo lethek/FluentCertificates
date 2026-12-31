@@ -107,7 +107,7 @@ public sealed record CertificateQuery : IEnumerable<CertificateFinderResult>
     public bool Any(Expression<Func<CertificateFinderResult, bool>> predicate)
     {
         foreach (var result in Where(predicate)) {
-            result.Source.Release(result);
+            result.Discard();
             return true;
         }
         return false;
@@ -191,15 +191,15 @@ public sealed record CertificateQuery : IEnumerable<CertificateFinderResult>
                     //Cleared first, so the handler below cannot release it a second time
                     var first = found;
                     found = null;
-                    first.Source.Release(first);
-                    result.Source.Release(result);
+                    first.Discard();
+                    result.Discard();
                     throw new InvalidOperationException("Sequence contains more than one matching element");
                 }
                 found = result;
             }
         } catch {
             if (found is not null) {
-                found.Source.Release(found);
+                found.Discard();
             }
             throw;
         }
@@ -215,7 +215,7 @@ public sealed record CertificateQuery : IEnumerable<CertificateFinderResult>
     {
         var count = 0;
         foreach (var result in Where(predicate)) {
-            result.Source.Release(result);
+            result.Discard();
             count++;
         }
         return count;
@@ -231,7 +231,7 @@ public sealed record CertificateQuery : IEnumerable<CertificateFinderResult>
         CancellationToken cancellationToken = default)
     {
         await foreach (var result in Where(predicate).AsAsyncEnumerable(cancellationToken).ConfigureAwait(false)) {
-            result.Source.Release(result);
+            result.Discard();
             return true;
         }
         return false;
@@ -340,15 +340,15 @@ public sealed record CertificateQuery : IEnumerable<CertificateFinderResult>
                     //Cleared first, so the handler below cannot release it a second time
                     var first = found;
                     found = null;
-                    first.Source.Release(first);
-                    result.Source.Release(result);
+                    first.Discard();
+                    result.Discard();
                     throw new InvalidOperationException("Sequence contains more than one matching element");
                 }
                 found = result;
             }
         } catch {
             if (found is not null) {
-                found.Source.Release(found);
+                found.Discard();
             }
             throw;
         }
@@ -366,7 +366,7 @@ public sealed record CertificateQuery : IEnumerable<CertificateFinderResult>
     {
         var count = 0;
         await foreach (var result in Where(predicate).AsAsyncEnumerable(cancellationToken).ConfigureAwait(false)) {
-            result.Source.Release(result);
+            result.Discard();
             count++;
         }
         return count;

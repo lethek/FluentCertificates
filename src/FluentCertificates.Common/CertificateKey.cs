@@ -55,6 +55,41 @@ public sealed class CertificateKey : IDisposable
 
 
     /// <summary>
+    /// Gets the algorithm of this key, including its curve, RSA or DSA key length, or post-quantum parameter set.
+    /// </summary>
+    /// <returns>The algorithm.</returns>
+    /// <exception cref="CryptographicException">Thrown when the key cannot be asked for its parameters.</exception>
+    /// <exception cref="NotSupportedException">Thrown when the library does not know the parameter set.</exception>
+    public KeyAlgorithm GetKeyAlgorithm()
+    {
+#if NET10_0_OR_GREATER
+#pragma warning disable SYSLIB5006, FLUENTCERT001 // Reading what an existing key is does not opt in
+        var name = _key switch {
+            MLDsa key => key.Algorithm.Name,
+            SlhDsa key => key.Algorithm.Name,
+            CompositeMLDsa key => key.Algorithm.Name,
+            MLKem key => key.Algorithm.Name,
+            _ => null
+        };
+        if (name != null) {
+            return KeyAlgorithm.PostQuantumAlgorithms.FirstOrDefault(x => x.Name == name)
+                ?? throw new NotSupportedException($"Unsupported post-quantum parameter set: {name}");
+        }
+#pragma warning restore SYSLIB5006, FLUENTCERT001
+#endif
+#pragma warning disable CS0618 // Type or member is obsolete
+        return _key switch {
+            ECDsa ecdsa => KeyAlgorithm.ECDsa(ecdsa.ExportParameters(false).Curve),
+            ECDiffieHellman ecdh => KeyAlgorithm.ECDiffieHellman(ecdh.ExportParameters(false).Curve),
+            RSA rsa => KeyAlgorithm.RSA(rsa.KeySize),
+            DSA dsa => KeyAlgorithm.DSA(dsa.KeySize),
+            _ => throw new NotSupportedException($"Unsupported key type: {_key.GetType()}")
+        };
+#pragma warning restore CS0618 // Type or member is obsolete
+    }
+
+
+    /// <summary>
     /// Gets whether this holds a private key. This is <see langword="false"/> for a public key, and
     /// <see langword="true"/> for any private key that works, including one that cannot be exported.
     /// </summary>
@@ -147,6 +182,47 @@ public sealed class CertificateKey : IDisposable
     /// <exception cref="CryptographicException">Thrown when the key cannot be exported.</exception>
     public string ExportSubjectPublicKeyInfoPem()
         => new(PemEncoding.Write("PUBLIC KEY", ExportSubjectPublicKeyInfo()));
+
+
+    /// <summary>
+    /// Exports the public key as raw bytes: the uncompressed point (0x04, X, Y) of an elliptic-curve key, or the
+    /// encoded public key of an ML-DSA key.
+    /// </summary>
+    /// <exception cref="CryptographicException">Thrown when the key cannot be exported.</exception>
+    /// <exception cref="NotSupportedException">Thrown for every other family.</exception>
+    public byte[] ExportRawPublicKey()
+    {
+        if (_key is ECDsa or ECDiffieHellman) {
+            var parameters = ExportEcParameters(includePrivate: false);
+            return [4, .. parameters.Q.X!, .. parameters.Q.Y!];
+        }
+#if NET10_0_OR_GREATER
+#pragma warning disable SYSLIB5006, FLUENTCERT001 // Reading an existing key does not opt in
+        if (_key is MLDsa mldsa) {
+            return mldsa.ExportMLDsaPublicKey();
+        }
+#pragma warning restore SYSLIB5006, FLUENTCERT001
+#endif
+        throw new NotSupportedException($"{Family} keys have no raw public form. Only elliptic-curve and ML-DSA keys do.");
+    }
+
+
+    /// <summary>Exports the private scalar of an elliptic-curve key. The caller clears it when finished.</summary>
+    /// <exception cref="CryptographicException">Thrown for a public key, and when the key cannot be exported.</exception>
+    /// <exception cref="NotSupportedException">Thrown for every other family.</exception>
+    public byte[] ExportRawPrivateKey()
+    {
+        if (_key is not (ECDsa or ECDiffieHellman)) {
+            throw new NotSupportedException($"{Family} keys have no raw private form. Only elliptic-curve keys do.");
+        }
+        return ExportEcParameters(includePrivate: true).D!;
+    }
+
+
+    private ECParameters ExportEcParameters(bool includePrivate)
+        => _key is ECDsa ecdsa
+            ? ecdsa.ExportParameters(includePrivate)
+            : ((ECDiffieHellman)_key).ExportParameters(includePrivate);
 
 
     /// <summary>
