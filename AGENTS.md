@@ -2,8 +2,8 @@
 
 ## Project overview
 
-FluentCertificates is a .NET library for X.509 certificate creation, discovery and export, published as
-five NuGet packages from `src/`. Every project under `src/` is published; there are no internal-only
+FluentCertificates is a .NET library for X.509 certificate creation, loading, discovery and export, published as
+six NuGet packages from `src/`. Every project under `src/` is published; there are no internal-only
 projects.
 
 All code uses the root namespace `FluentCertificates` regardless of which package it is in.
@@ -148,8 +148,8 @@ to the config.
 - Builders are immutable records with init-only properties and immutable collections. Methods return a
   new instance.
 - Several projects expose internals via `InternalsVisibleTo` to test projects and LINQPad. Internals in
-  `Common` are also visible to `Builder`, `Extensions` and `Finder`, so a member made internal there is
-  reachable from other published packages. Check the `.csproj` before making a member internal.
+  `Common` are also visible to `Builder`, `Extensions`, `Finder` and `Loader`, so a member made internal
+  there is reachable from other published packages. Check the `.csproj` before making a member internal.
 - **BouncyCastle is not a dependency of any shipped package.** Nothing under `src/` references
   `Org.BouncyCastle`, and nothing should. Some test projects use it as a tool and take their own
   package reference.
@@ -197,7 +197,7 @@ The PQC surface is `[Experimental("FLUENTCERT001")]`, declared separately from M
 so it stays visible independently. Every route into the surface must report it; check when adding one.
 Lookups that read an existing certificate are exempt, since reading one is not opting in:
 `SignatureAlgorithm.FromOid`, `FromOidValue` and `GetSignatureAlgorithm` can return a post-quantum
-instance without the diagnostic. The `CertificateKey` import methods are exempt for the same reason: the
+instance without the diagnostic. `CertificateLoader`'s load methods are exempt for the same reason: the
 input decides the family. Naming a post-quantum family to one still reports it.
 The public API does not vary by target framework, so never put PQC members behind `#if NET10_0_OR_GREATER`,
 only their implementations. The one exception is a member whose signature names a BCL post-quantum

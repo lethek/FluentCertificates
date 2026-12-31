@@ -1,0 +1,343 @@
+using System.IO.Abstractions.TestingHelpers;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+
+using TUnit.Assertions.Enums;
+
+namespace FluentCertificates;
+
+public class CertificateLoaderKeyTests
+{
+    private const string Password = TestKeys.Password;
+
+
+    [Test]
+    [MethodDataSource(typeof(TestKeys), nameof(TestKeys.GetClassicalFamilies))]
+    public async Task LoadKey_ReadsEveryFormat(KeyAlgorithmFamily family)
+    {
+        using var original = TestKeys.CreateKey(family);
+
+        await AssertLoadsFromEveryFormat(original, family, family);
+    }
+
+
+    [Test]
+    public async Task LoadKey_ReadsTheTraditionalRsaAndEcFormats()
+    {
+        using var rsa = RSA.Create(2048);
+        using var ecdsa = ECDsa.Create();
+
+        using var rsaPrivate = Load(rsa.ExportRSAPrivateKeyPem());
+        using var rsaPublic = Load(rsa.ExportRSAPublicKeyPem());
+        using var ec = Load(ecdsa.ExportECPrivateKeyPem());
+        using var ecdh = Load(ecdsa.ExportECPrivateKeyPem(), family: KeyAlgorithmFamily.ECDiffieHellman);
+
+        await Assert.That(rsaPrivate.ExportPkcs8PrivateKey()).IsEquivalentTo(rsa.ExportPkcs8PrivateKey(), CollectionOrdering.Matching);
+        await Assert.That(rsaPrivate.HasPrivateKey).IsTrue();
+        await Assert.That(rsaPublic.ExportSubjectPublicKeyInfo()).IsEquivalentTo(rsa.ExportSubjectPublicKeyInfo(), CollectionOrdering.Matching);
+        await Assert.That(rsaPublic.HasPrivateKey).IsFalse();
+        await Assert.That(ec.Family).IsEqualTo(KeyAlgorithmFamily.ECDsa);
+        await Assert.That(ec.ExportSubjectPublicKeyInfo()).IsEquivalentTo(ecdsa.ExportSubjectPublicKeyInfo(), CollectionOrdering.Matching);
+        await Assert.That(ecdh.Family).IsEqualTo(KeyAlgorithmFamily.ECDiffieHellman);
+    }
+
+
+    [Test]
+    public async Task LoadKey_ReadsAnEllipticCurveKeyAsEcdsaUnlessAsked()
+    {
+        using var ecdsa = ECDsa.Create();
+        var loader = new CertificateLoader().AddData(ecdsa.ExportPkcs8PrivateKey());
+
+        using var byDefault = loader.LoadKey();
+        using var asked = loader.LoadKey(KeyAlgorithmFamily.ECDiffieHellman);
+
+        await Assert.That(byDefault.Family).IsEqualTo(KeyAlgorithmFamily.ECDsa);
+        await Assert.That(asked.Family).IsEqualTo(KeyAlgorithmFamily.ECDiffieHellman);
+    }
+
+
+#pragma warning disable FLUENTCERT001 // Exercising the experimental post-quantum surface is the point here
+    [Test]
+    [MethodDataSource(typeof(TestKeys), nameof(TestKeys.GetPostQuantumSets))]
+    public async Task LoadKey_ReadsAPostQuantumKeyFromEveryFormat(KeyAlgorithm algorithm)
+    {
+        PostQuantumGate.SkipUnlessSupported(algorithm);
+
+        using var original = TestKeys.CreatePostQuantumKey(algorithm);
+
+        //No family is asked for, so it has to be read from the key itself
+        await AssertLoadsFromEveryFormat(original, algorithm.Family, null);
+    }
+
+
+#if NET10_0_OR_GREATER
+#pragma warning disable SYSLIB5006
+    [Test]
+    public async Task LoadKey_ReadsACompositeKeyFromEveryFormat()
+    {
+        //Not the algorithm gate: that asks whether a certificate can be signed, which no platform can yet
+        Skip.Unless(
+            CompositeMLDsa.IsSupported && CompositeMLDsa.IsAlgorithmSupported(CompositeMLDsaAlgorithm.MLDsa65WithECDsaP384),
+            "Composite ML-DSA keys are not available on this platform");
+
+        using var original = new CertificateKey(CompositeMLDsa.GenerateKey(CompositeMLDsaAlgorithm.MLDsa65WithECDsaP384));
+
+        await AssertLoadsFromEveryFormat(original, KeyAlgorithmFamily.CompositeMLDsa, null);
+
+        using var publicKey = new CertificateLoader().AddData(original.ExportSubjectPublicKeyInfo()).LoadKey();
+        using var wrappedPublic = new CertificateKey(publicKey.AsCompositeMLDsa!);
+        await Assert.That(wrappedPublic.HasPrivateKey).IsFalse();
+    }
+#pragma warning restore SYSLIB5006
+#endif
+#pragma warning restore FLUENTCERT001
+
+
+    [Test]
+    public async Task LoadKey_WithBothHalvesOfOneKey_ReturnsThePrivateKey()
+    {
+        using var ecdsa = ECDsa.Create();
+        var loader = new CertificateLoader()
+            .AddPem(ecdsa.ExportSubjectPublicKeyInfoPem())
+            .AddData(ecdsa.ExportPkcs8PrivateKey());
+
+        using var key = loader.LoadKey();
+        using var ecdh = loader.LoadKey(KeyAlgorithmFamily.ECDiffieHellman);
+        using var privateKey = loader.LoadPrivateKey();
+
+        await Assert.That(key.HasPrivateKey).IsTrue();
+        await Assert.That(key.ExportPkcs8PrivateKey()).IsEquivalentTo(ecdsa.ExportPkcs8PrivateKey(), CollectionOrdering.Matching);
+        await Assert.That(ecdh.Family).IsEqualTo(KeyAlgorithmFamily.ECDiffieHellman);
+        await Assert.That(ecdh.HasPrivateKey).IsTrue();
+        await Assert.That(privateKey.HasPrivateKey).IsTrue();
+    }
+
+
+    [Test]
+    public async Task LoadKey_WithTheSameKeyTwice_ReturnsIt()
+    {
+        using var rsa = RSA.Create(2048);
+
+        using var key = new CertificateLoader()
+            .AddData(rsa.ExportPkcs8PrivateKey())
+            .AddPem(rsa.ExportRSAPrivateKeyPem())
+            .LoadKey();
+
+        await Assert.That(key.ExportPkcs8PrivateKey()).IsEquivalentTo(rsa.ExportPkcs8PrivateKey(), CollectionOrdering.Matching);
+    }
+
+
+    [Test]
+    public async Task LoadKey_WithKeysOfTheSameFamilyThatDoNotBelongTogether_ListsThem()
+    {
+        using var first = ECDsa.Create();
+        using var second = ECDsa.Create();
+        var files = new MockFileSystem(new Dictionary<string, MockFileData> {
+            ["a.pem"] = new(first.ExportPkcs8PrivateKeyPem()),
+            ["b.pem"] = new(second.ExportSubjectPublicKeyInfoPem())
+        });
+        var loader = new CertificateLoader(files).AddFile("a.pem").AddFile("b.pem");
+
+        const string message = "Expected one key, but found several that do not belong together: ECDsa private key in a.pem, ECDsa public key in b.pem.";
+        await Assert.That(() => loader.LoadKey()).ThrowsExactly<CryptographicException>().WithMessage(message);
+        await Assert.That(() => loader.LoadPrivateKey()).ThrowsExactly<CryptographicException>().WithMessage(message);
+    }
+
+
+    [Test]
+    public async Task LoadKey_WithKeysOfDifferentFamilies_NeedsAFamilyThatPicksOne()
+    {
+        using var rsa = RSA.Create(2048);
+        using var ecdsa = ECDsa.Create();
+        var loader = new CertificateLoader().AddPem(rsa.ExportPkcs8PrivateKeyPem() + "\n" + ecdsa.ExportPkcs8PrivateKeyPem());
+
+        using var picked = loader.LoadKey(KeyAlgorithmFamily.ECDsa);
+
+        await Assert.That(picked.Family).IsEqualTo(KeyAlgorithmFamily.ECDsa);
+        await Assert.That(() => loader.LoadKey()).ThrowsExactly<CryptographicException>().WithMessage(
+            "Expected one key, but found several that do not belong together: Rsa private key in the PEM text, ECDsa private key in the PEM text.");
+    }
+
+
+    /// <summary>A key this library cannot load on every runtime must not stand in the way of one it can.</summary>
+    [Test]
+    public async Task LoadKey_WithAFamily_SkipsAKeyOfAnotherWithoutLoadingIt()
+    {
+        using var ecdsa = ECDsa.Create();
+
+        using var key = Load(
+            PemEncoding.WriteString("PUBLIC KEY", MLDsaStub) + "\n" + ecdsa.ExportPkcs8PrivateKeyPem(),
+            family: KeyAlgorithmFamily.ECDsa);
+
+        await Assert.That(key.Family).IsEqualTo(KeyAlgorithmFamily.ECDsa);
+    }
+
+
+    [Test]
+    public async Task LoadKey_PassesOverEverythingThatIsNotAKey()
+    {
+        using var ecdsa = ECDsa.Create();
+        using var cert = CreateCertificate();
+        var pem = PemEncoding.WriteString("EC PARAMETERS", [6, 1, 42]) + "\n" + cert.ExportCertificatePem() + "\n" + ecdsa.ExportECPrivateKeyPem();
+
+        using var key = Load(pem);
+
+        await Assert.That(key.ExportSubjectPublicKeyInfo()).IsEquivalentTo(ecdsa.ExportSubjectPublicKeyInfo(), CollectionOrdering.Matching);
+    }
+
+
+    [Test]
+    public async Task LoadKey_IgnoresTheFileExtensionAndPemLabel()
+    {
+        using var rsa = RSA.Create(2048);
+        var files = new MockFileSystem(new Dictionary<string, MockFileData> {
+            ["key.crt"] = new(rsa.ExportRSAPrivateKey()),
+            ["key.pfx"] = new(PemEncoding.WriteString("CERTIFICATE", rsa.ExportPkcs8PrivateKey()))
+        });
+
+        foreach (var path in files.AllFiles) {
+            using var key = new CertificateLoader(files).AddFile(path).LoadPrivateKey();
+            await Assert.That(key.ExportPkcs8PrivateKey()).IsEquivalentTo(rsa.ExportPkcs8PrivateKey(), CollectionOrdering.Matching);
+        }
+    }
+
+
+    public static IEnumerable<Func<Encoding>> GetTextEncodings()
+    {
+        yield return () => new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        yield return () => Encoding.UTF8;
+        yield return () => Encoding.Unicode;
+        yield return () => Encoding.BigEndianUnicode;
+        yield return () => Encoding.UTF32;
+        yield return () => new UTF32Encoding(bigEndian: true, byteOrderMark: true);
+    }
+
+
+    [Test]
+    [MethodDataSource(nameof(GetTextEncodings))]
+    public async Task LoadKey_ReadsPemTextInAnyMarkedEncoding(Encoding encoding)
+    {
+        using var ecdsa = ECDsa.Create();
+
+        using var key = new CertificateLoader()
+            .AddData([.. encoding.GetPreamble(), .. encoding.GetBytes(ecdsa.ExportPkcs8PrivateKeyPem())])
+            .LoadKey();
+
+        await Assert.That(key.HasPrivateKey).IsTrue();
+    }
+
+
+    [Test]
+    [Arguments("secret")]
+    [Arguments("")]
+    [Arguments(null)]
+    public async Task LoadKey_FromAPfx_ReturnsAnExportableKey(string? password)
+    {
+        using var cert = CreateCertificate();
+        using var original = cert.GetPrivateKey();
+        var pfx = cert.Export(X509ContentType.Pkcs12, password);
+
+        using var key = new CertificateLoader().AddData(pfx, password).LoadPrivateKey();
+
+        await Assert.That(key.ExportPkcs8PrivateKey()).IsEquivalentTo(original.ExportPkcs8PrivateKey(), CollectionOrdering.Matching);
+    }
+
+
+    /// <summary>Tools disagree on how an absent password and an empty one are encoded.</summary>
+    [Test]
+    public async Task LoadKey_FromAPfxWithNoPassword_TreatsEmptyAndAbsentAlike()
+    {
+        using var cert = CreateCertificate();
+
+        using var absent = new CertificateLoader().AddData(cert.Export(X509ContentType.Pkcs12, "")).LoadKey();
+        using var empty = new CertificateLoader().AddData(cert.Export(X509ContentType.Pkcs12, (string?)null), "").LoadKey();
+
+        await Assert.That(absent.HasPrivateKey).IsTrue();
+        await Assert.That(empty.HasPrivateKey).IsTrue();
+    }
+
+
+    [Test]
+    public async Task LoadKey_GivesEachInputItsOwnPassword()
+    {
+        using var cert = CreateCertificate();
+        using var original = cert.GetPrivateKey();
+
+        using var key = new CertificateLoader()
+            .AddData(cert.Export(X509ContentType.Pkcs12, "one"), "one")
+            .AddPem(original.ExportEncryptedPkcs8PrivateKeyPem("two", TestKeys.Pbe), "two")
+            .LoadKey();
+
+        await Assert.That(key.HasPrivateKey).IsTrue();
+    }
+
+
+    [Test]
+    public async Task LoadPrivateKey_WithOnlyAPublicKey_Throws()
+    {
+        using var ecdsa = ECDsa.Create();
+        var loader = new CertificateLoader().AddPem(ecdsa.ExportSubjectPublicKeyInfoPem());
+
+        await Assert.That(() => loader.LoadPrivateKey()).ThrowsExactly<CryptographicException>()
+            .WithMessage("Expected a private key, but the PEM text holds a public key.");
+    }
+
+
+    [Test]
+    public async Task LoadKey_LeavesTheCallersBytesAloneAndCanBeRepeated()
+    {
+        using var rsa = RSA.Create(2048);
+        var der = rsa.ExportPkcs8PrivateKey();
+        var loader = new CertificateLoader().AddData(der);
+
+        using var first = loader.LoadKey();
+        using var second = loader.LoadKey();
+
+        await Assert.That(der).IsEquivalentTo(rsa.ExportPkcs8PrivateKey(), CollectionOrdering.Matching);
+        await Assert.That(second.ExportPkcs8PrivateKey()).IsEquivalentTo(der, CollectionOrdering.Matching);
+    }
+
+
+    /// <summary>A SubjectPublicKeyInfo naming ML-DSA-65 around an empty key: enough to be recognised, not loaded.</summary>
+    private static readonly byte[] MLDsaStub = Convert.FromHexString("3010300B0609608648016503040312030100");
+
+
+    private static X509Certificate2 CreateCertificate()
+        => new CertificateBuilder().SetSubject(x => x.SetCommonName("Example")).Create();
+
+
+    private static CertificateKey Load(string pem, string? password = null, KeyAlgorithmFamily? family = null)
+        => new CertificateLoader().AddPem(pem, password).LoadKey(family);
+
+
+    private static async Task AssertLoadsFromEveryFormat(CertificateKey original, KeyAlgorithmFamily family, KeyAlgorithmFamily? asked)
+    {
+        var loader = new CertificateLoader();
+        var spki = original.ExportSubjectPublicKeyInfo();
+
+        CertificateLoader[] privateInputs = [
+            loader.AddData(original.ExportPkcs8PrivateKey()),
+            loader.AddPem(original.ExportPkcs8PrivateKeyPem()),
+            loader.AddData(TestKeys.ExportEncryptedPkcs8(original), Password),
+            loader.AddPem(original.ExportEncryptedPkcs8PrivateKeyPem(Password, TestKeys.Pbe), Password)
+        ];
+        foreach (var input in privateInputs) {
+            using var key = input.LoadKey(asked);
+            await Assert.That(key.Family).IsEqualTo(family);
+            await Assert.That(key.HasPrivateKey).IsTrue();
+            await Assert.That(key.ExportPkcs8PrivateKey()).IsEquivalentTo(original.ExportPkcs8PrivateKey(), CollectionOrdering.Matching);
+        }
+
+        CertificateLoader[] publicInputs = [
+            loader.AddData(spki),
+            loader.AddPem(PemEncoding.WriteString("PUBLIC KEY", spki))
+        ];
+        foreach (var input in publicInputs) {
+            using var key = input.LoadKey(asked);
+            await Assert.That(key.Family).IsEqualTo(family);
+            await Assert.That(key.HasPrivateKey).IsFalse();
+            await Assert.That(key.ExportSubjectPublicKeyInfo()).IsEquivalentTo(spki, CollectionOrdering.Matching);
+        }
+    }
+}

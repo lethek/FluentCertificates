@@ -15,7 +15,7 @@ release rather than record it as it happened.
 
 ### Added
 
-- `CertificateKey.ImportFromPem`, `ImportFromEncryptedPem`, `ImportPkcs8PrivateKey`, `ImportEncryptedPkcs8PrivateKey` and `ImportSubjectPublicKeyInfo`.
+- `CertificateLoader`, in the new `FluentCertificates.Loader` package, which loads keys from files, PEM text and bytes.
 - `CertificateKey.HasPrivateKey`.
 
 ### Changed
