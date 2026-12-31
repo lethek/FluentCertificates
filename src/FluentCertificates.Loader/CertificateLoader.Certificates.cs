@@ -36,8 +36,9 @@ public sealed partial record CertificateLoader
     /// <summary>Loads one certificate, with its private key attached if one was supplied.</summary>
     /// <remarks>
     /// <para>
-    /// A private key selects the certificate it belongs to. Without one, the leaf is chosen, meaning the certificate
-    /// that issued none of the others. A certificate supplied twice counts once.
+    /// A private key selects the certificate it belongs to, even when that certificate is not the leaf. A CA with its
+    /// private key is therefore returned ahead of a leaf without one. With no private key, the leaf is chosen, meaning
+    /// the certificate that issued none of the others. A certificate supplied twice counts once.
     /// </para>
     /// <para>
     /// Certificates and private keys may be in the same input or separate ones, in any order. Public keys and anything

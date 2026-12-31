@@ -1,5 +1,4 @@
 ﻿using System.Collections.Frozen;
-using System.Formats.Asn1;
 using System.IO.Abstractions;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
@@ -193,59 +192,44 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
     }
 
 
-    /// <summary>Turns a file's bytes into certificates.</summary>
-    private IEnumerable<X509Certificate2> Parse(FileFormat format, ReadOnlySpan<byte> data)
+    /// <summary>Turns a file's bytes into certificates, then clears them, since they may hold a private key.</summary>
+    private X509Certificate2Collection Parse(FileFormat format, byte[] data)
     {
-        switch (format) {
-            case FileFormat.Pkcs12:
-                return CertTools.LoadPkcs12Collection(data, Password, KeyStorageFlags);
-
-            case FileFormat.Certificates:
-            case FileFormat.Pem:
-                //Read by what the file holds, not by what its name promised: those extensions are all
-                //used for both encodings and for each other's payloads
-                return IsDer(data)
-                    ? ReadDer(data)
-                    : ReadPem(data, mayBeEmpty: format == FileFormat.Pem);
-
-            default:
-                throw new InvalidOperationException($"Unsupported file format: {format}.");
+        try {
+            return format switch {
+                FileFormat.Pkcs12 => LoadPkcs12(data),
+                FileFormat.Certificates or FileFormat.Pem => ReadByContent(data, mayBeEmpty: format == FileFormat.Pem),
+                _ => throw new InvalidOperationException($"Unsupported file format: {format}.")
+            };
+        } finally {
+            CryptographicOperations.ZeroMemory(data);
         }
     }
 
 
     /// <summary>
-    /// Reads every certificate a file's PEM text holds. Only <c>.pem</c> and <c>.ca-bundle</c> may
-    /// legitimately hold none, so under any other extension an empty result is reported as a failure.
-    /// </summary>
-    private static X509Certificate2Collection ReadPem(ReadOnlySpan<byte> data, bool mayBeEmpty)
-    {
-        var certs = ParsePem(DecodeText(data));
-        if (certs.Count == 0 && !mayBeEmpty) {
-            throw new CryptographicException(
-                "The file holds no certificate in any encoding this source reads.");
-        }
-        return certs;
-    }
-
-
-    /// <summary>
-    /// Reads every certificate PEM text holds, as <c>CERTIFICATE</c> blocks or as a PKCS#7 bundle, and
-    /// passes over blocks holding neither.
+    /// Reads every certificate a file holds by what the file holds, not by what its name promised: these
+    /// extensions are all used for both encodings and for each other's payloads.
     /// </summary>
     /// <remarks>
-    /// A block is read by what it decodes to rather than by the label over it, since the two are
-    /// routinely at odds: <c>openssl crl2pkcs7</c> writes a <c>PKCS7</c> block that people save as
-    /// <c>.pem</c>, and <c>certutil -encode</c> labels whatever it converts <c>CERTIFICATE</c>.
+    /// Only PEM text called <c>.pem</c> or <c>.ca-bundle</c>, and a binary PKCS#7 bundle, may legitimately
+    /// hold no certificates. Any other empty result is reported as a failure.
     /// </remarks>
-    private static X509Certificate2Collection ParsePem(string text)
+    private X509Certificate2Collection ReadByContent(byte[] data, bool mayBeEmpty)
     {
+        var contents = ContentReader.Read(data);
         var certs = new X509Certificate2Collection();
-        var remaining = text.AsSpan();
         try {
-            while (PemEncoding.TryFind(remaining, out var pem)) {
-                ReadBlock(remaining[pem.Label], PemTools.DecodeBlock(remaining, pem), certs);
-                remaining = remaining[pem.Location.End..];
+            foreach (var content in contents) {
+                ReadContent(content, certs);
+            }
+
+            if (contents is [var only] && IsBinary(only)) {
+                mayBeEmpty = only.Kind == ContentKind.CertificateBundle;
+            }
+            if (certs.Count == 0 && !mayBeEmpty) {
+                throw new CryptographicException(
+                    "The file holds no certificate in any encoding this source reads.");
             }
             return certs;
 
@@ -256,95 +240,51 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
                 cert.Dispose();
             }
             throw;
-        }
-    }
 
-
-    private static void ReadBlock(ReadOnlySpan<char> label, ReadOnlySpan<byte> der, X509Certificate2Collection certs)
-    {
-        if (IsPkcs7(der)) {
-            certs.AddRange(DecodePkcs7(der));
-        } else if (label.SequenceEqual("CERTIFICATE")) {
-            certs.Add(CertTools.LoadCertificate(der));
-        }
-    }
-
-
-    /// <summary>Reads DER as whatever its content says it is: a PKCS#7 bundle, or a lone certificate.</summary>
-    private static X509Certificate2Collection ReadDer(ReadOnlySpan<byte> der)
-        => IsPkcs7(der) ? DecodePkcs7(der) : [CertTools.LoadCertificate(der)];
-
-
-    /// <summary>
-    /// Whether a file's bytes are binary rather than text: one complete DER value and nothing after it.
-    /// </summary>
-    /// <remarks>
-    /// The opening tag alone will not do. A SEQUENCE opens with <c>0x30</c>, which is also the digit
-    /// <c>0</c>, so a PEM bundle starting with one would be truncated to its first certificate.
-    /// </remarks>
-    private static bool IsDer(ReadOnlySpan<byte> data)
-    {
-        try {
-            return new AsnValueReader(data, AsnEncodingRules.BER).PeekEncodedValue().Length == data.Length;
-        } catch (AsnContentException) {
-            return false;
+        } finally {
+            foreach (var content in contents) {
+                CryptographicOperations.ZeroMemory(content.Der);
+            }
         }
     }
 
 
     /// <summary>
-    /// Whether DER holds the signed-data PKCS#7 that <see cref="SignedCms"/> reads, rather than a lone
-    /// certificate.
+    /// Reads the certificates out of one structure, passing over a PEM block that holds none unless it is
+    /// labelled <c>CERTIFICATE</c>. That label, like a binary file, promises one, so failing to read it is
+    /// an error. A block that is not valid PEM has nothing to read, and is passed over whatever its label.
     /// </summary>
-    private static bool IsPkcs7(ReadOnlySpan<byte> der)
+    private void ReadContent(Content content, X509Certificate2Collection certs)
     {
-        try {
-            //Peek, don't read: a certificate opens with the TBSCertificate SEQUENCE, so reading the OID
-            //outright would answer the commonest case by throwing
-            var content = new AsnValueReader(der, AsnEncodingRules.BER).ReadSequence();
-            return content.PeekTag() == Asn1Tag.ObjectIdentifier
-                && content.ReadObjectIdentifier() == Oids.Pkcs7Signed;
-        } catch (AsnContentException) {
-            return false;
+        if (content.Kind == ContentKind.DamagedBlock) {
+            return;
+        }
+        if (content.Kind == ContentKind.CertificateBundle) {
+            certs.AddRange(DecodePkcs7(content.Der));
+        } else if (content.Kind == ContentKind.Pkcs12) {
+            certs.AddRange(LoadPkcs12(content.Der));
+        } else if (content.Label == "CERTIFICATE" || IsBinary(content)) {
+            certs.Add(CertTools.LoadCertificate(content.Der));
         }
     }
+
+
+    /// <summary>Whether content is a whole binary file. A key encrypted by OpenSSL's own method has no label either.</summary>
+    private static bool IsBinary(Content content)
+        => content.Label is null && content.Kind != ContentKind.LegacyEncryptedPrivateKey;
+
+
+    private X509Certificate2Collection LoadPkcs12(byte[] data)
+        => CertTools.LoadPkcs12Collection(data, Password, KeyStorageFlags);
 
 
     /// <summary>Reads the certificates out of a DER-encoded PKCS#7 bundle.</summary>
-    private static X509Certificate2Collection DecodePkcs7(ReadOnlySpan<byte> der)
+    private static X509Certificate2Collection DecodePkcs7(byte[] der)
     {
         var cms = new SignedCms();
         cms.Decode(der);
         return cms.Certificates;
     }
-
-
-    /// <summary>
-    /// Decodes PEM text as <c>File.ReadAllText</c> would: a byte order mark names the encoding, UTF-8 is
-    /// assumed without one.
-    /// </summary>
-    private static string DecodeText(ReadOnlySpan<byte> data)
-    {
-        foreach (var encoding in MarkedEncodings) {
-            if (data.StartsWith(encoding.Preamble)) {
-                return encoding.GetString(data[encoding.Preamble.Length..]);
-            }
-        }
-        return Encoding.UTF8.GetString(data);
-    }
-
-
-    /// <summary>
-    /// The encodings a byte order mark can name. Longest mark first: UTF-32 LE opens with the same two
-    /// bytes as UTF-16 LE, so testing it second would never match.
-    /// </summary>
-    private static readonly Encoding[] MarkedEncodings = [
-        Encoding.UTF32,
-        new UTF32Encoding(bigEndian: true, byteOrderMark: true),
-        Encoding.Unicode,
-        Encoding.BigEndianUnicode,
-        Encoding.UTF8
-    ];
 
 
     /// <summary>
@@ -386,7 +326,7 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
         /// <summary>A PKCS#12 container, which needs <see cref="Password"/> when one protects it.</summary>
         Pkcs12,
 
-        /// <summary>PEM text, which may hold no certificates at all.</summary>
+        /// <summary>An extension that may name a file holding no certificates at all, such as a key.</summary>
         Pem
     }
 }

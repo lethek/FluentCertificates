@@ -993,18 +993,18 @@ var finder = new CertificateFinder().AddDirectory("/etc/ssl/certs", searchPatter
 ```
 
 Every extension above except `.pfx`, `.p12` and `.pkcs12` is read by what the file actually holds
-rather than by what its name promised. PEM or DER, a single certificate or a PKCS#7 bundle: all four
-combinations are read under any of those names, because all of them turn up under each in practice.
+rather than by what its name promised. PEM or DER, a single certificate, a PKCS#7 bundle or a PFX: every
+combination is read under any of those names, because all of them turn up under each in practice.
 Private keys and anything else that is not certificate material are passed over.
 
 The name still decides one thing. A file called `.pem` or `.ca-bundle` may legitimately hold no
 certificates, so an empty one is not reported. Under the other extensions an empty result means the
 file is not what it claims, and it reaches `OnLoadFailure`.
 
-PKCS#12 is the exception to all of this, since it has no text form and needs its own loader.
+A file called `.pfx`, `.p12` or `.pkcs12` is not recognised by content, and goes straight to the PKCS#12 loader.
 
-Pass a `password` to read password-protected `.pfx`, `.p12` and `.pkcs12` files. One password covers
-the directory, and a file it does not open is skipped like any other unreadable file.
+Pass a `password` to read password-protected PKCS#12 files. One password covers the directory, and a
+file it does not open is skipped like any other unreadable file.
 
 ```csharp
 var finder = new CertificateFinder().AddDirectory("/opt/deploy/certs", password: pfxPassword);
@@ -1283,9 +1283,10 @@ using var fromPfx = new CertificateLoader().AddFile("server.pfx", "hunter2").Loa
 You own the certificates and should dispose them. Certificates are read from X.509, PKCS#7 and PFX, each as PEM or
 DER. They can be mixed with keys in one input or spread over several, in any order.
 
-A private key selects the certificate it belongs to. Without one you get the leaf, meaning the certificate that issued
-none of the others. If more than one certificate could still be meant, the load throws and lists them. A private key
-that belongs to none of the certificates throws too. A certificate supplied twice counts once.
+A private key selects the certificate it belongs to, even when that certificate is not the leaf. A CA with its private
+key is therefore returned ahead of a leaf without one. If you supply no private key you get the leaf, meaning the
+certificate that issued none of the others. If more than one certificate could still be meant, the load throws and lists
+them. A private key that belongs to none of the certificates throws too. A certificate supplied twice counts once.
 
 On Windows a loaded private key goes into the default key store, usually the current user's, because Windows TLS
 refuses a key held only in memory. The key is removed when you dispose the certificate, and it cannot be exported unless you ask for
