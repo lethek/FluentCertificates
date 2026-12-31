@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="LINQPadQuery" />
+    <InternalsVisibleTo Include="FluentCertificates.Finder.Tests" />
     <InternalsVisibleTo Include="FluentCertificates.Loader.Tests" />
   </ItemGroup>
 
