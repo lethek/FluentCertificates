@@ -47,6 +47,106 @@ public class CertificateLoaderCompressedPointTests
     }
 
 
+    [Test]
+    [MatrixDataSource]
+    public async Task LoadKey_WithACompressedPublicKey_ReadsIt(
+        [Matrix("nistP256", "nistP384", "nistP521")] string curve,
+        [Matrix(KeyAlgorithmFamily.ECDsa, KeyAlgorithmFamily.ECDiffieHellman)] KeyAlgorithmFamily family,
+        [Matrix(false, true)] bool pem)
+    {
+        using var key = ECDsa.Create(ECCurve.CreateFromFriendlyName(curve));
+        var loader = AddPublicKey(new CertificateLoader(), Compress(key), pem);
+
+        using var loaded = loader.LoadKey(family);
+
+        await Assert.That(loaded.HasPrivateKey).IsFalse();
+        await Assert.That(loaded.Family).IsEqualTo(family);
+        await Assert.That(loaded.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(key.ExportSubjectPublicKeyInfo())).IsTrue();
+    }
+
+
+    [Test]
+    [MatrixDataSource]
+    public async Task LoadPrivateKey_BesideItsCompressedPublicKey_LoadsIt(
+        [Matrix(KeyAlgorithmFamily.ECDsa, KeyAlgorithmFamily.ECDiffieHellman)] KeyAlgorithmFamily family)
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var loader = AddPublicKey(new CertificateLoader().AddPem(key.ExportPkcs8PrivateKeyPem()), Compress(key), pem: true);
+
+        using var privateKey = loader.LoadPrivateKey(family);
+        using var either = loader.LoadKey(family);
+        using var cert = CreateCertificate(key, keyAgreement: false);
+        var found = loader.AddPem(cert.ExportCertificatePem()).FindCertificates().ToList();
+
+        await Assert.That(privateKey.HasPrivateKey).IsTrue();
+        await Assert.That(either.HasPrivateKey).IsTrue();
+        await Assert.That(found.Single().Certificate.HasPrivateKey).IsTrue();
+    }
+
+
+    [Test]
+    public async Task LoadPrivateKey_BesideAnotherKeysCompressedPublicKey_Throws()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var loader = AddPublicKey(new CertificateLoader().AddPem(key.ExportPkcs8PrivateKeyPem()), Compress(other), pem: true);
+
+        await Assert.That(() => loader.LoadPrivateKey()).ThrowsExactly<CryptographicException>()
+            .WithMessageContaining("do not belong together");
+        await Assert.That(() => loader.LoadKey()).ThrowsExactly<CryptographicException>()
+            .WithMessageContaining("do not belong together");
+    }
+
+
+    [Test]
+    [MatrixDataSource]
+    public async Task LoadKey_WithAnInvalidCompressedPoint_Throws(
+        [Matrix(KeyAlgorithmFamily.ECDsa, KeyAlgorithmFamily.ECDiffieHellman)] KeyAlgorithmFamily family)
+    {
+        //No point of P-256 has this x coordinate, as it is larger than the field's prime
+        var spki = CreateSubjectPublicKeyInfo([2, .. Enumerable.Repeat((byte)0xFF, 32)]);
+        var loader = AddPublicKey(new CertificateLoader(), spki, pem: true);
+
+        await Assert.That(() => loader.LoadKey(family)).ThrowsExactly<CryptographicException>()
+            .WithMessage($"Could not read the ECDsa public key in the PEM text: {GetImportError(spki)}");
+    }
+
+
+    private static CertificateLoader AddPublicKey(CertificateLoader loader, byte[] spki, bool pem)
+        => pem ? loader.AddPem(new string(PemEncoding.Write("PUBLIC KEY", spki))) : loader.AddData(spki);
+
+
+    private static byte[] Compress(ECDsa key)
+    {
+        var parameters = key.ExportParameters(false);
+        var publicKey = PublicKey.CreateFromSubjectPublicKeyInfo(key.ExportSubjectPublicKeyInfo(), out _);
+        return new PublicKey(publicKey.Oid, publicKey.EncodedParameters,
+                new AsnEncodedData([(byte)(2 + (parameters.Q.Y![^1] & 1)), .. parameters.Q.X!]))
+            .ExportSubjectPublicKeyInfo();
+    }
+
+
+    private static byte[] CreateSubjectPublicKeyInfo(byte[] point)
+        => new PublicKey(
+                new Oid("1.2.840.10045.2.1"),
+                new AsnEncodedData(Convert.FromHexString("06082A8648CE3D030107")),
+                new AsnEncodedData(point))
+            .ExportSubjectPublicKeyInfo();
+
+
+    /// <summary>What the platform says when it refuses the key itself.</summary>
+    private static string GetImportError(byte[] spki)
+    {
+        using var key = ECDsa.Create();
+        try {
+            key.ImportSubjectPublicKeyInfo(spki, out _);
+            return "";
+        } catch (CryptographicException ex) {
+            return ex.Message;
+        }
+    }
+
+
     /// <param name="key">Signs the certificate, and holds the point it names.</param>
     /// <param name="keyAgreement">Whether the certificate is for ECDH rather than ECDSA.</param>
     /// <param name="flipPoint">Whether to name the other point with the same x coordinate, which is another key's.</param>
