@@ -27,7 +27,9 @@ public sealed partial record CertificateLoader
     /// <param name="family">
     /// The family of key to load, or <see langword="null"/> to take it from the key. Keys of other families are passed
     /// over. Elliptic-curve keys are read as <see cref="KeyAlgorithmFamily.ECDsa"/> unless
-    /// <see cref="KeyAlgorithmFamily.ECDiffieHellman"/> is given.
+    /// <see cref="KeyAlgorithmFamily.ECDiffieHellman"/> is given. With no family, the key is
+    /// <see cref="KeyAlgorithmFamily.ECDiffieHellman"/> if any matching source says it is, as a held key or a raw
+    /// public key can.
     /// </param>
     /// <returns>A new key, owned by the caller.</returns>
     /// <exception cref="InvalidOperationException">No source was added.</exception>
