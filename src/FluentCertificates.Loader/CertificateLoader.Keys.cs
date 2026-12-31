@@ -14,6 +14,9 @@ public sealed partial record CertificateLoader
     /// key are passed over, but a private key that cannot be read is not.
     /// </para>
     /// <para>
+    /// Stores, held certificates and custom sources hold certificates only, so they are passed over.
+    /// </para>
+    /// <para>
     /// A PFX supplies its private keys only. They never enter a key store, so they can always be exported.
     /// </para>
     /// </remarks>
@@ -23,7 +26,7 @@ public sealed partial record CertificateLoader
     /// <see cref="KeyAlgorithmFamily.ECDiffieHellman"/> is given.
     /// </param>
     /// <returns>A new key, owned by the caller.</returns>
-    /// <exception cref="InvalidOperationException">No file, PEM text, data or directory was added.</exception>
+    /// <exception cref="InvalidOperationException">No source was added.</exception>
     /// <exception cref="CryptographicException">
     /// There is no such key, there are several that do not belong together, a named input cannot be read, or its
     /// password is missing or wrong.

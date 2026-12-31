@@ -12,13 +12,21 @@ internal sealed class LoaderContents : IDisposable
     private readonly List<InputContents> _items = [];
 
 
-    internal static LoaderContents Read(IReadOnlyCollection<LoaderInput> inputs)
+    /// <param name="inputs">The inputs to read.</param>
+    /// <param name="withCertificateSources">Whether to read the sources that hold certificates only.</param>
+    internal static LoaderContents Read(IReadOnlyCollection<LoaderInput> inputs, bool withCertificateSources = false)
     {
         var contents = new LoaderContents();
         try {
             foreach (var input in inputs) {
                 try {
-                    contents._items.Add(new(input, input.ReadContents()));
+                    var item = new InputContents(input, input.ReadContents());
+                    contents._items.Add(item);
+                    if (withCertificateSources && input is SourceInput held) {
+                        foreach (var result in held.Source.Find(CertificateFilter.Empty)) {
+                            item.Results.Enqueue(result);
+                        }
+                    }
                 } catch (Exception ex) when (input is DiscoveredFileInput file) {
                     file.Report(ex);
                 }
@@ -32,14 +40,23 @@ internal sealed class LoaderContents : IDisposable
 
 
     /// <summary>The asynchronous counterpart of <see cref="Read"/>.</summary>
-    internal static async ValueTask<LoaderContents> ReadAsync(IReadOnlyCollection<LoaderInput> inputs, CancellationToken cancellationToken)
+    internal static async ValueTask<LoaderContents> ReadAsync(
+        IReadOnlyCollection<LoaderInput> inputs,
+        CancellationToken cancellationToken,
+        bool withCertificateSources = false)
     {
         var contents = new LoaderContents();
         try {
             foreach (var input in inputs) {
                 cancellationToken.ThrowIfCancellationRequested();
                 try {
-                    contents._items.Add(new(input, await input.ReadContentsAsync(cancellationToken).ConfigureAwait(false)));
+                    var item = new InputContents(input, await input.ReadContentsAsync(cancellationToken).ConfigureAwait(false));
+                    contents._items.Add(item);
+                    if (withCertificateSources && input is SourceInput held) {
+                        await foreach (var result in held.Source.FindAsync(CertificateFilter.Empty, cancellationToken).ConfigureAwait(false)) {
+                            item.Results.Enqueue(result);
+                        }
+                    }
                 } catch (Exception ex) when (ex is not OperationCanceledException && input is DiscoveredFileInput file) {
                     file.Report(ex);
                 }
@@ -95,7 +112,7 @@ internal sealed class LoaderContents : IDisposable
     /// <exception cref="CryptographicException">An input holds neither a PEM block nor binary data of a known kind.</exception>
     internal void ThrowIfAnyUnrecognised()
     {
-        var unrecognised = _items.Find(item => item.Input is not DiscoveredFileInput
+        var unrecognised = _items.Find(item => item.Input is not (DiscoveredFileInput or SourceInput)
             && item.Contents.All(x => x is { Kind: ContentKind.Unknown, Label: null }));
         if (unrecognised != null) {
             throw new CryptographicException($"Could not read {unrecognised.Input.Name}, which holds {DescribeContents(unrecognised)}.");
@@ -107,9 +124,11 @@ internal sealed class LoaderContents : IDisposable
     /// <param name="wanted">What was asked for, with its article, such as "a private key".</param>
     internal CryptographicException CreateNotFoundException(string wanted)
     {
-        var inputs = _items.Select(x => $"{x.Input.Name} holds {DescribeContents(x)}");
-        //Empty where the only sources are directories with no file that can be read
-        return new($"Expected {wanted}, but {(_items.Count == 0 ? "nothing was read" : string.Join(", ", inputs))}.");
+        var inputs = _items.Where(x => x.Input is not SourceInput)
+            .Select(x => $"{x.Input.Name} holds {DescribeContents(x)}")
+            .ToList();
+        //Empty where no file, PEM text or data was read, as with a store or an empty directory
+        return new($"Expected {wanted}, but {(inputs.Count == 0 ? "nothing was read" : string.Join(", ", inputs))}.");
     }
 
 
@@ -135,7 +154,13 @@ internal sealed class LoaderContents : IDisposable
 
     public void Dispose()
     {
-        _items.ForEach(Clear);
+        foreach (var item in _items) {
+            Clear(item);
+            //Read, but never taken into a certificate set
+            while (item.Results.TryDequeue(out var result)) {
+                result.Source.Release(result);
+            }
+        }
     }
 
 

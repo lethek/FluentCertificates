@@ -966,8 +966,8 @@ immutable, so every `Add*` call returns a new loader and leaves the original alo
 load method or run a search.
 
 Each `Add*` call adds a source, and `loader.Sources` lists them in the order added.
-[`FindCertificates()`](#search-for-certificates) searches all of them. For now the load methods read only what
-`AddFile`, `AddPem`, `AddData`, `AddDirectory` and `AddDirectories` add.
+[`FindCertificates()`](#search-for-certificates) searches all of them, and the certificate load methods read all of
+them too.
 
 |Method|Adds|
 |---|---|
@@ -975,6 +975,7 @@ Each `Add*` call adds a source, and `loader.Sources` lists them in the order add
 |`AddPem(text, password?)`|PEM text.|
 |`AddData(bytes, password?)`|Bytes, whether binary or PEM text. The array is not copied, so keep it unchanged until you have loaded or searched.|
 |`AddDirectory(dir, ...)`, `AddDirectories(...)`|The certificate and PEM files of a directory. See [Loading from a directory](#loading-from-a-directory).|
+|`AddStore(...)`, `AddCertificates(...)`, `AddSource(...)`|Sources that hold certificates only. See [Loading from stores and your own certificates](#loading-from-stores-and-your-own-certificates).|
 
 The format is worked out from the content, so a wrong file extension or PEM label does not matter. Each password
 belongs to the source it is given with, and is never printed. The constructor takes an `IFileSystem` to read files
@@ -1037,6 +1038,26 @@ A file you name must be readable, but a file found in a directory is skipped whe
 recognised, needs another password or holds a damaged block of the kind being loaded. The load carries on, and the file
 is reported to the directory's `OnLoadFailure`. A private key in a directory that belongs to no certificate is passed
 over. The extensions read are those [listed for a search](#choosing-where-to-search).
+
+### Loading from stores and your own certificates
+
+`LoadCertificate`, `LoadCertificateWithPrivateKey` and `LoadCertificates` also read stores, certificates you added with
+`AddCertificates` and custom sources.
+
+```csharp
+using var cert = new CertificateLoader()
+    .AddStore(StoreName.My, StoreLocation.CurrentUser)
+    .LoadCertificateWithPrivateKey();
+```
+
+A certificate that already has a private key counts as having one. No key from a file, PEM text, data or a directory is
+attached to these certificates, unless one of those holds the certificate too. A store or a source usually holds several
+certificates, so [`FindCertificates()`](#search-for-certificates) is often the better choice.
+
+What you get back is always yours to dispose. A certificate from `AddCertificates` or a custom source is returned as a
+copy, and yours are never disposed. A missing store yields nothing.
+
+The key, CSR and CRL load methods pass these sources over.
 
 ### Load a key
 

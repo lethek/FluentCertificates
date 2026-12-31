@@ -10,7 +10,7 @@ public class CertificateLoaderErrorTests
     [Test]
     public async Task LoadKey_WithNoInputs_SaysHowToAddOne()
     {
-        const string message = "There is nothing to load. Add an input with AddFile, AddPem, AddData or AddDirectory first.";
+        const string message = "There is nothing to load. Add a source first, with a method such as AddFile, AddDirectory or AddStore.";
 
         await Assert.That(() => new CertificateLoader().LoadKey()).ThrowsExactly<InvalidOperationException>().WithMessage(message);
         await Assert.That(() => new CertificateLoader().LoadPrivateKey()).ThrowsExactly<InvalidOperationException>().WithMessage(message);

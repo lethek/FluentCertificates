@@ -17,12 +17,12 @@ public sealed partial record CertificateLoader
     /// </para>
     /// <para>
     /// Certificates, keys and anything else that is not a signing request are passed over, but a signing request that
-    /// cannot be read is not.
+    /// cannot be read is not. Stores, held certificates and custom sources are passed over too.
     /// </para>
     /// </remarks>
     /// <param name="options">Options controlling what is loaded and what is verified.</param>
     /// <returns>A CSR with a <see langword="null"/> <see cref="CertificateSigningRequest.SignatureGenerator"/>.</returns>
-    /// <exception cref="InvalidOperationException">No file, PEM text, data or directory was added.</exception>
+    /// <exception cref="InvalidOperationException">No source was added.</exception>
     /// <exception cref="CryptographicException">
     /// There is no signing request, there are several, a named input cannot be read, or its signature does not verify.
     /// </exception>
@@ -39,10 +39,10 @@ public sealed partial record CertificateLoader
     /// <remarks>
     /// The signature is not checked. Call <see cref="CertificateRevocationList.VerifySignature"/> with the issuer's
     /// certificate to do that. Certificates, keys and anything else that is not a CRL are passed over, but a CRL that
-    /// cannot be read is not.
+    /// cannot be read is not. Stores, held certificates and custom sources are passed over too.
     /// </remarks>
     /// <returns>The CRL.</returns>
-    /// <exception cref="InvalidOperationException">No file, PEM text, data or directory was added.</exception>
+    /// <exception cref="InvalidOperationException">No source was added.</exception>
     /// <exception cref="CryptographicException">There is no CRL, there are several, or a named input cannot be read.</exception>
     /// <exception cref="IOException">A named file cannot be read.</exception>
     public CertificateRevocationList LoadCertificateRevocationList()
