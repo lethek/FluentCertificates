@@ -1,4 +1,5 @@
 ﻿using System.Collections.Frozen;
+using System.Collections.Immutable;
 using System.IO.Abstractions;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
@@ -42,8 +43,34 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
     /// Which file names to read, matched the way <see cref="System.IO.Directory.EnumerateFiles(string,string)"/>
     /// matches them. Defaults to <c>"*"</c>, every file.
     /// </summary>
-    /// <remarks>Narrows the supported extensions, never widens them, so <c>"*.txt"</c> finds nothing.</remarks>
+    /// <remarks>Narrows the <see cref="Extensions"/> read, never widens them, so by default <c>"*.txt"</c> finds nothing.</remarks>
     public string SearchPattern { get; init; } = "*";
+
+
+    /// <summary>
+    /// The file extensions to read, each with its leading dot, or <see langword="null"/> to read the default ones:
+    /// <c>.crt</c>, <c>.cer</c>, <c>.der</c>, <c>.pem</c>, <c>.ca-bundle</c>, <c>.pfx</c>, <c>.p12</c>,
+    /// <c>.pkcs12</c>, <c>.p7b</c>, <c>.p7c</c>, <c>.key</c>, <c>.p8</c>, <c>.csr</c> and <c>.crl</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A list replaces the default one, and no file with another extension is opened. Extensions are compared without
+    /// regard to case, and two lists holding the same ones are equal in any order.
+    /// </para>
+    /// <para>
+    /// Every file is read by its content. One with an extension that is not a default one may hold no certificate
+    /// without being reported. It is still reported when nothing in it is recognised, or something being read for is
+    /// damaged. A default extension named in the list is reported as it is without one.
+    /// </para>
+    /// </remarks>
+    public ImmutableHashSet<string>? Extensions {
+        get => _extensions?.Values;
+        init => _extensions = value is null ? null : new(value);
+    }
+
+
+    //Wrapped, as a record compares its fields and a set compares by reference
+    private readonly ExtensionSet? _extensions;
 
 
     /// <summary>The file system this directory is read through.</summary>
@@ -90,6 +117,7 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
         builder.Append(", Path = ").Append(Path);
         builder.Append(", Recurse = ").Append(Recurse);
         builder.Append(", SearchPattern = ").Append(SearchPattern);
+        builder.Append(", Extensions = ").Append(_extensions?.ToString() ?? "null");
         builder.Append(", FileSystem = ").Append(FileSystem);
         builder.Append(", Password = ").Append(Password is null ? "null" : "***");
         builder.Append(", KeyStorageFlags = ").Append(KeyStorageFlags?.ToString() ?? "null");
@@ -130,12 +158,13 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
         => GetCertificateFiles().Select(x => new DiscoveredFileInput(this, x.Path, x.Format));
 
 
-    /// <summary>The files whose extension names a format, paired with that format.</summary>
+    /// <summary>The files whose extension is one to read, paired with what it promises.</summary>
     private IEnumerable<(string Path, FileFormat Format)> GetCertificateFiles()
     {
         foreach (var path in ListFiles()) {
-            if (FileFormats.TryGetValue(FileSystem.Path.GetExtension(path), out var format)) {
-                yield return (path, format);
+            var extension = FileSystem.Path.GetExtension(path);
+            if (Extensions?.Contains(extension) ?? FileFormats.ContainsKey(extension)) {
+                yield return (path, FileFormats.GetValueOrDefault(extension, FileFormat.Anything));
             }
         }
     }
@@ -279,13 +308,19 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
 
 
     /// <summary>
-    /// Whether a file holding no certificate is as it should be. Only PEM text called <c>.pem</c> or
-    /// <c>.ca-bundle</c>, and a binary PKCS#7 bundle, may legitimately hold none.
+    /// Whether a file holding no certificate is as it should be. PEM text called <c>.pem</c> or <c>.ca-bundle</c>,
+    /// a binary PKCS#7 bundle, and anything recognised under an extension that promises no certificate may
+    /// legitimately hold none.
     /// </summary>
     internal static bool MayHoldNoCertificate(IReadOnlyList<Content> contents, FileFormat format)
-        => contents.Any(IsBinary)
+    {
+        if (format == FileFormat.Anything) {
+            return !contents.All(x => x is { Kind: ContentKind.Unknown, Label: null });
+        }
+        return contents.Any(IsBinary)
             ? contents.All(x => x.Kind == ContentKind.CertificateBundle)
             : format == FileFormat.Pem;
+    }
 
 
     internal static CryptographicException CreateNoCertificateException()
@@ -311,7 +346,7 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
     };
 
 
-    /// <summary>Every file extension this source reads, each with what it promises.</summary>
+    /// <summary>The file extensions read by default, each with what it promises.</summary>
     internal static readonly FrozenDictionary<string, FileFormat> FileFormats =
         new Dictionary<string, FileFormat> {
             [".crt"] = FileFormat.Certificates,
@@ -323,6 +358,10 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
             [".p12"] = FileFormat.Certificates,
             [".pkcs12"] = FileFormat.Certificates,
             [".pem"] = FileFormat.Pem,
-            [".ca-bundle"] = FileFormat.Pem
+            [".ca-bundle"] = FileFormat.Pem,
+            [".key"] = FileFormat.Anything,
+            [".p8"] = FileFormat.Anything,
+            [".csr"] = FileFormat.Anything,
+            [".crl"] = FileFormat.Anything
         }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 }

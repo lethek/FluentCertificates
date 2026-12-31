@@ -16,9 +16,9 @@ namespace FluentCertificates;
 /// Each input is a source listed in <see cref="Sources"/>, and one equal to another is read once.
 /// </para>
 /// <para>
-/// <see cref="FindCertificates"/> searches every source. The load methods read only the inputs added with
-/// <c>AddFile</c>, <c>AddPem</c> and <c>AddData</c> and the files of the directories, and not stores, held
-/// certificates or custom sources.
+/// <see cref="FindCertificates"/> searches every source, and the certificate load methods read every source. The
+/// key, signing request and revocation list load methods read only files, PEM text, data and directories, as stores,
+/// held certificates and custom sources hold certificates only.
 /// </para>
 /// <para>
 /// An input added with <c>AddFile</c>, <c>AddPem</c> or <c>AddData</c> is named, and must be readable. Every load
@@ -83,21 +83,23 @@ public sealed partial record CertificateLoader
 
 
     /// <summary>
-    /// What the load methods read: the named sources and the files of the directories, in the order the sources were
-    /// added, each source once however often it was added. Directories are listed as this is read.
+    /// What the load methods read: the named sources, the files of the directories and the sources that hold
+    /// certificates only, in the order the sources were added, each source once however often it was added.
+    /// Directories are listed as this is read.
     /// </summary>
-    /// <exception cref="InvalidOperationException">No named source and no directory was added.</exception>
+    /// <exception cref="InvalidOperationException">No source was added.</exception>
     private IReadOnlyList<LoaderInput> GetInputs()
     {
-        var sources = Sources.Distinct().Where(x => x is INamedSource or CertificateDirectorySource).ToList();
-        if (sources.Count == 0) {
+        if (Sources.IsEmpty) {
             throw new InvalidOperationException(
-                "There is nothing to load. Add an input with AddFile, AddPem, AddData or AddDirectory first.");
+                "There is nothing to load. Add a source first, with a method such as AddFile, AddDirectory or AddStore.");
         }
-        return sources
-            .SelectMany(x => x is CertificateDirectorySource directory
-                ? directory.CreateInputs()
-                : [((INamedSource)x).CreateInput()])
+        return Sources.Distinct()
+            .SelectMany(x => x switch {
+                CertificateDirectorySource directory => directory.CreateInputs(),
+                INamedSource named => [named.CreateInput()],
+                _ => [new SourceInput(x)]
+            })
             .ToList();
     }
 

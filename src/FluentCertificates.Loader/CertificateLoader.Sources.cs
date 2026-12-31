@@ -5,11 +5,8 @@ namespace FluentCertificates;
 
 public sealed partial record CertificateLoader
 {
-    /// <summary>The sources <see cref="FindCertificates"/> searches, in the order they were added.</summary>
-    /// <remarks>
-    /// The load methods read the files, PEM text, data and directories. They do not read stores, held certificates or
-    /// custom sources.
-    /// </remarks>
+    /// <summary>The sources that the load methods and <see cref="FindCertificates"/> read, in the order they were added.</summary>
+    /// <remarks>Only the certificate load methods read stores, held certificates and custom sources.</remarks>
     public ImmutableList<AbstractCertificateSource> Sources { get; private init; } = [];
 
 
@@ -114,12 +111,14 @@ public sealed partial record CertificateLoader
     /// <param name="searchPattern">Which file names to read. See <see cref="CertificateDirectorySource.SearchPattern"/>.</param>
     /// <param name="password">The password protecting the PKCS#12 files and encrypted private keys. See <see cref="CertificateDirectorySource.Password"/>.</param>
     /// <param name="keyStorageFlags">How the private keys from this directory are stored, or null to use <see cref="SetKeyStorageFlags"/>'s. See <see cref="CertificateDirectorySource.KeyStorageFlags"/>.</param>
+    /// <param name="extensions">The file extensions to read in place of the default ones, or null for those. See <see cref="CertificateDirectorySource.Extensions"/>.</param>
     /// <returns>A new <see cref="CertificateLoader"/> instance with the directory added.</returns>
-    public CertificateLoader AddDirectory(string dir, bool recurse = false, string searchPattern = "*", string? password = null, X509KeyStorageFlags? keyStorageFlags = null)
+    public CertificateLoader AddDirectory(string dir, bool recurse = false, string searchPattern = "*", string? password = null, X509KeyStorageFlags? keyStorageFlags = null, IEnumerable<string>? extensions = null)
         => AddSource(new CertificateDirectorySource(dir, recurse, _fileSystem) {
             SearchPattern = searchPattern,
             Password = password,
-            KeyStorageFlags = keyStorageFlags
+            KeyStorageFlags = keyStorageFlags,
+            Extensions = extensions?.ToImmutableHashSet()
         });
 
 
@@ -129,18 +128,24 @@ public sealed partial record CertificateLoader
     /// <param name="searchPattern">Which file names to read in every one of these directories.</param>
     /// <param name="password">The password protecting the PKCS#12 files and encrypted private keys in every one of these directories.</param>
     /// <param name="keyStorageFlags">How the private keys from every one of these directories are stored, or null to use <see cref="SetKeyStorageFlags"/>'s. See <see cref="CertificateDirectorySource.KeyStorageFlags"/>.</param>
+    /// <param name="extensions">The file extensions to read in every one of these directories in place of the default ones, or null for those.</param>
     /// <returns>A new <see cref="CertificateLoader"/> instance with the directories added.</returns>
-    public CertificateLoader AddDirectories(IEnumerable<string> dirs, bool recurse = false, string searchPattern = "*", string? password = null, X509KeyStorageFlags? keyStorageFlags = null)
-        => AddSources(dirs.Select(dir => new CertificateDirectorySource(dir, recurse, _fileSystem) {
+    public CertificateLoader AddDirectories(IEnumerable<string> dirs, bool recurse = false, string searchPattern = "*", string? password = null, X509KeyStorageFlags? keyStorageFlags = null, IEnumerable<string>? extensions = null)
+    {
+        //Taken once, as the caller's sequence may not give the same answer twice
+        var wanted = extensions?.ToImmutableHashSet();
+        return AddSources(dirs.Select(dir => new CertificateDirectorySource(dir, recurse, _fileSystem) {
             SearchPattern = searchPattern,
             Password = password,
-            KeyStorageFlags = keyStorageFlags
+            KeyStorageFlags = keyStorageFlags,
+            Extensions = wanted
         }));
+    }
 
 
     /// <summary>
     /// Adds multiple directories as certificate sources. Subdirectories are not searched; use
-    /// <see cref="AddDirectories(IEnumerable{string},bool,string,string,X509KeyStorageFlags?)"/> for that.
+    /// <see cref="AddDirectories(IEnumerable{string},bool,string,string,X509KeyStorageFlags?,IEnumerable{string})"/> for that.
     /// </summary>
     /// <param name="dirs">The directory paths.</param>
     /// <returns>A new <see cref="CertificateLoader"/> instance with the directories added.</returns>
@@ -149,7 +154,7 @@ public sealed partial record CertificateLoader
 
 
     /// <summary>Adds certificates the caller already holds. They are never disposed by the library.</summary>
-    /// <param name="certificates">The certificates to search.</param>
+    /// <param name="certificates">The certificates to load or search.</param>
     /// <returns>A new <see cref="CertificateLoader"/> instance with the certificates added.</returns>
     public CertificateLoader AddCertificates(params IEnumerable<X509Certificate2> certificates)
         => AddSource(new CertificateCollectionSource(certificates));

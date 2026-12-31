@@ -22,6 +22,8 @@ public class CertificateLoaderSearchKeyTests
             ["/beside/privkey.pem"] = new(privateKey),
             ["/ssl/certs/cert.pem"] = new(certificate),
             ["/ssl/private/key.pem"] = new(privateKey),
+            ["/keyed/cert.crt"] = new(certificate),
+            ["/keyed/privkey.key"] = new(privateKey),
             ["both.pem"] = new(certificate + "\n" + privateKey),
             ["named.crt"] = new(certificate),
             ["named.key"] = new(privateKey)
@@ -29,6 +31,7 @@ public class CertificateLoaderSearchKeyTests
         var loader = new CertificateLoader(files);
         CertificateLoader[] cases = [
             loader.AddDirectory("/beside"),
+            loader.AddDirectory("/keyed"),
             loader.AddDirectory("/ssl/certs").AddDirectory("/ssl/private"),
             loader.AddDirectory("/ssl/private").AddDirectory("/ssl/certs"),
             loader.AddFile("both.pem"),

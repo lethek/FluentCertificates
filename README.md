@@ -966,15 +966,16 @@ immutable, so every `Add*` call returns a new loader and leaves the original alo
 load method or run a search.
 
 Each `Add*` call adds a source, and `loader.Sources` lists them in the order added.
-[`FindCertificates()`](#search-for-certificates) searches all of them. For now the load methods read only what
-`AddFile`, `AddPem`, `AddData`, `AddDirectory` and `AddDirectories` add.
+[`FindCertificates()`](#search-for-certificates) searches all of them, and the certificate load methods read all of
+them too.
 
 |Method|Adds|
 |---|---|
 |`AddFile(path, password?)`|A file, whether binary or PEM text.|
 |`AddPem(text, password?)`|PEM text.|
 |`AddData(bytes, password?)`|Bytes, whether binary or PEM text. The array is not copied, so keep it unchanged until you have loaded or searched.|
-|`AddDirectory(dir, ...)`, `AddDirectories(...)`|The certificate and PEM files of a directory. See [Loading from a directory](#loading-from-a-directory).|
+|`AddDirectory(dir, ...)`, `AddDirectories(...)`|The certificate, key, CSR and CRL files of a directory. See [Loading from a directory](#loading-from-a-directory).|
+|`AddStore(...)`, `AddCertificates(...)`, `AddSource(...)`|Sources that hold certificates only. See [Loading from stores and your own certificates](#loading-from-stores-and-your-own-certificates).|
 
 The format is worked out from the content, so a wrong file extension or PEM label does not matter. Each password
 belongs to the source it is given with, and is never printed. The constructor takes an `IFileSystem` to read files
@@ -1025,7 +1026,7 @@ in memory by default.
 
 Every load method reads the files of each directory, so a certbot-style folder or the `/etc/ssl/certs` and
 `/etc/ssl/private` layout works as it is. A private key in any file or directory is matched to its certificate in any
-other.
+other. `LoadKey`, `LoadCertificateSigningRequest` and `LoadCertificateRevocationList` read a directory too.
 
 ```csharp
 using var server = new CertificateLoader()
@@ -1036,7 +1037,27 @@ using var server = new CertificateLoader()
 A file you name must be readable, but a file found in a directory is skipped when it cannot be read, holds nothing
 recognised, needs another password or holds a damaged block of the kind being loaded. The load carries on, and the file
 is reported to the directory's `OnLoadFailure`. A private key in a directory that belongs to no certificate is passed
-over. The extensions read are those [listed for a search](#choosing-where-to-search).
+over. The extensions read are those [listed for a search](#choosing-where-to-search), and `extensions` replaces them.
+
+### Loading from stores and your own certificates
+
+`LoadCertificate`, `LoadCertificateWithPrivateKey` and `LoadCertificates` also read stores, certificates you added with
+`AddCertificates` and custom sources.
+
+```csharp
+using var cert = new CertificateLoader()
+    .AddStore("MyService", StoreLocation.CurrentUser)
+    .LoadCertificateWithPrivateKey();
+```
+
+A certificate that already has a private key counts as having one. No key from a file, PEM text, data or a directory is
+attached to these certificates, unless one of those holds the certificate too. A store or a source usually holds several
+certificates, so [`FindCertificates()`](#search-for-certificates) is often the better choice.
+
+What you get back is always yours to dispose. A certificate from `AddCertificates` or a custom source is returned as a
+copy, and yours are never disposed. A missing store yields nothing.
+
+The key, CSR and CRL load methods pass these sources over.
 
 ### Load a key
 
@@ -1127,7 +1148,7 @@ Ed25519 keys cannot be loaded in any format.
 |`AddFile(...)`, `AddPem(...)`, `AddData(...)`|The file, PEM text or bytes you name, [listed above](#certificateloader-examples)|
 |`AddCommonStores()`|`My`, `CA` and `Root` for `CurrentUser`, plus `My`, `CA`, `Root` and `WebHosting` for `LocalMachine`|
 |`AddStore(...)`, `AddStores(...)`|An `X509Store`, or a store name and `StoreLocation`|
-|`AddDirectory(dir, recurse)`, `AddDirectories(...)`|`.crt`, `.cer`, `.der`, `.pem`, `.ca-bundle`, `.pfx`, `.p12`, `.pkcs12`, `.p7b` and `.p7c` files|
+|`AddDirectory(dir, recurse)`, `AddDirectories(...)`|`.crt`, `.cer`, `.der`, `.pem`, `.ca-bundle`, `.pfx`, `.p12`, `.pkcs12`, `.p7b`, `.p7c`, `.key`, `.p8`, `.csr` and `.crl` files|
 |`AddCertificates(...)`|Certificates you already hold in memory|
 |`AddSource(...)`, `AddSources(...)`|A source of your own, [covered below](#advanced-write-your-own-source)|
 
@@ -1156,7 +1177,7 @@ tree are different searches, so adding both runs both.
 
 A `searchPattern` narrows a directory by file name, and is the one filter that saves work: a file it
 excludes is never opened or parsed. Everything else you can ask about a certificate needs the file read
-first. The pattern narrows the supported extensions rather than widening them, so `*.txt` finds nothing.
+first. The pattern narrows the extensions read rather than widening them, so by default `*.txt` finds nothing.
 
 ```csharp
 var loader = new CertificateLoader().AddDirectory("/etc/ssl/certs", searchPattern: "ca-*.pem");
@@ -1168,9 +1189,18 @@ several, a PKCS#7 bundle or a PFX: every combination is read under any of those 
 up under each in practice. Anything that is neither a certificate nor a private key is passed over. A damaged
 certificate or private key is not, so the whole file is skipped and reaches `OnLoadFailure`.
 
-The name still decides one thing. A file called `.pem` or `.ca-bundle` may legitimately hold no
-certificates, so an empty one is not reported. Under the other extensions an empty result means the
-file is not what it claims, and it reaches `OnLoadFailure`.
+The name still decides one thing, which is whether a file holding no certificate reaches `OnLoadFailure`:
+
+- A `.pem` or `.ca-bundle` file may hold none, or nothing at all.
+- A `.key`, `.p8`, `.csr` or `.crl` file may hold none, but is reported when nothing in it is recognised.
+- Under the other extensions above, a file holding no certificate is not what it claims, and is reported.
+
+Pass `extensions` to read a list of your own in place of the one above. Files with other extensions are not opened.
+An extension of your own is treated as `.key` is, and one from the list above keeps its rule.
+
+```csharp
+var loader = new CertificateLoader().AddDirectory("/opt/deploy/certs", extensions: [".cert", ".key"]);
+```
 
 Pass a `password` to read password-protected PKCS#12 files and encrypted private keys. One password covers
 the directory, and a file it does not open is skipped like any other unreadable file.

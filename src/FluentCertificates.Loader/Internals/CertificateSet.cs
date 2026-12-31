@@ -37,12 +37,17 @@ internal sealed class CertificateSet : IDisposable
                     return set.AddDiscovered(item, file);
                 }
                 ReadCertificates(item, flags, set.Add);
+                while (item.Results.TryDequeue(out var result)) {
+                    set.Add(new InputCertificate(result));
+                }
                 return null;
             });
             if (set._certs.Count == 0) {
                 throw contents.CreateNotFoundException("a certificate");
             }
-            if (mustHavePrivateKey && !set._keys.Exists(x => x.Candidate.IsPrivate) && set._discoveredKeys.Count == 0) {
+            //A store or held certificate may have its own key, or else TakeOne says that none has
+            if (mustHavePrivateKey && !set._keys.Exists(x => x.Candidate.IsPrivate) && set._discoveredKeys.Count == 0
+                && set._certs.TrueForAll(x => x.IsFromFile && !x.Certificate.HasPrivateKey)) {
                 throw contents.CreateNotFoundException("a private key");
             }
             contents.ThrowIfAnyUnrecognised();
@@ -62,12 +67,12 @@ internal sealed class CertificateSet : IDisposable
     }
 
 
-    /// <summary>Hands over the certificate a private key belongs to or, with no private key, the leaf.</summary>
+    /// <summary>Hands over the certificate with a private key or, with no private key, the leaf.</summary>
     /// <param name="mustHavePrivateKey">Whether the certificate must come with its private key.</param>
     /// <exception cref="CryptographicException">Several certificates qualify, or none does.</exception>
     internal X509Certificate2 TakeOne(bool mustHavePrivateKey)
     {
-        var candidates = _certs.FindAll(x => x.Key != null);
+        var candidates = _certs.FindAll(x => x.HasPrivateKey);
         if (candidates.Count == 0) {
             //A directory may hold private keys that belong to nothing
             if (mustHavePrivateKey) {
@@ -91,8 +96,7 @@ internal sealed class CertificateSet : IDisposable
             //Chosen again, as it no longer counts as having a key
             return TakeOne(mustHavePrivateKey);
         }
-        _certs.Remove(chosen);
-        return chosen.Certificate;
+        return Take(chosen);
     }
 
 
@@ -102,10 +106,21 @@ internal sealed class CertificateSet : IDisposable
         _certs.ForEach(x => TryAttachKey(x));
         var result = new X509Certificate2Collection();
         foreach (var item in OrderLeafFirst()) {
-            result.Add(item.Certificate);
+            result.Add(Take(item));
         }
-        _certs.Clear();
         return result;
+    }
+
+
+    /// <summary>Hands a certificate to the caller, who owns what is returned.</summary>
+    private X509Certificate2 Take(InputCertificate item)
+    {
+        //A borrowed one stays here, to be released with everything else that is not taken
+        if (item.IsBorrowed) {
+            return new X509Certificate2(item.Certificate);
+        }
+        _certs.Remove(item);
+        return item.Certificate;
     }
 
 
@@ -136,15 +151,22 @@ internal sealed class CertificateSet : IDisposable
     }
 
 
-    /// <summary>Adds a certificate, or disposes it if it is already here.</summary>
-    /// <remarks>Which copy came with a private key does not matter, as the key is matched to the one that is kept.</remarks>
     private void Add(X509Certificate2 cert)
+        => Add(new InputCertificate(cert));
+
+
+    /// <summary>Adds a certificate, or keeps the better of it and the copy already here and releases the other.</summary>
+    private void Add(InputCertificate item)
     {
-        if (_certs.Exists(x => x.Certificate.RawDataMemory.Span.SequenceEqual(cert.RawDataMemory.Span))) {
-            cert.Dispose();
-        } else {
-            _certs.Add(new(cert));
+        var index = _certs.FindIndex(x => x.Certificate.RawDataMemory.Span.SequenceEqual(item.Certificate.RawDataMemory.Span));
+        if (index < 0) {
+            _certs.Add(item);
+            return;
         }
+        var (kept, dropped) = item.IsPreferredTo(_certs[index]) ? (item, _certs[index]) : (_certs[index], item);
+        kept.IsFromFile |= dropped.IsFromFile;
+        _certs[index] = kept;
+        dropped.Release();
     }
 
 
@@ -186,11 +208,11 @@ internal sealed class CertificateSet : IDisposable
     }
 
 
-    /// <summary>Gives a private key to each certificate it belongs to.</summary>
+    /// <summary>Gives a private key to each certificate from a file, PEM text or data that it belongs to.</summary>
     /// <returns>Whether it belongs to any.</returns>
     private bool Assign(InputKey key, byte[] publicKey)
     {
-        var matches = _certs.FindAll(x => x.Certificate.GetPublicKey().AsSpan().SequenceEqual(publicKey));
+        var matches = _certs.FindAll(x => x.IsFromFile && x.Certificate.GetPublicKey().AsSpan().SequenceEqual(publicKey));
         matches.ForEach(x => x.Key = key);
         return matches.Count > 0;
     }
@@ -281,7 +303,7 @@ internal sealed class CertificateSet : IDisposable
     {
         var issuers = FindIssuers();
         var ordered = new List<InputCertificate>();
-        foreach (var leaf in GetLeaves(issuers).OrderByDescending(x => x.Key != null)) {
+        foreach (var leaf in GetLeaves(issuers).OrderByDescending(x => x.HasPrivateKey)) {
             ordered.Add(leaf);
             for (var i = ordered.Count - 1; i < ordered.Count; i++) {
                 ordered.AddRange(issuers[ordered[i]].FindAll(x => !ordered.Contains(x)));
@@ -306,7 +328,7 @@ internal sealed class CertificateSet : IDisposable
 
     public void Dispose()
     {
-        _certs.ForEach(x => x.Certificate.Dispose());
+        _certs.ForEach(x => x.Release());
         _keys.ForEach(x => x.Clear());
         _discoveredKeys.ForEach(x => x.Key.Clear());
     }
