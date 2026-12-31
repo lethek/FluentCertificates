@@ -15,7 +15,7 @@ release rather than record it as it happened.
 
 ### Added
 
-- `CertificateLoader`, in the new `FluentCertificates.Loader` package, which loads keys, certificate signing requests and certificate revocation lists from files, PEM text and bytes.
+- `CertificateLoader`, in the new `FluentCertificates.Loader` package, which loads certificates, keys, certificate signing requests and certificate revocation lists from files, PEM text and bytes.
 - `CertificateKey.HasPrivateKey`.
 
 ### Changed

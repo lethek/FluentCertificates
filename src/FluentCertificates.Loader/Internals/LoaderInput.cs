@@ -37,6 +37,11 @@ internal abstract class LoaderInput(string name, string? password)
     }
 
 
+    /// <summary>Creates the error for a PEM block that is needed, going by its label, but cannot be made out.</summary>
+    internal CryptographicException CreateUnreadableBlockException(Content content)
+        => new($"The {content.Label} block in {Name} is {(content.Kind == ContentKind.DamagedBlock ? "damaged" : "not in a format that can be read")}.");
+
+
     /// <summary>Creates the error for something the password did not open, which tells a missing one from a wrong one.</summary>
     internal CryptographicException CreatePasswordException(Exception? cause = null)
         => new(Password is null

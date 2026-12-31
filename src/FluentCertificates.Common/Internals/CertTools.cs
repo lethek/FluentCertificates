@@ -1,4 +1,5 @@
-﻿using System.Security.Cryptography.X509Certificates;
+﻿using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 
 namespace FluentCertificates.Internals;
 
@@ -60,6 +61,19 @@ internal static class CertTools
 #else
         => new X509Certificate2(path, password, keyStorageFlags);
 #endif
+
+
+    /// <summary>Reloads a certificate and its private key through PKCS#12, which is what applies key storage flags.</summary>
+    /// <returns>A new certificate. The original is left for the caller to dispose.</returns>
+    internal static X509Certificate2 ReloadWithFlags(X509Certificate2 cert, X509KeyStorageFlags keyStorageFlags)
+    {
+        var pkcs12 = cert.Export(X509ContentType.Pkcs12);
+        try {
+            return LoadPkcs12(pkcs12, null, keyStorageFlags);
+        } finally {
+            CryptographicOperations.ZeroMemory(pkcs12);
+        }
+    }
 
 
 #if NET9_0_OR_GREATER

@@ -41,8 +41,8 @@ internal static class KeyReader
                     throw new CryptographicException(
                         $"The key in {input.Name} is encrypted in OpenSSL's old format, which .NET cannot read. "
                         + "Convert it with: openssl pkcs8 -topk8 -in old.key -out new.key");
-                case ContentKind.Unknown when content.Label?.EndsWith("PRIVATE KEY", StringComparison.Ordinal) == true:
-                    throw new CryptographicException($"The {content.Label} block in {input.Name} is not in a format that can be read.");
+                case ContentKind.Unknown or ContentKind.DamagedBlock when content.Label?.EndsWith("PRIVATE KEY", StringComparison.Ordinal) == true:
+                    throw input.CreateUnreadableBlockException(content);
             }
         }
     }
