@@ -12,6 +12,8 @@
     <RootNamespace>FluentCertificates</RootNamespace>
     <CheckEolTargetFramework>false</CheckEolTargetFramework>
     <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
+    <!-- These tests cover the obsolete CertificateFinder adapter -->
+    <NoWarn>$(NoWarn);CS0618</NoWarn>
 
     <Authors>Michael Monsour</Authors>
     <Copyright>Copyright © Michael Monsour 2025</Copyright>

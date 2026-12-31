@@ -3,7 +3,7 @@ using System.Security.Cryptography.X509Certificates;
 namespace FluentCertificates;
 
 /// <summary>
-/// A certificate found by a <c>CertificateFinder</c>, together with where it was found.
+/// A certificate found by a <see cref="CertificateQuery"/>, together with where it was found.
 /// </summary>
 public record CertificateFinderResult
 {
@@ -22,7 +22,7 @@ public record CertificateFinderResult
     /// <summary>The certificate that was found.</summary>
     /// <remarks>
     /// A store or directory source returns a new instance, which the caller must dispose. A collection
-    /// source returns the caller's own instance, which the finder never disposes.
+    /// source returns the caller's own instance, which the library never disposes.
     /// </remarks>
     public required X509Certificate2 Certificate { get; init; }
 }

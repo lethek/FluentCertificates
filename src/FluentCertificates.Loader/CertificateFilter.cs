@@ -3,7 +3,7 @@ using System.Linq.Expressions;
 
 namespace FluentCertificates;
 
-/// <summary>An immutable set of predicates a <c>CertificateFinder</c> passes to its sources. A
+/// <summary>An immutable set of predicates a <see cref="CertificateQuery"/> passes to its sources. A
 /// result must satisfy every one of them.</summary>
 public sealed class CertificateFilter
 {

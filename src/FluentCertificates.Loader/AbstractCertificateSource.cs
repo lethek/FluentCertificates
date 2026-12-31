@@ -3,9 +3,9 @@
 namespace FluentCertificates;
 
 /// <summary>
-/// Base type for the sources a <c>CertificateFinder</c> can search. A source locates certificates,
-/// materialises them in batches, and honours the <see cref="CertificateFilter"/> it is given. The finder
-/// does no filtering of its own.
+/// Base type for the sources a <see cref="CertificateLoader"/> can hold. A source locates certificates,
+/// materialises them in batches, and honours the <see cref="CertificateFilter"/> it is given. A
+/// <see cref="CertificateQuery"/> does no filtering of its own.
 /// </summary>
 /// <remarks>
 /// <see cref="Find"/> applies the filter in full, so <see cref="Enumerate"/> may push down as much or as
