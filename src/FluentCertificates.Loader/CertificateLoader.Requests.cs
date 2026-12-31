@@ -49,6 +49,37 @@ public sealed partial record CertificateLoader
     }
 
 
+    /// <summary>
+    /// Loads the one PKCS#10 certificate signing request the inputs hold. Asynchronous
+    /// <see cref="LoadCertificateSigningRequest"/>.
+    /// </summary>
+    /// <param name="options"><inheritdoc cref="LoadCertificateSigningRequest" path="/param[@name='options']/node()"/></param>
+    /// <param name="cancellationToken">Cancels the load.</param>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+    /// <inheritdoc cref="LoadCertificateSigningRequest"/>
+    public async ValueTask<CertificateSigningRequest> LoadCertificateSigningRequestAsync(
+        CertificateRequestLoadOptions options = CertificateRequestLoadOptions.Default,
+        CancellationToken cancellationToken = default)
+    {
+        using var contents = await LoaderContents.ReadAsync(Inputs, cancellationToken).ConfigureAwait(false);
+        return ReadCertificateSigningRequest(contents, options);
+    }
+
+
+    /// <summary>
+    /// Loads the one certificate revocation list the inputs hold. Asynchronous
+    /// <see cref="LoadCertificateRevocationList"/>.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the load.</param>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+    /// <inheritdoc cref="LoadCertificateRevocationList"/>
+    public async ValueTask<CertificateRevocationList> LoadCertificateRevocationListAsync(CancellationToken cancellationToken = default)
+    {
+        using var contents = await LoaderContents.ReadAsync(Inputs, cancellationToken).ConfigureAwait(false);
+        return ReadCertificateRevocationList(contents);
+    }
+
+
     private static CertificateSigningRequest ReadCertificateSigningRequest(LoaderContents contents, CertificateRequestLoadOptions options)
         => ReadOne(contents, ContentKind.CertificateSigningRequest, "certificate signing request", ["CERTIFICATE REQUEST", "NEW CERTIFICATE REQUEST"],
             der => CertificateSigningRequest.Load(der, options));

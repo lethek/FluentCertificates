@@ -103,6 +103,48 @@ public sealed partial record CertificateLoader
     }
 
 
+    /// <summary>
+    /// Loads one certificate, with its private key attached if one was supplied. Asynchronous
+    /// <see cref="LoadCertificate"/>.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the load.</param>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+    /// <inheritdoc cref="LoadCertificate"/>
+    public async ValueTask<X509Certificate2> LoadCertificateAsync(CancellationToken cancellationToken = default)
+    {
+        using var contents = await LoaderContents.ReadAsync(Inputs, cancellationToken).ConfigureAwait(false);
+        return SelectCertificate(contents, mustHavePrivateKey: false);
+    }
+
+
+    /// <summary>
+    /// Loads one certificate with its private key attached, and throws if no private key was supplied. Asynchronous
+    /// <see cref="LoadCertificateWithPrivateKey"/>.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the load.</param>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+    /// <inheritdoc cref="LoadCertificateWithPrivateKey"/>
+    public async ValueTask<X509Certificate2> LoadCertificateWithPrivateKeyAsync(CancellationToken cancellationToken = default)
+    {
+        using var contents = await LoaderContents.ReadAsync(Inputs, cancellationToken).ConfigureAwait(false);
+        return SelectCertificate(contents, mustHavePrivateKey: true);
+    }
+
+
+    /// <summary>
+    /// Loads every certificate, leaf first and then its issuers, with private keys attached to the certificates they
+    /// match. Asynchronous <see cref="LoadCertificates"/>.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the load.</param>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+    /// <inheritdoc cref="LoadCertificates"/>
+    public async ValueTask<X509Certificate2Collection> LoadCertificatesAsync(CancellationToken cancellationToken = default)
+    {
+        using var contents = await LoaderContents.ReadAsync(Inputs, cancellationToken).ConfigureAwait(false);
+        return SelectCertificates(contents);
+    }
+
+
     private X509KeyStorageFlags? KeyStorageFlags { get; init; }
 
 

@@ -34,7 +34,10 @@ public sealed partial record CertificateLoader
     /// </exception>
     /// <exception cref="IOException">A file cannot be read.</exception>
     public CertificateKey LoadKey(KeyAlgorithmFamily? family = null)
-        => LoadKey(family, mustBePrivate: false);
+    {
+        using var contents = LoaderContents.Read(Inputs);
+        return SelectKey(contents, family, mustBePrivate: false);
+    }
 
 
     /// <summary>Loads the private key the inputs hold, and throws if they hold none.</summary>
@@ -44,12 +47,44 @@ public sealed partial record CertificateLoader
     /// </remarks>
     /// <inheritdoc cref="LoadKey(KeyAlgorithmFamily?)"/>
     public CertificateKey LoadPrivateKey(KeyAlgorithmFamily? family = null)
-        => LoadKey(family, mustBePrivate: true);
-
-
-    private CertificateKey LoadKey(KeyAlgorithmFamily? family, bool mustBePrivate)
     {
         using var contents = LoaderContents.Read(Inputs);
+        return SelectKey(contents, family, mustBePrivate: true);
+    }
+
+
+    /// <summary>
+    /// Loads the key the inputs hold, whichever half of it is there. Asynchronous
+    /// <see cref="LoadKey(KeyAlgorithmFamily?)"/>.
+    /// </summary>
+    /// <param name="family"><inheritdoc cref="LoadKey(KeyAlgorithmFamily?)" path="/param[@name='family']/node()"/></param>
+    /// <param name="cancellationToken">Cancels the load.</param>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+    /// <inheritdoc cref="LoadKey(KeyAlgorithmFamily?)"/>
+    public async ValueTask<CertificateKey> LoadKeyAsync(KeyAlgorithmFamily? family = null, CancellationToken cancellationToken = default)
+    {
+        using var contents = await LoaderContents.ReadAsync(Inputs, cancellationToken).ConfigureAwait(false);
+        return SelectKey(contents, family, mustBePrivate: false);
+    }
+
+
+    /// <summary>
+    /// Loads the private key the inputs hold, and throws if they hold none. Asynchronous
+    /// <see cref="LoadPrivateKey(KeyAlgorithmFamily?)"/>.
+    /// </summary>
+    /// <param name="family"><inheritdoc cref="LoadKey(KeyAlgorithmFamily?)" path="/param[@name='family']/node()"/></param>
+    /// <param name="cancellationToken">Cancels the load.</param>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+    /// <inheritdoc cref="LoadKey(KeyAlgorithmFamily?)"/>
+    public async ValueTask<CertificateKey> LoadPrivateKeyAsync(KeyAlgorithmFamily? family = null, CancellationToken cancellationToken = default)
+    {
+        using var contents = await LoaderContents.ReadAsync(Inputs, cancellationToken).ConfigureAwait(false);
+        return SelectKey(contents, family, mustBePrivate: true);
+    }
+
+
+    private static CertificateKey SelectKey(LoaderContents contents, KeyAlgorithmFamily? family, bool mustBePrivate)
+    {
         var keys = new List<InputKey>();
         try {
             foreach (var item in contents.Items) {

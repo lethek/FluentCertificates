@@ -1346,6 +1346,18 @@ Each expects exactly one, as PEM or DER, and passes over anything else the input
 and the extensions it requests are discarded, unless you pass `CertificateRequestLoadOptions` that say otherwise. A
 CRL's signature is not checked until you call `VerifySignature`.
 
+### Load asynchronously
+
+```csharp
+using var cert = await new CertificateLoader()
+    .AddFile("fullchain.pem")
+    .AddFile("privkey.pem", "hunter2")
+    .LoadCertificateWithPrivateKeyAsync(cancellationToken);
+```
+
+Every load method has an `Async` counterpart, which takes an optional `CancellationToken` as its last parameter.
+Results and errors are the same. Files are read asynchronously, and parsing them is still synchronous.
+
 ### Errors
 
 A failed load throws `CryptographicException`, naming the input and what it holds, such as "Expected a key, but

@@ -15,9 +15,7 @@ internal sealed class LoaderContents : IDisposable
     /// <exception cref="InvalidOperationException">There are no inputs.</exception>
     internal static LoaderContents Read(IReadOnlyCollection<LoaderInput> inputs)
     {
-        if (inputs.Count == 0) {
-            throw new InvalidOperationException("There is nothing to load. Add an input with AddFile, AddPem or AddData first.");
-        }
+        ThrowIfEmpty(inputs);
 
         var contents = new LoaderContents();
         try {
@@ -28,6 +26,35 @@ internal sealed class LoaderContents : IDisposable
         } catch {
             contents.Dispose();
             throw;
+        }
+    }
+
+
+    /// <summary>The asynchronous counterpart of <see cref="Read"/>.</summary>
+    /// <exception cref="InvalidOperationException">There are no inputs.</exception>
+    internal static async ValueTask<LoaderContents> ReadAsync(IReadOnlyCollection<LoaderInput> inputs, CancellationToken cancellationToken)
+    {
+        ThrowIfEmpty(inputs);
+
+        var contents = new LoaderContents();
+        try {
+            foreach (var input in inputs) {
+                cancellationToken.ThrowIfCancellationRequested();
+                contents._items.Add(new(input, await input.ReadContentsAsync(cancellationToken).ConfigureAwait(false)));
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            return contents;
+        } catch {
+            contents.Dispose();
+            throw;
+        }
+    }
+
+
+    private static void ThrowIfEmpty(IReadOnlyCollection<LoaderInput> inputs)
+    {
+        if (inputs.Count == 0) {
+            throw new InvalidOperationException("There is nothing to load. Add an input with AddFile, AddPem or AddData first.");
         }
     }
 

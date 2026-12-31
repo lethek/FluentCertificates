@@ -10,6 +10,10 @@ internal sealed class FileInput(IFileSystem fileSystem, string path, string? pas
         => Parse(fileSystem.File.ReadAllBytes(Name));
 
 
+    internal override async ValueTask<List<Content>> ReadContentsAsync(CancellationToken cancellationToken)
+        => Parse(await fileSystem.File.ReadAllBytesAsync(Name, cancellationToken).ConfigureAwait(false));
+
+
     /// <summary>Recognises what the file's bytes hold, then clears them.</summary>
     private static List<Content> Parse(byte[] data)
     {

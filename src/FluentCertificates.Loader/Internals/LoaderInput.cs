@@ -17,6 +17,11 @@ internal abstract class LoaderInput(string name, string? password)
     internal abstract List<Content> ReadContents();
 
 
+    /// <summary>The asynchronous counterpart of <see cref="ReadContents"/>, which an input that waits for nothing need not override.</summary>
+    internal virtual ValueTask<List<Content>> ReadContentsAsync(CancellationToken cancellationToken)
+        => new(ReadContents());
+
+
     /// <summary>Runs an operation on something this input holds, naming both if it fails.</summary>
     /// <param name="what">What is being read, with no article, such as "certificate".</param>
     /// <param name="read">The operation.</param>
