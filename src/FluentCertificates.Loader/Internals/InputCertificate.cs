@@ -8,8 +8,6 @@ internal sealed class InputCertificate(X509Certificate2 certificate)
 {
     internal X509Certificate2 Certificate { get; set; } = certificate;
 
-    /// <summary>The key to attach, or <see langword="null"/> if no private key in the inputs belongs to the certificate.</summary>
+    /// <summary>The certificate's private key, or <see langword="null"/> if the inputs do not hold it.</summary>
     internal InputKey? Key { get; set; }
-
-    internal bool HasPrivateKey => Key != null || Certificate.HasPrivateKey;
 }

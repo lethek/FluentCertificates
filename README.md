@@ -17,7 +17,7 @@ This project is published in several NuGet packages:
 * [FluentCertificates.Builder](https://www.nuget.org/packages/FluentCertificates.Builder): Provides `CertificateBuilder` for building certificates, plus `X509CrlBuilder` and `X500NameBuilder`. [Examples below](#certificatebuilder-examples)
 * [FluentCertificates.Extensions](https://www.nuget.org/packages/FluentCertificates.Extensions): Provides extension methods for .NET's certificate, chain and key types, including `Export()` and `BuildChain()`. [Examples below](#exporting-certificates)
 * [FluentCertificates.Finder](https://www.nuget.org/packages/FluentCertificates.Finder): Provides `CertificateFinder` for finding certificates across X509Stores, directories, certificates you already hold, and sources of your own. [Examples below](#certificatefinder-examples)
-* [FluentCertificates.Loader](https://www.nuget.org/packages/FluentCertificates.Loader): Provides `CertificateLoader` for loading keys, certificate signing requests and certificate revocation lists from files, PEM text and bytes. [Examples below](#certificateloader-examples)
+* [FluentCertificates.Loader](https://www.nuget.org/packages/FluentCertificates.Loader): Provides `CertificateLoader` for loading certificates, keys, certificate signing requests and certificate revocation lists from files, PEM text and bytes. [Examples below](#certificateloader-examples)
 
 Documentation is incomplete. More examples can be found in the project's [unit tests](https://github.com/lethek/FluentCertificates/tree/main/tests).
 
@@ -1263,6 +1263,44 @@ more inputs, then call a load method. Nothing is read until then.
 The format is worked out from the content, so a wrong file extension or PEM label does not matter. Each password
 belongs to the input it is given with, and is never printed. The constructor takes an `IFileSystem` to read files
 through, which lets a test avoid the disk.
+
+### Load a certificate with its private key
+
+```csharp
+using var fromPem = new CertificateLoader()
+    .AddFile("fullchain.pem")
+    .AddFile("privkey.pem", "hunter2")
+    .LoadCertificateWithPrivateKey();
+using var fromPfx = new CertificateLoader().AddFile("server.pfx", "hunter2").LoadCertificateWithPrivateKey();
+```
+
+|Method|Returns|
+|---|---|
+|`LoadCertificate()`|One certificate, with its private key attached if you supplied one.|
+|`LoadCertificateWithPrivateKey()`|The same, but it throws if there is no private key.|
+|`LoadCertificates()`|Every certificate, leaf first and then its issuers. Private keys are attached to the certificates they match.|
+
+You own the certificates and should dispose them. Certificates are read from X.509, PKCS#7 and PFX, each as PEM or
+DER. They can be mixed with keys in one input or spread over several, in any order.
+
+A private key selects the certificate it belongs to. Without one you get the leaf, meaning the certificate that issued
+none of the others. If more than one certificate could still be meant, the load throws and lists them. A private key
+that belongs to none of the certificates throws too. A certificate supplied twice counts once.
+
+On Windows a loaded private key goes into the default key store, usually the current user's, because Windows TLS
+refuses a key held only in memory. The key is removed when you dispose the certificate, and it cannot be exported unless you ask for
+that:
+
+```csharp
+using var exportable = new CertificateLoader()
+    .AddFile("server.crt")
+    .AddFile("server.key")
+    .SetKeyStorageFlags(X509KeyStorageFlags.Exportable)
+    .LoadCertificate();
+```
+
+`SetKeyStorageFlags` applies to every certificate's private key, from a PFX or not. `EphemeralKeySet` keeps the key in
+memory. On other platforms the key stays in memory by default.
 
 ### Load a key
 

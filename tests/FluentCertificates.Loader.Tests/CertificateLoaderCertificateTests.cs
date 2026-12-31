@@ -341,6 +341,51 @@ public class CertificateLoaderCertificateTests
 
 
     [Test]
+    [Arguments("CERTIFICATE")]
+    [Arguments("X509 CERTIFICATE")]
+    [Arguments("TRUSTED CERTIFICATE")]
+    [Arguments("PKCS7")]
+    [Arguments("CMS")]
+    [Arguments("PKCS12")]
+    [Arguments("PRIVATE KEY")]
+    [Arguments("ENCRYPTED PRIVATE KEY")]
+    public async Task Load_WithADamagedCertificateOrKeyBlock_RefusesToPassItOver(string label)
+    {
+        using var chain = new TestChain();
+        var good = chain.PublicLeaf.ExportCertificatePem();
+        var cutShort = $"-----BEGIN {label}-----\nMIIB";
+        var notBase64 = $"-----BEGIN {label}-----\n!!!!\n-----END {label}-----";
+        var unrecognised = PemEncoding.WriteString(label, [1, 2, 3]);
+
+        foreach (var pem in new[] { good + "\n" + cutShort, notBase64 + "\n" + good }) {
+            await AssertRefuses(pem, $"The {label} block in the PEM text is damaged.");
+        }
+        await AssertRefuses(good + "\n" + unrecognised, $"The {label} block in the PEM text is not in a format that can be read.");
+
+        static async Task AssertRefuses(string pem, string message)
+        {
+            var loader = new CertificateLoader().AddPem(pem);
+            await Assert.That(() => loader.LoadCertificate()).ThrowsExactly<CryptographicException>().WithMessage(message);
+            await Assert.That(() => loader.LoadCertificateWithPrivateKey()).ThrowsExactly<CryptographicException>().WithMessage(message);
+            await Assert.That(() => loader.LoadCertificates()).ThrowsExactly<CryptographicException>().WithMessage(message);
+        }
+    }
+
+
+    [Test]
+    public async Task Load_WithADamagedBlockOfAnotherKind_PassesItOver()
+    {
+        using var chain = new TestChain();
+
+        using var cert = new CertificateLoader()
+            .AddPem(chain.PublicLeaf.ExportCertificatePem() + "\n-----BEGIN PUBLIC KEY-----\nMIIB")
+            .LoadCertificate();
+
+        await Assert.That(cert.Thumbprint).IsEqualTo(chain.Leaf.Thumbprint);
+    }
+
+
+    [Test]
     public async Task SetKeyStorageFlags_AppliesToEveryKey()
     {
         using var chain = new TestChain();

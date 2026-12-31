@@ -8,6 +8,9 @@ namespace FluentCertificates.Internals;
 /// <remarks>Disposing this disposes every certificate that was not taken.</remarks>
 internal sealed class CertificateSet : IDisposable
 {
+    /// <summary>The PEM labels certificates go by. Passing over a block that uses one could change which certificate is chosen.</summary>
+    private static readonly string?[] CertificateLabels = ["CERTIFICATE", "X509 CERTIFICATE", "TRUSTED CERTIFICATE", "PKCS7", "CMS", "PKCS12"];
+
     private readonly List<InputCertificate> _certs = [];
     private readonly List<InputKey> _keys = [];
     private readonly LoaderContents _contents;
@@ -55,7 +58,7 @@ internal sealed class CertificateSet : IDisposable
     /// <exception cref="CryptographicException">There is no private key and there must be, or several certificates qualify.</exception>
     internal X509Certificate2 TakeOne(bool mustHavePrivateKey)
     {
-        var candidates = _certs.FindAll(x => x.HasPrivateKey);
+        var candidates = _certs.FindAll(x => x.Key != null);
         if (candidates.Count == 0) {
             if (mustHavePrivateKey) {
                 throw _contents.CreateNotFoundException("a private key");
@@ -95,6 +98,9 @@ internal sealed class CertificateSet : IDisposable
     {
         var input = item.Input;
         foreach (var content in item.Contents) {
+            if (content.Kind is ContentKind.Unknown or ContentKind.DamagedBlock && CertificateLabels.Contains(content.Label)) {
+                throw input.CreateUnreadableBlockException(content);
+            }
             var der = content.Der;
             X509Certificate2Collection found = content.Kind switch {
                 ContentKind.Certificate => [input.Explain("certificate", () => CertTools.LoadCertificate(der))],
@@ -118,17 +124,14 @@ internal sealed class CertificateSet : IDisposable
     }
 
 
-    /// <summary>Adds a certificate, or if it is already here keeps whichever copy has its private key.</summary>
+    /// <summary>Adds a certificate, or disposes it if it is already here.</summary>
+    /// <remarks>Which copy came with a private key does not matter, as the key is matched to the one that is kept.</remarks>
     private void Add(X509Certificate2 cert)
     {
-        var existing = _certs.Find(x => x.Certificate.RawDataMemory.Span.SequenceEqual(cert.RawDataMemory.Span));
-        if (existing is null) {
-            _certs.Add(new(cert));
-        } else if (cert.HasPrivateKey && !existing.Certificate.HasPrivateKey) {
-            existing.Certificate.Dispose();
-            existing.Certificate = cert;
-        } else {
+        if (_certs.Exists(x => x.Certificate.RawDataMemory.Span.SequenceEqual(cert.RawDataMemory.Span))) {
             cert.Dispose();
+        } else {
+            _certs.Add(new(cert));
         }
     }
 
@@ -200,7 +203,7 @@ internal sealed class CertificateSet : IDisposable
     {
         var issuers = FindIssuers();
         var ordered = new List<InputCertificate>();
-        foreach (var leaf in GetLeaves(issuers).OrderByDescending(x => x.HasPrivateKey)) {
+        foreach (var leaf in GetLeaves(issuers).OrderByDescending(x => x.Key != null)) {
             ordered.Add(leaf);
             for (var i = ordered.Count - 1; i < ordered.Count; i++) {
                 ordered.AddRange(issuers[ordered[i]].FindAll(x => !ordered.Contains(x)));

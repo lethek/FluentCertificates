@@ -165,6 +165,17 @@ public class CertificateLoaderErrorTests
 
 
     [Test]
+    public async Task LoadKey_WithADamagedPrivateKeyBesideItsPublicKey_RefusesToPassItOver()
+    {
+        using var ecdsa = ECDsa.Create();
+        var loader = new CertificateLoader().AddPem(ecdsa.ExportSubjectPublicKeyInfoPem() + "\n-----BEGIN PRIVATE KEY-----\nMIIB");
+
+        await Assert.That(() => loader.LoadKey()).ThrowsExactly<CryptographicException>()
+            .WithMessage("The PRIVATE KEY block in the PEM text is damaged.");
+    }
+
+
+    [Test]
     public async Task AddFile_ReadsNothingUntilALoadMethodRuns()
     {
         using var ecdsa = ECDsa.Create();

@@ -41,7 +41,7 @@ public sealed partial record CertificateLoader
     /// </para>
     /// <para>
     /// Certificates and private keys may be in the same input or separate ones, in any order. Public keys and anything
-    /// else that is neither are passed over, but a private key that cannot be read is not.
+    /// else that is neither are passed over, but a certificate or private key that cannot be read is not.
     /// </para>
     /// <para>
     /// On Windows the private key cannot be exported unless <see cref="X509KeyStorageFlags.Exportable"/> is set, and it
