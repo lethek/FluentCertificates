@@ -12,15 +12,16 @@ internal sealed class LoaderContents : IDisposable
     private readonly List<InputContents> _items = [];
 
 
-    /// <exception cref="InvalidOperationException">There are no inputs.</exception>
     internal static LoaderContents Read(IReadOnlyCollection<LoaderInput> inputs)
     {
-        ThrowIfEmpty(inputs);
-
         var contents = new LoaderContents();
         try {
             foreach (var input in inputs) {
-                contents._items.Add(new(input, input.ReadContents()));
+                try {
+                    contents._items.Add(new(input, input.ReadContents()));
+                } catch (Exception ex) when (input is DiscoveredFileInput file) {
+                    file.Report(ex);
+                }
             }
             return contents;
         } catch {
@@ -31,16 +32,17 @@ internal sealed class LoaderContents : IDisposable
 
 
     /// <summary>The asynchronous counterpart of <see cref="Read"/>.</summary>
-    /// <exception cref="InvalidOperationException">There are no inputs.</exception>
     internal static async ValueTask<LoaderContents> ReadAsync(IReadOnlyCollection<LoaderInput> inputs, CancellationToken cancellationToken)
     {
-        ThrowIfEmpty(inputs);
-
         var contents = new LoaderContents();
         try {
             foreach (var input in inputs) {
                 cancellationToken.ThrowIfCancellationRequested();
-                contents._items.Add(new(input, await input.ReadContentsAsync(cancellationToken).ConfigureAwait(false)));
+                try {
+                    contents._items.Add(new(input, await input.ReadContentsAsync(cancellationToken).ConfigureAwait(false)));
+                } catch (Exception ex) when (ex is not OperationCanceledException && input is DiscoveredFileInput file) {
+                    file.Report(ex);
+                }
             }
             cancellationToken.ThrowIfCancellationRequested();
             return contents;
@@ -51,19 +53,41 @@ internal sealed class LoaderContents : IDisposable
     }
 
 
-    private static void ThrowIfEmpty(IReadOnlyCollection<LoaderInput> inputs)
-    {
-        if (inputs.Count == 0) {
-            throw new InvalidOperationException("There is nothing to load. Add an input with AddFile, AddPem or AddData first.");
-        }
-    }
-
-
     /// <summary>The inputs in the order they were added, each with what it holds.</summary>
     internal IReadOnlyList<InputContents> Items => _items;
 
 
-    /// <summary>Refuses an input in which nothing at all is recognised, as the caller named it and it cannot be read.</summary>
+    /// <summary>
+    /// Reads each input in turn. A directory file that cannot be read is dropped and reported, and one the caller
+    /// named throws.
+    /// </summary>
+    /// <param name="read">
+    /// Reads one input, and must keep nothing of it if it throws. It returns what to report of a directory file that
+    /// is read all the same, or null.
+    /// </param>
+    internal void ReadEach(Func<InputContents, Exception?> read)
+    {
+        for (var i = 0; i < _items.Count;) {
+            var item = _items[i];
+            var file = item.Input as DiscoveredFileInput;
+            Exception? failure;
+            try {
+                failure = read(item);
+                i++;
+            } catch (Exception ex) when (file != null) {
+                Clear(item);
+                _items.RemoveAt(i);
+                failure = ex;
+            }
+            //Outside the try, so that an exception from the caller's callback is not taken for a bad file
+            if (failure != null) {
+                file?.Report(failure);
+            }
+        }
+    }
+
+
+    /// <summary>Refuses a named input in which nothing at all is recognised, as the caller named it and it cannot be read.</summary>
     /// <remarks>
     /// Call this once what was asked for is known to be there, since <see cref="CreateNotFoundException"/> says more when
     /// it is not. Call it before reporting any other mistake, which the input may be the cause of.
@@ -71,7 +95,8 @@ internal sealed class LoaderContents : IDisposable
     /// <exception cref="CryptographicException">An input holds neither a PEM block nor binary data of a known kind.</exception>
     internal void ThrowIfAnyUnrecognised()
     {
-        var unrecognised = _items.Find(item => item.Contents.All(x => x is { Kind: ContentKind.Unknown, Label: null }));
+        var unrecognised = _items.Find(item => item.Input is not DiscoveredFileInput
+            && item.Contents.All(x => x is { Kind: ContentKind.Unknown, Label: null }));
         if (unrecognised != null) {
             throw new CryptographicException($"Could not read {unrecognised.Input.Name}, which holds {DescribeContents(unrecognised)}.");
         }
@@ -83,7 +108,8 @@ internal sealed class LoaderContents : IDisposable
     internal CryptographicException CreateNotFoundException(string wanted)
     {
         var inputs = _items.Select(x => $"{x.Input.Name} holds {DescribeContents(x)}");
-        return new($"Expected {wanted}, but {string.Join(", ", inputs)}.");
+        //Empty where the only sources are directories with no file that can be read
+        return new($"Expected {wanted}, but {(_items.Count == 0 ? "nothing was read" : string.Join(", ", inputs))}.");
     }
 
 
@@ -109,7 +135,13 @@ internal sealed class LoaderContents : IDisposable
 
     public void Dispose()
     {
-        foreach (var content in _items.SelectMany(x => x.Contents)) {
+        _items.ForEach(Clear);
+    }
+
+
+    private static void Clear(InputContents item)
+    {
+        foreach (var content in item.Contents) {
             CryptographicOperations.ZeroMemory(content.Der);
         }
     }

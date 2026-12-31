@@ -6,7 +6,7 @@ namespace FluentCertificates;
 
 /// <summary>
 /// An immutable fluent API for loading certificates, keys, certificate signing requests and certificate
-/// revocation lists from files, PEM text and bytes, and for searching those, stores, directories, certificates you
+/// revocation lists from files, PEM text, bytes and directories, and for searching those, stores, certificates you
 /// already hold and custom sources.
 /// </summary>
 /// <remarks>
@@ -17,15 +17,21 @@ namespace FluentCertificates;
 /// </para>
 /// <para>
 /// <see cref="FindCertificates"/> searches every source. The load methods read only the inputs added with
-/// <c>AddFile</c>, <c>AddPem</c> and <c>AddData</c>, and not stores, directories, held certificates or custom
-/// sources.
+/// <c>AddFile</c>, <c>AddPem</c> and <c>AddData</c> and the files of the directories, and not stores, held
+/// certificates or custom sources.
 /// </para>
 /// <para>
-/// Every load method throws if there is an input in which nothing is recognised, even when the others hold what was
-/// asked for. An input that holds something recognised but not wanted is passed over.
+/// An input added with <c>AddFile</c>, <c>AddPem</c> or <c>AddData</c> is named, and must be readable. Every load
+/// method throws if there is a named input in which nothing is recognised, even when the others hold what was asked
+/// for. An input that holds something recognised but not wanted is passed over.
 /// </para>
 /// <para>
-/// A password belongs to the input it is given with, and is never printed.
+/// A file in a directory is skipped instead, and reported to the directory's
+/// <see cref="CertificateDirectorySource.OnLoadFailure"/>, when it cannot be read, holds nothing recognised, needs
+/// another password or holds a damaged block of the kind being loaded. A missing directory is reported too.
+/// </para>
+/// <para>
+/// A password belongs to the input or directory it is given with, and is never printed.
 /// </para>
 /// </remarks>
 public sealed partial record CertificateLoader
@@ -76,9 +82,24 @@ public sealed partial record CertificateLoader
     }
 
 
-    /// <summary>What the load methods read: the named sources, each once however often it was added.</summary>
-    private IReadOnlyList<LoaderInput> Inputs
-        => Sources.Distinct().OfType<INamedSource>().Select(x => x.CreateInput()).ToList();
+    /// <summary>
+    /// What the load methods read: the named sources and the files of the directories, in the order the sources were
+    /// added, each source once however often it was added. Directories are listed as this is read.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No named source and no directory was added.</exception>
+    private IReadOnlyList<LoaderInput> GetInputs()
+    {
+        var sources = Sources.Distinct().Where(x => x is INamedSource or CertificateDirectorySource).ToList();
+        if (sources.Count == 0) {
+            throw new InvalidOperationException(
+                "There is nothing to load. Add an input with AddFile, AddPem, AddData or AddDirectory first.");
+        }
+        return sources
+            .SelectMany(x => x is CertificateDirectorySource directory
+                ? directory.CreateInputs()
+                : [((INamedSource)x).CreateInput()])
+            .ToList();
+    }
 
 
     /// <summary>
