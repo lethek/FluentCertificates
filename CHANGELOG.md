@@ -26,7 +26,7 @@ release rather than record it as it happened.
 - **Breaking:** `CertificateFinder.AddDirectory` and `AddDirectories` take a `keyStorageFlags` parameter for the private keys of a directory, also available as `CertificateDirectorySource.KeyStorageFlags`, which is null unless set.
 - `CertificateFinder` reads every file by its content, whatever its extension or PEM labels.
 - `CertificateFinder` reads `.key`, `.p8`, `.csr` and `.crl` files.
-- **Breaking:** `CertificateFinder` skips and reports a file holding a damaged certificate or private key block, or an encrypted key it cannot open, in place of passing over the block.
+- **Breaking:** `CertificateFinder` skips and reports a file holding a damaged certificate or private key block, an encrypted key it cannot open or a private key the platform cannot import.
 - **Breaking:** `CertificateFinder` attaches a private key found in any file or directory to its certificate found in any file or directory.
 - **Breaking:** `CertificateBuilder.KeyStorageFlags` is nullable, and an explicit `DefaultKeySet` is applied in place of being ignored.
 - **Breaking:** `CertificateKey`, `KeyAlgorithm`, `KeyAlgorithmFamily`, `SignatureAlgorithm`, `CertificateSigningRequest`, `CertificateRevocationList`, `RevokedCertificate`, `CrlDistributionPoint` and `CrlCoverage` move to the `FluentCertificates.Common` package.

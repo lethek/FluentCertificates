@@ -150,8 +150,26 @@ public class CertificateLoaderCertificateSourceTests
         using var publicOnly = WithoutKey(cert);
         var loader = new CertificateLoader().AddCertificates(publicOnly).AddPem(ExportKeyPem(cert));
 
-        await Assert.That(() => loader.LoadCertificate()).ThrowsExactly<CryptographicException>()
-            .WithMessageContaining("does not belong to any certificate supplied");
+        await Assert.That(() => loader.LoadCertificate()).ThrowsExactly<CryptographicException>().WithMessage(
+            "The ECDsa private key in the PEM text belongs to CN=held, which came from a store, held certificates or a "
+            + "custom source. A key is attached only to a certificate from a file, PEM text or data.");
+    }
+
+
+    [Test]
+    public async Task LoadCertificate_WhenAHeldCopyHasItsKey_KeepsThatKey_AndAppliesNoFlagsToIt()
+    {
+        using var cert = CreateSelfSignedCertificate("held");
+        var pem = cert.ExportCertificatePem() + "\n" + ExportKeyPem(cert);
+
+        //An invalid combination, which would be refused if the flags were applied to any key
+        using var loaded = new CertificateLoader()
+            .SetKeyStorageFlags(X509KeyStorageFlags.EphemeralKeySet | X509KeyStorageFlags.PersistKeySet)
+            .AddCertificates(cert)
+            .AddPem(pem)
+            .LoadCertificate();
+
+        await Assert.That(loaded.CanSign()).IsTrue();
     }
 
 

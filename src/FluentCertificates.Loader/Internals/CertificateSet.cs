@@ -196,11 +196,19 @@ internal sealed class CertificateSet : IDisposable
 
     private void Match(InputKey key)
     {
-        if (!Assign(MatchableKey.Import(key))) {
-            throw new CryptographicException(
-                $"The {key.Describe()} does not belong to any certificate supplied: "
-                + $"{string.Join(", ", _certs.Select(x => x.Certificate.Subject))}.");
+        var matchable = MatchableKey.Import(key);
+        if (Assign(matchable)) {
+            return;
         }
+        //No file holds it, or Assign would have found it
+        if (_certs.Find(x => matchable.BelongsTo(x.Certificate)) is { } other) {
+            throw new CryptographicException(
+                $"The {key.Describe()} belongs to {other.Certificate.Subject}, which came from a store, held certificates "
+                + "or a custom source. A key is attached only to a certificate from a file, PEM text or data.");
+        }
+        throw new CryptographicException(
+            $"The {key.Describe()} does not belong to any certificate supplied: "
+            + $"{string.Join(", ", _certs.Select(x => x.Certificate.Subject))}.");
     }
 
 

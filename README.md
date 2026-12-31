@@ -1019,7 +1019,8 @@ using var exportable = new CertificateLoader()
 ```
 
 `SetKeyStorageFlags` applies to every certificate's private key, from a PFX or not. A directory can be given flags of
-its own, which apply to the keys it supplies. `EphemeralKeySet` keeps the key in memory. On other platforms the key stays
+its own, which apply to the keys it supplies. A store or held copy of a certificate that already has its private key is
+the one used, so neither a key from a file nor these flags apply to it. `EphemeralKeySet` keeps the key in memory. On other platforms the key stays
 in memory by default.
 
 ### Loading from a directory
@@ -1035,7 +1036,8 @@ using var server = new CertificateLoader()
 ```
 
 A file you name must be readable, but a file found in a directory is skipped when it cannot be read, holds nothing
-recognised, needs another password or holds a damaged block of the kind being loaded. The load carries on, and the file
+recognised, needs another password, holds a damaged block of the kind being loaded or holds a private key the platform
+cannot import. The load carries on, and the file
 is reported to the directory's `OnLoadFailure`. A private key in a directory that belongs to no certificate is passed
 over. The extensions read are those [listed for a search](#choosing-where-to-search), and `extensions` replaces them.
 
@@ -1165,7 +1167,8 @@ var query = loader.FindCertificates();
 until you enumerate it or call a method such as `First`. `loader.Sources` lists the sources in the order added.
 
 A file, PEM text and bytes must be readable, as they must for a load. A search throws what `LoadCertificates()` would
-when it reaches one that is missing, holds nothing recognised, needs a password or holds a damaged block.
+when it reaches one that is missing, holds nothing recognised, needs a password, holds a damaged block or holds a
+private key the platform cannot import.
 
 A search attaches a private key found in any file or directory to its certificate found in any file or directory, as a
 load does. No such key is attached to a certificate from a store, from `AddCertificates` or from a source of your own.
@@ -1187,7 +1190,8 @@ Every file is read by what it actually holds rather than by what its name or its
 a search reads the same certificate files as the load methods. PEM or DER, a single certificate,
 several, a PKCS#7 bundle or a PFX: every combination is read under any of those names, because all of them turn
 up under each in practice. Anything that is neither a certificate nor a private key is passed over. A damaged
-certificate or private key is not, so the whole file is skipped and reaches `OnLoadFailure`.
+certificate or private key is not, nor is a private key the platform cannot import, so the whole file is skipped and
+reaches `OnLoadFailure`.
 
 The name still decides one thing, which is whether a file holding no certificate reaches `OnLoadFailure`:
 

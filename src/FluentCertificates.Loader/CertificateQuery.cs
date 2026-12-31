@@ -24,7 +24,7 @@ public sealed record CertificateQuery : IEnumerable<CertificateFinderResult>
     internal CertificateQuery(ImmutableList<AbstractCertificateSource> sources, X509KeyStorageFlags? keyStorageFlags)
     {
         _sources = sources;
-        Filter = CertificateFilter.Empty.WithKeyStorageFlags(keyStorageFlags);
+        Filter = CertificateFilter.Empty.SetKeyStorageFlags(keyStorageFlags);
     }
 
 
@@ -160,7 +160,7 @@ public sealed record CertificateQuery : IEnumerable<CertificateFinderResult>
     public CertificateFinderResult? LastOrDefault(Expression<Func<CertificateFinderResult, bool>> predicate)
     {
         using var keys = CreateSearchKeys();
-        var filter = Filter.Add(predicate).WithSearchKeys(keys);
+        var filter = Filter.Add(predicate).SetSearchKeys(keys);
 
         return _sources.Distinct()
             .Reverse()
@@ -300,7 +300,7 @@ public sealed record CertificateQuery : IEnumerable<CertificateFinderResult>
         CancellationToken cancellationToken = default)
     {
         using var keys = CreateSearchKeys();
-        var filter = Filter.Add(predicate).WithSearchKeys(keys);
+        var filter = Filter.Add(predicate).SetSearchKeys(keys);
 
         foreach (var source in _sources.Distinct().Reverse()) {
             var found = await source.FindLastAsync(filter, cancellationToken).ConfigureAwait(false);
@@ -382,7 +382,7 @@ public sealed record CertificateQuery : IEnumerable<CertificateFinderResult>
     public IEnumerator<CertificateFinderResult> GetEnumerator()
     {
         using var keys = CreateSearchKeys();
-        var filter = Filter.WithSearchKeys(keys);
+        var filter = Filter.SetSearchKeys(keys);
         foreach (var result in _sources.Distinct().SelectMany(source => source.Find(filter))) {
             yield return result;
         }
@@ -407,7 +407,7 @@ public sealed record CertificateQuery : IEnumerable<CertificateFinderResult>
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         using var keys = CreateSearchKeys();
-        var filter = Filter.WithSearchKeys(keys);
+        var filter = Filter.SetSearchKeys(keys);
         foreach (var source in _sources.Distinct()) {
             await foreach (var result in source.FindAsync(filter, cancellationToken).ConfigureAwait(false)) {
                 yield return result;

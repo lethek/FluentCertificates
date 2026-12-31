@@ -12,7 +12,8 @@ public sealed partial record CertificateLoader
     /// <para>
     /// The flags apply to every key attached to a certificate from a file, PEM text, data or a directory, whether it
     /// came from a PFX or not. A directory's <see cref="CertificateDirectorySource.KeyStorageFlags"/>, where set, apply in place of
-    /// these to the keys it supplies. They do not affect
+    /// these to the keys it supplies. A store or held copy of a certificate that already has its private key is the one
+    /// used, so neither these flags nor a key from a file apply to it. They do not affect
     /// <see cref="LoadKey(KeyAlgorithmFamily?)"/> and <see cref="LoadPrivateKey(KeyAlgorithmFamily?)"/>, whose keys
     /// never enter a key store.
     /// </para>

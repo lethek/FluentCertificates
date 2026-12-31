@@ -72,7 +72,7 @@ public sealed class CertificateFilter
     internal X509KeyStorageFlags? KeyStorageFlags { get; }
 
 
-    internal CertificateFilter WithKeyStorageFlags(X509KeyStorageFlags? flags)
+    internal CertificateFilter SetKeyStorageFlags(X509KeyStorageFlags? flags)
         => flags == KeyStorageFlags ? this : new(_predicates, flags, SearchKeys);
 
 
@@ -80,7 +80,7 @@ public sealed class CertificateFilter
     internal SearchKeys? SearchKeys { get; }
 
 
-    internal CertificateFilter WithSearchKeys(SearchKeys keys)
+    internal CertificateFilter SetSearchKeys(SearchKeys keys)
         => new(_predicates, KeyStorageFlags, keys);
 
 
