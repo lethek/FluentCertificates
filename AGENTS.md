@@ -8,6 +8,12 @@ projects.
 
 All code uses the root namespace `FluentCertificates` regardless of which package it is in.
 
+`Extensions` holds extension methods and the builders they return. Types shared between packages go in
+`Common`.
+
+A task starts from a root type the caller can construct, such as `CertificateBuilder`. Extension methods act
+on an object the caller already holds. Do not add new static loaders or factories.
+
 ### Breaking changes
 
 The API is pre-1.0 and breaking changes are expected between minor versions. They are free, and that a
@@ -142,9 +148,8 @@ to the config.
 - Builders are immutable records with init-only properties and immutable collections. Methods return a
   new instance.
 - Several projects expose internals via `InternalsVisibleTo` to test projects and LINQPad. Internals in
-  `Common` are also visible to `Builder`, `Extensions` and `Finder`, and internals in `Extensions` to
-  `Builder`, so a member made internal there is reachable from other published packages. Check the
-  `.csproj` before making a member internal.
+  `Common` are also visible to `Builder`, `Extensions` and `Finder`, so a member made internal there is
+  reachable from other published packages. Check the `.csproj` before making a member internal.
 - **BouncyCastle is not a dependency of any shipped package.** Nothing under `src/` references
   `Org.BouncyCastle`, and nothing should. Some test projects use it as a tool and take their own
   package reference.

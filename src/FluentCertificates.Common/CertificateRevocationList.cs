@@ -147,7 +147,7 @@ public sealed class CertificateRevocationList
     public bool VerifySignature(X509Certificate2 issuer)
     {
         ArgumentNullException.ThrowIfNull(issuer);
-        return X509Certificate2Extensions.VerifySignature(_signatureAlgorithm,_toBeSigned.Span, _signature.Span, issuer);
+        return SignatureVerifier.VerifySignature(_signatureAlgorithm,_toBeSigned.Span, _signature.Span, issuer);
     }
 
 

@@ -24,6 +24,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="LINQPadQuery" />
     <InternalsVisibleTo Include="FluentCertificates.Builder" />
     <InternalsVisibleTo Include="FluentCertificates.Builder.Tests" />
     <InternalsVisibleTo Include="FluentCertificates.Extensions" />
@@ -34,11 +35,13 @@
   <Choose>
     <When Condition="'$(TargetFramework)' == 'net8.0'">
       <ItemGroup>
+        <PackageReference Include="System.Collections.Immutable" Version="8.0.0" />
         <PackageReference Include="System.Security.Cryptography.Pkcs" Version="8.0.2" />
       </ItemGroup>
     </When>
     <Otherwise>
       <ItemGroup>
+        <PackageReference Include="System.Collections.Immutable" Version="10.0.15" />
         <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
       </ItemGroup>
     </Otherwise>
