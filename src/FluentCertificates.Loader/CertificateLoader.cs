@@ -6,7 +6,8 @@ using FluentCertificates.Internals;
 namespace FluentCertificates;
 
 /// <summary>
-/// An immutable fluent API for loading keys from files, PEM text and bytes.
+/// An immutable fluent API for loading keys, certificate signing requests and certificate revocation lists
+/// from files, PEM text and bytes.
 /// </summary>
 /// <remarks>
 /// <para>

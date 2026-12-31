@@ -45,17 +45,11 @@ public record CertificateSigningRequest
 
 
     /// <summary>Parses a DER-encoded PKCS#10 certificate signing request.</summary>
-    /// <remarks>
-    /// The signature is verified unless <see cref="CertificateRequestLoadOptions.SkipSignatureValidation"/>
-    /// is passed, and requested extensions are discarded unless
-    /// <see cref="CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions"/> is. Treat any that are
-    /// loaded as untrusted input.
-    /// </remarks>
-    /// <param name="der">The DER-encoded CSR, spanning one CSR and nothing else.</param>
+    /// <param name="der">The DER-encoded CSR, spanning one CSR and nothing else. It is copied.</param>
     /// <param name="options">Options controlling what is loaded and what is verified.</param>
     /// <returns>A CSR with a <see langword="null"/> <see cref="SignatureGenerator"/>.</returns>
     /// <exception cref="CryptographicException">The data is not a well-formed CSR, or its signature does not verify.</exception>
-    public static CertificateSigningRequest Load(ReadOnlySpan<byte> der, CertificateRequestLoadOptions options = CertificateRequestLoadOptions.Default)
+    internal static CertificateSigningRequest Load(ReadOnlySpan<byte> der, CertificateRequestLoadOptions options)
     {
         var rawData = der.ToArray();
         var algorithm = TryReadSignatureAlgorithm(rawData);
@@ -89,27 +83,6 @@ public record CertificateSigningRequest
         } catch (NotSupportedException) {
             return null;
         }
-    }
-
-
-    /// <summary>Parses the first <c>CERTIFICATE REQUEST</c> PEM block in the text, ignoring everything else.</summary>
-    /// <inheritdoc cref="Load" path="/remarks"/>
-    /// <param name="pem">The PEM-encoded text to search.</param>
-    /// <param name="options">Options controlling what is loaded and what is verified.</param>
-    /// <returns>A CSR with a <see langword="null"/> <see cref="SignatureGenerator"/>.</returns>
-    /// <exception cref="ArgumentException">No <c>CERTIFICATE REQUEST</c> PEM block was found.</exception>
-    /// <exception cref="CryptographicException">The data is not a well-formed CSR, or its signature does not verify.</exception>
-    public static CertificateSigningRequest LoadPem(ReadOnlySpan<char> pem, CertificateRequestLoadOptions options = CertificateRequestLoadOptions.Default)
-    {
-        var remaining = pem;
-        while (PemEncoding.TryFind(remaining, out var fields)) {
-            if (remaining[fields.Label].SequenceEqual(PemLabel)) {
-                return Load(PemTools.DecodeBlock(remaining, fields), options);
-            }
-            remaining = remaining[fields.Location.End..];
-        }
-
-        throw new ArgumentException($"No {PemLabel} PEM block was found.", nameof(pem));
     }
 
 

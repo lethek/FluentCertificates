@@ -255,7 +255,7 @@ public record X509CrlBuilder
             : throw new ArgumentOutOfRangeException(nameof(baseCrlNumber), "A CRL number cannot be negative");
 
     /// <summary>Makes the CRL a delta CRL of a full CRL.</summary>
-    /// <param name="baseCrl">The last complete CRL.</param>
+    /// <param name="baseCrl">The last complete CRL, which <c>CertificateLoader</c> can load if it was published earlier.</param>
     /// <returns>A new instance of <see cref="X509CrlBuilder"/> that builds a delta CRL.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="baseCrl"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="baseCrl"/> has no CRL number, is itself a delta CRL, or has a

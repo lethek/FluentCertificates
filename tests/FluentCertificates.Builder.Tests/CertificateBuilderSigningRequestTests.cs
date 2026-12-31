@@ -402,7 +402,7 @@ public class CertificateBuilderSigningRequestTests
         foreach (var extension in generated) {
             request.CertificateExtensions.Add(extension);
         }
-        var csr = CertificateSigningRequest.Load(request.CreateSigningRequest(), CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
+        var csr = new CertificateLoader().AddData(request.CreateSigningRequest()).LoadCertificateSigningRequest(CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
 
         var profileSetLast = new CertificateBuilder()
             .SetIssuer(ca)
@@ -481,7 +481,7 @@ public class CertificateBuilderSigningRequestTests
     {
         //Load discards requested extensions unless UnsafeLoadCertificateExtensions is passed, so a CA that
         //forgot that option honours nothing rather than silently honouring everything
-        var csr = CertificateSigningRequest.Load(BuildAmbitiousRequest("CN=Nothing To Accept").RawData);
+        var csr = new CertificateLoader().AddData(BuildAmbitiousRequest("CN=Nothing To Accept").RawData).LoadCertificateSigningRequest();
         var consulted = false;
 
         using var ca = BuildCa();
@@ -961,7 +961,7 @@ public class CertificateBuilderSigningRequestTests
         //across to the certificate exactly as it arrived
         using var keys = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var request = new CertificateRequest(MultiValuedSubject(), keys, HashAlgorithmName.SHA256);
-        var csr = CertificateSigningRequest.Load(request.CreateSigningRequest());
+        var csr = new CertificateLoader().AddData(request.CreateSigningRequest()).LoadCertificateSigningRequest();
 
         using var ca = BuildCa();
         using var issued = new CertificateBuilder()
@@ -1094,7 +1094,7 @@ public class CertificateBuilderSigningRequestTests
 
 
     private static CertificateSigningRequest LoadWithExtensions(CertificateSigningRequest csr)
-        => CertificateSigningRequest.Load(csr.RawData, CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
+        => new CertificateLoader().AddData(csr.RawData).LoadCertificateSigningRequest(CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
 
 
     private static X509Certificate2 BuildCa()

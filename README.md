@@ -17,7 +17,7 @@ This project is published in several NuGet packages:
 * [FluentCertificates.Builder](https://www.nuget.org/packages/FluentCertificates.Builder): Provides `CertificateBuilder` for building certificates, plus `X509CrlBuilder` and `X500NameBuilder`. [Examples below](#certificatebuilder-examples)
 * [FluentCertificates.Extensions](https://www.nuget.org/packages/FluentCertificates.Extensions): Provides extension methods for .NET's certificate, chain and key types, including `Export()` and `BuildChain()`. [Examples below](#exporting-certificates)
 * [FluentCertificates.Finder](https://www.nuget.org/packages/FluentCertificates.Finder): Provides `CertificateFinder` for finding certificates across X509Stores, directories, certificates you already hold, and sources of your own. [Examples below](#certificatefinder-examples)
-* [FluentCertificates.Loader](https://www.nuget.org/packages/FluentCertificates.Loader): Provides `CertificateLoader` for loading keys from files, PEM text and bytes. [Examples below](#certificateloader-examples)
+* [FluentCertificates.Loader](https://www.nuget.org/packages/FluentCertificates.Loader): Provides `CertificateLoader` for loading keys, certificate signing requests and certificate revocation lists from files, PEM text and bytes. [Examples below](#certificateloader-examples)
 
 Documentation is incomplete. More examples can be found in the project's [unit tests](https://github.com/lethek/FluentCertificates/tree/main/tests).
 
@@ -73,7 +73,7 @@ many requests. The requester keeps the private key, so the certificate comes bac
 
 ```csharp
 //Note: the 'issuer' certificate used must have a private-key attached in order to sign the new certificate
-var csr = CertificateSigningRequest.LoadPem(File.ReadAllText("csr.pem"));
+var csr = new CertificateLoader().AddFile("csr.pem").LoadCertificateSigningRequest();
 
 using var issued = new CertificateBuilder()
     .SetUsage(CertificateUsage.Server)
@@ -90,9 +90,9 @@ some of it, pass a predicate deciding one extension at a time:
 
 ```csharp
 //Requested extensions are only readable at all when you ask for them at parse time
-var csr = CertificateSigningRequest.LoadPem(
-    File.ReadAllText("csr.pem"),
-    CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
+var csr = new CertificateLoader()
+    .AddFile("csr.pem")
+    .LoadCertificateSigningRequest(CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
 
 using var issued = new CertificateBuilder()
     .SetUsage(CertificateUsage.Server)
@@ -115,7 +115,7 @@ builder that call returns, so issue each
 further request from your configured builder rather than from the result of the previous one, or the next
 requester inherits the last one's extensions.
 
-`LoadPem` and `Load` verify the request's signature, which is how a PKCS#10 request proves the requester
+`LoadCertificateSigningRequest` verifies the request's signature, which is how a PKCS#10 request proves the requester
 holds the private key. Passing `CertificateRequestLoadOptions.SkipSignatureValidation` gives that up.
 
 ### Build a self-signed web server certificate
@@ -789,10 +789,10 @@ Client support is uneven. Windows and .NET on Linux honour a scope and treat a C
 unusable. Windows uses delta CRLs; .NET on Linux never fetches them. Neither honours indirect CRLs. Browsers
 do not read CRLs named in certificates. Reason partitioning is not supported.
 
-`CertificateRevocationList.Load` and `LoadPem` read any CRL, not only ones built here:
+`CertificateLoader` reads any CRL, not only ones built here:
 
 ```csharp
-var crl = CertificateRevocationList.LoadPem(File.ReadAllText("ca.crl.pem"));
+var crl = new CertificateLoader().AddFile("ca.crl.pem").LoadCertificateRevocationList();
 bool genuine = crl.VerifySignature(ca);
 foreach (var revoked in crl.RevokedCertificates) { /* serial, date, reason, invalidity date */ }
 ```
@@ -1296,8 +1296,21 @@ using var postQuantum = loader.LoadKey(KeyAlgorithmFamily.MLDsa);
 
 Elliptic-curve keys are read as ECDSA unless you ask for `KeyAlgorithmFamily.ECDiffieHellman`.
 
+### Load a CSR or CRL
+
+```csharp
+var csr = new CertificateLoader().AddFile("csr.pem").LoadCertificateSigningRequest();
+var crl = new CertificateLoader().AddFile("ca.crl").LoadCertificateRevocationList();
+```
+
+Each expects exactly one, as PEM or DER, and passes over anything else the inputs hold. A CSR's signature is verified
+and the extensions it requests are discarded, unless you pass `CertificateRequestLoadOptions` that say otherwise. A
+CRL's signature is not checked until you call `VerifySignature`.
+
+### Errors
+
 A failed load throws `CryptographicException`, naming the input and what it holds, such as "Expected a key, but
-fullchain.pem holds a certificate". A missing password and a wrong one give different messages. A key that the
+fullchain.pem holds a certificate". A missing password and a wrong one give different messages. A key or CSR that the
 platform or library cannot handle throws `NotSupportedException`, and a file that cannot be read throws as it would
 from .NET.
 
