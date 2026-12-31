@@ -15,14 +15,16 @@ public sealed partial record CertificateLoader
     /// <see cref="CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions"/> is. Treat any that are
     /// loaded as untrusted input.
     /// </para>
-    /// <para>Certificates, keys and anything else that is not a signing request are passed over.</para>
+    /// <para>
+    /// Certificates, keys and anything else that is not a signing request are passed over, but a signing request that
+    /// cannot be read is not.
+    /// </para>
     /// </remarks>
     /// <param name="options">Options controlling what is loaded and what is verified.</param>
     /// <returns>A CSR with a <see langword="null"/> <see cref="CertificateSigningRequest.SignatureGenerator"/>.</returns>
     /// <exception cref="InvalidOperationException">No input was added.</exception>
     /// <exception cref="CryptographicException">
-    /// There is no signing request, there are several, or the one there is not well-formed or has a signature that
-    /// does not verify.
+    /// There is no signing request, there are several, something cannot be read, or the signature does not verify.
     /// </exception>
     /// <exception cref="NotSupportedException">This platform or target framework cannot handle the request.</exception>
     /// <exception cref="IOException">A file cannot be read.</exception>
@@ -36,11 +38,12 @@ public sealed partial record CertificateLoader
     /// <summary>Loads the one certificate revocation list the inputs hold.</summary>
     /// <remarks>
     /// The signature is not checked. Call <see cref="CertificateRevocationList.VerifySignature"/> with the issuer's
-    /// certificate to do that. Certificates, keys and anything else that is not a CRL are passed over.
+    /// certificate to do that. Certificates, keys and anything else that is not a CRL are passed over, but a CRL that
+    /// cannot be read is not.
     /// </remarks>
     /// <returns>The CRL.</returns>
     /// <exception cref="InvalidOperationException">No input was added.</exception>
-    /// <exception cref="CryptographicException">There is no CRL, there are several, or the one there is not well-formed.</exception>
+    /// <exception cref="CryptographicException">There is no CRL, there are several, or something cannot be read.</exception>
     /// <exception cref="IOException">A file cannot be read.</exception>
     public CertificateRevocationList LoadCertificateRevocationList()
     {
@@ -94,7 +97,7 @@ public sealed partial record CertificateLoader
     /// <param name="contents">What the inputs hold.</param>
     /// <param name="kind">The kind to read.</param>
     /// <param name="what">What errors call that kind, with no article.</param>
-    /// <param name="labels">The PEM labels that kind goes by. A block using one that is not recognised is an error, not something to pass over.</param>
+    /// <param name="labels">The PEM labels that kind goes by. A block using one that is damaged or not recognised is an error, not something to pass over.</param>
     /// <param name="read">Reads the structure. Its argument is cleared afterwards, so the result must hold a copy.</param>
     private static T ReadOne<T>(LoaderContents contents, ContentKind kind, string what, string[] labels, Func<byte[], T> read)
     {
@@ -103,17 +106,20 @@ public sealed partial record CertificateLoader
             foreach (var content in item.Contents) {
                 if (content.Kind == kind) {
                     found.Add((item.Input, content.Der));
-                } else if (content.Kind == ContentKind.Unknown && labels.Contains(content.Label)) {
-                    throw new CryptographicException($"The {content.Label} block in {item.Input.Name} is not in a format that can be read.");
+                } else if (content.Kind is ContentKind.Unknown or ContentKind.DamagedBlock && labels.Contains(content.Label)) {
+                    throw item.Input.CreateUnreadableBlockException(content);
                 }
             }
         }
 
+        if (found.Count == 0) {
+            throw contents.CreateNotFoundException($"a {what}");
+        }
+        contents.ThrowIfAnyUnrecognised();
+
         switch (found) {
-            case []:
-                throw contents.CreateNotFoundException($"a {what}");
             case [var (input, der)]:
-                return input.Explain(what, () => read(der));
+                return input.RunAndNameFailure(what, () => read(der));
             default:
                 var counts = found.GroupBy(x => x.Input).Select(x => $"{x.Count()} in {x.Key.Name}");
                 throw new CryptographicException($"Expected one {what}, but found several: {string.Join(", ", counts)}.");

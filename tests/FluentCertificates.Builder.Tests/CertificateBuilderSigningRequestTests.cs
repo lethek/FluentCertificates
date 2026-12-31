@@ -479,7 +479,7 @@ public class CertificateBuilderSigningRequestTests
     [Test]
     public async Task UseCertificateSigningRequest_WithAccept_OnARequestParsedWithoutExtensions_NeverConsultsAccept()
     {
-        //Load discards requested extensions unless UnsafeLoadCertificateExtensions is passed, so a CA that
+        //The loader discards requested extensions unless UnsafeLoadCertificateExtensions is passed, so a CA that
         //forgot that option honours nothing rather than silently honouring everything
         var csr = new CertificateLoader().AddData(BuildAmbitiousRequest("CN=Nothing To Accept").RawData).LoadCertificateSigningRequest();
         var consulted = false;

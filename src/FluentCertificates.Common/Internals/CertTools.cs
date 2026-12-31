@@ -1,4 +1,5 @@
 ﻿using System.Security.Cryptography;
+using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
 
 namespace FluentCertificates.Internals;
@@ -61,6 +62,15 @@ internal static class CertTools
 #else
         => new X509Certificate2(path, password, keyStorageFlags);
 #endif
+
+
+    /// <summary>Reads the certificates out of a DER-encoded PKCS#7 bundle.</summary>
+    internal static X509Certificate2Collection LoadPkcs7Collection(ReadOnlySpan<byte> data)
+    {
+        var cms = new SignedCms();
+        cms.Decode(data);
+        return cms.Certificates;
+    }
 
 
     /// <summary>Reloads a certificate and its private key through PKCS#12, which is what applies key storage flags.</summary>

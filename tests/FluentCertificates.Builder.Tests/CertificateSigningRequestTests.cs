@@ -286,18 +286,15 @@ public class CertificateSigningRequestTests
 
 
     [Test]
-    public async Task Load_FromPem_PassesOverABlockWhoseBodyIsNotBase64()
+    public async Task Load_FromPem_RefusesABlockWhoseBodyIsNotBase64()
     {
-        //PemEncoding does not recognise such a block as PEM at all, so it is not one of several requests
-        var csr = BuildEcdsaRequest("CN=After The Garbage");
-        var pem = "-----BEGIN CERTIFICATE REQUEST-----\n!!!!\n-----END CERTIFICATE REQUEST-----\n" + csr.ToPemString();
+        const string garbage = "-----BEGIN CERTIFICATE REQUEST-----\n!!!!\n-----END CERTIFICATE REQUEST-----";
+        var good = BuildEcdsaRequest("CN=After The Garbage").ToPemString();
 
-        var parsed = new CertificateLoader().AddPem(pem).LoadCertificateSigningRequest();
-
-        await Assert.That(parsed.RawData).IsEquivalentTo(csr.RawData, CollectionOrdering.Matching);
-        await Assert
-            .That(() => new CertificateLoader().AddPem("-----BEGIN CERTIFICATE REQUEST-----\n!!!!\n-----END CERTIFICATE REQUEST-----").LoadCertificateSigningRequest())
-            .Throws<CryptographicException>();
+        foreach (var pem in new[] { garbage, garbage + "\n" + good }) {
+            await Assert.That(() => new CertificateLoader().AddPem(pem).LoadCertificateSigningRequest()).ThrowsExactly<CryptographicException>()
+                .WithMessage("The CERTIFICATE REQUEST block in the PEM text is damaged.");
+        }
     }
 
 

@@ -38,7 +38,8 @@ public sealed partial record CertificateLoader
     /// <para>
     /// A private key selects the certificate it belongs to, even when that certificate is not the leaf. A CA with its
     /// private key is therefore returned ahead of a leaf without one. With no private key, the leaf is chosen, meaning
-    /// the certificate that issued none of the others. A certificate supplied twice counts once.
+    /// the certificate that issued none of the others. Issuers are recognised by name, and signatures are not checked.
+    /// A certificate supplied twice counts once.
     /// </para>
     /// <para>
     /// Certificates and private keys may be in the same input or separate ones, in any order. Public keys and anything
@@ -151,8 +152,8 @@ public sealed partial record CertificateLoader
 
     private X509Certificate2 SelectCertificate(LoaderContents contents, bool mustHavePrivateKey)
     {
-        using var certs = CertificateSet.Read(contents, KeyStorageFlags);
-        return certs.TakeOne(mustHavePrivateKey);
+        using var certs = CertificateSet.Read(contents, KeyStorageFlags, mustHavePrivateKey);
+        return certs.TakeOne();
     }
 
 

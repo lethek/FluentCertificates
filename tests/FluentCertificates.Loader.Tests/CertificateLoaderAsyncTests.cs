@@ -78,7 +78,7 @@ public class CertificateLoaderAsyncTests
 
     [Test]
     [MethodDataSource(nameof(GetLoads))]
-    public async Task LoadAsync_WhenItFails_GivesTheSynchronousErrorWhenAwaited(Load load)
+    public async Task LoadAsync_WhenItFails_GivesTheSynchronousErrorWhenAwaited(LoadMethodPair load)
     {
         var files = new MockFileSystem(new Dictionary<string, MockFileData> { ["notes.txt"] = new("Nothing to see here") });
         CertificateLoader[] loaders = [
@@ -101,7 +101,7 @@ public class CertificateLoaderAsyncTests
 
     [Test]
     [MethodDataSource(nameof(GetLoads))]
-    public async Task LoadAsync_WhenAlreadyCancelled_ThrowsWithoutReadingAnything(Load load)
+    public async Task LoadAsync_WhenAlreadyCancelled_ThrowsWithoutReadingAnything(LoadMethodPair load)
     {
         var files = new AsyncOnlyFileSystem { ["notes.txt"] = "Nothing to see here" };
         var cancelled = new CancellationToken(canceled: true);
@@ -116,7 +116,7 @@ public class CertificateLoaderAsyncTests
 
     [Test]
     [MethodDataSource(nameof(GetLoads))]
-    public async Task LoadAsync_WhenCancelledWhileAFileIsRead_StopsWaitingForIt(Load load)
+    public async Task LoadAsync_WhenCancelledWhileAFileIsRead_StopsWaitingForIt(LoadMethodPair load)
     {
         using var cancellation = new CancellationTokenSource();
         var files = new AsyncOnlyFileSystem {
@@ -155,7 +155,7 @@ public class CertificateLoaderAsyncTests
     }
 
 
-    public static IEnumerable<Func<Load>> GetLoads()
+    public static IEnumerable<Func<LoadMethodPair>> GetLoads()
     {
         yield return () => new("LoadCertificate", x => x.LoadCertificate(), async (x, token) => await x.LoadCertificateAsync(token));
         yield return () => new("LoadCertificateWithPrivateKey", x => x.LoadCertificateWithPrivateKey(), async (x, token) => await x.LoadCertificateWithPrivateKeyAsync(token));
@@ -169,13 +169,6 @@ public class CertificateLoaderAsyncTests
 
     private static X509Certificate2 CreateCa()
         => new CertificateBuilder().SetUsage(CertificateUsage.CA).SetSubject(x => x.SetCommonName("Example CA")).Create();
-
-
-    /// <summary>A load method and its asynchronous version.</summary>
-    public sealed record Load(string Name, Action<CertificateLoader> Run, Func<CertificateLoader, CancellationToken, Task> RunAsync)
-    {
-        public override string ToString() => Name;
-    }
 
 
     /// <summary>

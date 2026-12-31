@@ -1343,9 +1343,11 @@ var csr = new CertificateLoader().AddFile("csr.pem").LoadCertificateSigningReque
 var crl = new CertificateLoader().AddFile("ca.crl").LoadCertificateRevocationList();
 ```
 
-Each expects exactly one, as PEM or DER, and passes over anything else the inputs hold. A CSR's signature is verified
-and the extensions it requests are discarded, unless you pass `CertificateRequestLoadOptions` that say otherwise. A
-CRL's signature is not checked until you call `VerifySignature`.
+Each expects exactly one, as PEM or DER, and passes over other kinds of content. A damaged block of the kind you asked
+for throws, even beside a good one.
+
+A CSR's signature is verified and the extensions it requests are discarded, unless you pass
+`CertificateRequestLoadOptions` that say otherwise. A CRL's signature is not checked until you call `VerifySignature`.
 
 ### Load asynchronously
 
@@ -1365,6 +1367,18 @@ A failed load throws `CryptographicException`, naming the input and what it hold
 fullchain.pem holds a certificate". A missing password and a wrong one give different messages. A key or CSR that the
 platform or library cannot handle throws `NotSupportedException`, and a file that cannot be read throws as it would
 from .NET.
+
+An input in which nothing is recognised, such as an empty file, a truncated DER file or a PuTTY key, always throws, even
+when the other inputs hold what you asked for.
+
+Some private keys have to be converted first, and the error says how:
+
+- PEM keys encrypted in OpenSSL's old format.
+- PKCS#8 keys encrypted with a scheme .NET does not support, such as scrypt.
+- DSA keys in the traditional format.
+- RSA and ECDSA keys in OpenSSH's format.
+
+Ed25519 keys cannot be loaded in any format.
 
 ---
 

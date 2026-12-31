@@ -25,7 +25,7 @@ public sealed partial record CertificateLoader
     /// <returns>A new key, owned by the caller.</returns>
     /// <exception cref="InvalidOperationException">No input was added.</exception>
     /// <exception cref="CryptographicException">
-    /// There is no such key, there are several that do not belong together, one cannot be read, or a password is
+    /// There is no such key, there are several that do not belong together, something cannot be read, or a password is
     /// missing or wrong.
     /// </exception>
     /// <exception cref="NotSupportedException">
@@ -92,11 +92,14 @@ public sealed partial record CertificateLoader
             }
 
             var matches = keys.Where(x => family is null || KeyImporter.IsOfFamily(x.Candidate, family.Value)).ToList();
-            if (!matches.Exists(x => x.Candidate.IsPrivate || !mustBePrivate)) {
-                var wanted = mustBePrivate ? "a private key" : "a key";
-                throw family is null || keys.Count == 0
-                    ? contents.CreateNotFoundException(wanted)
-                    : new CryptographicException($"Expected {wanted} of the {family} family, but found only: {JoinKeys(keys)}.");
+            var found = matches.Exists(x => x.Candidate.IsPrivate || !mustBePrivate);
+            var wanted = mustBePrivate ? "a private key" : "a key";
+            if (!found && (family is null || keys.Count == 0)) {
+                throw contents.CreateNotFoundException(wanted);
+            }
+            contents.ThrowIfAnyUnrecognised();
+            if (!found) {
+                throw new CryptographicException($"Expected {wanted} of the {family} family, but found only: {JoinKeys(keys)}.");
             }
             return ImportOne(matches, family);
 

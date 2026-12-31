@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
 
 namespace FluentCertificates.Internals;
@@ -13,25 +12,23 @@ internal sealed class CertificateSet : IDisposable
 
     private readonly List<InputCertificate> _certs = [];
     private readonly List<InputKey> _keys = [];
-    private readonly LoaderContents _contents;
     private readonly X509KeyStorageFlags? _flags;
 
 
-    private CertificateSet(LoaderContents contents, X509KeyStorageFlags? flags)
-    {
-        _contents = contents;
-        _flags = flags;
-    }
+    private CertificateSet(X509KeyStorageFlags? flags)
+        => _flags = flags;
 
 
     /// <param name="contents">What the inputs hold. It must outlive the returned set.</param>
     /// <param name="flags">How to store private keys, or <see langword="null"/> for the platform's default.</param>
+    /// <param name="mustHavePrivateKey">Whether to throw if there is no private key.</param>
     /// <exception cref="CryptographicException">
-    /// There is no certificate, a private key belongs to none, or something cannot be read.
+    /// There is no certificate, there is no private key and there must be, a private key belongs to none, or something
+    /// cannot be read.
     /// </exception>
-    internal static CertificateSet Read(LoaderContents contents, X509KeyStorageFlags? flags)
+    internal static CertificateSet Read(LoaderContents contents, X509KeyStorageFlags? flags, bool mustHavePrivateKey = false)
     {
-        var set = new CertificateSet(contents, flags);
+        var set = new CertificateSet(flags);
         try {
             //Keys first, as reading them tells a missing password from a wrong one
             foreach (var item in contents.Items) {
@@ -43,6 +40,10 @@ internal sealed class CertificateSet : IDisposable
             if (set._certs.Count == 0) {
                 throw contents.CreateNotFoundException("a certificate");
             }
+            if (mustHavePrivateKey && !set._keys.Exists(x => x.Candidate.IsPrivate)) {
+                throw contents.CreateNotFoundException("a private key");
+            }
+            contents.ThrowIfAnyUnrecognised();
             foreach (var key in set._keys.Where(x => x.Candidate.IsPrivate)) {
                 set.Match(key);
             }
@@ -55,14 +56,11 @@ internal sealed class CertificateSet : IDisposable
 
 
     /// <summary>Hands over the certificate a private key belongs to or, with no private key, the leaf.</summary>
-    /// <exception cref="CryptographicException">There is no private key and there must be, or several certificates qualify.</exception>
-    internal X509Certificate2 TakeOne(bool mustHavePrivateKey)
+    /// <exception cref="CryptographicException">Several certificates qualify.</exception>
+    internal X509Certificate2 TakeOne()
     {
         var candidates = _certs.FindAll(x => x.Key != null);
         if (candidates.Count == 0) {
-            if (mustHavePrivateKey) {
-                throw _contents.CreateNotFoundException("a private key");
-            }
             candidates = GetLeaves(FindIssuers());
         }
         if (candidates.Count != 1) {
@@ -103,9 +101,9 @@ internal sealed class CertificateSet : IDisposable
             }
             var der = content.Der;
             X509Certificate2Collection found = content.Kind switch {
-                ContentKind.Certificate => [input.Explain("certificate", () => CertTools.LoadCertificate(der))],
-                ContentKind.CertificateBundle => input.Explain("PKCS#7 bundle", () => ReadBundle(der)),
-                ContentKind.Pkcs12 => input.Explain("PFX", () => CertTools.LoadPkcs12Collection(
+                ContentKind.Certificate => [input.RunAndNameFailure("certificate", () => CertTools.LoadCertificate(der))],
+                ContentKind.CertificateBundle => input.RunAndNameFailure("PKCS#7 bundle", () => CertTools.LoadPkcs7Collection(der)),
+                ContentKind.Pkcs12 => input.RunAndNameFailure("PFX", () => CertTools.LoadPkcs12Collection(
                     der, input.Password, _flags ?? X509KeyStorageFlags.DefaultKeySet)),
                 _ => []
             };
@@ -113,14 +111,6 @@ internal sealed class CertificateSet : IDisposable
                 Add(cert);
             }
         }
-    }
-
-
-    private static X509Certificate2Collection ReadBundle(byte[] der)
-    {
-        var cms = new SignedCms();
-        cms.Decode(der);
-        return cms.Certificates;
     }
 
 
@@ -158,7 +148,7 @@ internal sealed class CertificateSet : IDisposable
         }
         var bare = item.Certificate;
         using var imported = key.Import(GetKeyFamily(key, bare));
-        item.Certificate = key.Input.Explain("private key", () => Store(imported.CopyToCertificate(bare)));
+        item.Certificate = key.Input.RunAndNameFailure("private key", () => Store(imported.CopyToCertificate(bare)));
         bare.Dispose();
     }
 

@@ -2,7 +2,6 @@
 using System.IO.Abstractions;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
-using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 
@@ -260,7 +259,7 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
             return;
         }
         if (content.Kind == ContentKind.CertificateBundle) {
-            certs.AddRange(DecodePkcs7(content.Der));
+            certs.AddRange(CertTools.LoadPkcs7Collection(content.Der));
         } else if (content.Kind == ContentKind.Pkcs12) {
             certs.AddRange(LoadPkcs12(content.Der));
         } else if (content.Label == "CERTIFICATE" || IsBinary(content)) {
@@ -276,15 +275,6 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
 
     private X509Certificate2Collection LoadPkcs12(byte[] data)
         => CertTools.LoadPkcs12Collection(data, Password, KeyStorageFlags);
-
-
-    /// <summary>Reads the certificates out of a DER-encoded PKCS#7 bundle.</summary>
-    private static X509Certificate2Collection DecodePkcs7(byte[] der)
-    {
-        var cms = new SignedCms();
-        cms.Decode(der);
-        return cms.Certificates;
-    }
 
 
     /// <summary>

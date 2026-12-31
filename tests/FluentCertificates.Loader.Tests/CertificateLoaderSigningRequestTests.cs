@@ -94,9 +94,9 @@ public class CertificateLoaderSigningRequestTests
             pem.Replace("END CERTIFICATE REQUEST", "END CERTIFICATE")
         ];
 
-        foreach (var text in damaged) {
+        foreach (var text in damaged.SelectMany(x => new[] { x, x + "\n" + pem, pem + "\n" + x })) {
             await Assert.That(() => new CertificateLoader().AddPem(text).LoadCertificateSigningRequest()).ThrowsExactly<CryptographicException>()
-                .WithMessage("Expected a certificate signing request, but the PEM text holds a damaged CERTIFICATE REQUEST block.");
+                .WithMessage("The CERTIFICATE REQUEST block in the PEM text is damaged.");
         }
     }
 

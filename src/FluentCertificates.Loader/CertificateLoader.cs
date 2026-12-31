@@ -15,6 +15,10 @@ namespace FluentCertificates;
 /// The format of an input is worked out from its content, so a wrong file extension or PEM label does not matter.
 /// </para>
 /// <para>
+/// Every load method throws if there is an input in which nothing is recognised, even when the others hold what was
+/// asked for. An input that holds something recognised but not wanted is passed over.
+/// </para>
+/// <para>
 /// A password belongs to the input it is given with, and is never printed.
 /// </para>
 /// </remarks>

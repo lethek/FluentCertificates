@@ -2,8 +2,6 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
-using FluentCertificates.Internals;
-
 namespace FluentCertificates;
 
 /// <summary>Represents a PKCS#10 certificate signing request (CSR).</summary>

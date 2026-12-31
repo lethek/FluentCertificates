@@ -8,6 +8,10 @@ namespace FluentCertificates.Internals;
 //Not a record, whose generated ToString would print the password
 internal abstract class LoaderInput(string name, string? password)
 {
+    /// <summary>The advice for a private key that OpenSSL can read and this library cannot.</summary>
+    internal const string OpenSslConversion = "Convert it with: openssl pkcs8 -topk8 -in old.key -out new.key";
+
+
     internal string Name { get; } = name;
 
     internal string? Password { get; } = password;
@@ -25,7 +29,7 @@ internal abstract class LoaderInput(string name, string? password)
     /// <summary>Runs an operation on something this input holds, naming both if it fails.</summary>
     /// <param name="what">What is being read, with no article, such as "certificate".</param>
     /// <param name="read">The operation.</param>
-    internal T Explain<T>(string what, Func<T> read)
+    internal T RunAndNameFailure<T>(string what, Func<T> read)
     {
         try {
             return read();
@@ -44,7 +48,19 @@ internal abstract class LoaderInput(string name, string? password)
 
     /// <summary>Creates the error for a PEM block that is needed, going by its label, but cannot be made out.</summary>
     internal CryptographicException CreateUnreadableBlockException(Content content)
-        => new($"The {content.Label} block in {Name} is {(content.Kind == ContentKind.DamagedBlock ? "damaged" : "not in a format that can be read")}.");
+    {
+        if (content.Kind == ContentKind.DamagedBlock) {
+            return new($"The {content.Label} block in {Name} is damaged.");
+        }
+        var advice = content.Label switch {
+            "DSA PRIVATE KEY" => $" {OpenSslConversion}",
+            //ssh-keygen has no option to write a private key to another file, and leaves Ed25519 keys in this format
+            "OPENSSH PRIVATE KEY" => " If it is an RSA or ECDSA key, convert a copy of the file with: ssh-keygen -p -m PKCS8 -f copy.key. "
+                + "This overwrites the file it is given. Other kinds, such as Ed25519, cannot be loaded.",
+            _ => ""
+        };
+        return new($"The {content.Label} block in {Name} is not in a format that can be read.{advice}");
+    }
 
 
     /// <summary>Creates the error for something the password did not open, which tells a missing one from a wrong one.</summary>

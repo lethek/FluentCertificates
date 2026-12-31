@@ -54,6 +54,60 @@ public class CertificateLoaderErrorTests
 
 
     [Test]
+    [MethodDataSource(typeof(CertificateLoaderAsyncTests), nameof(CertificateLoaderAsyncTests.GetLoads))]
+    public async Task Load_WithAnInputInWhichNothingIsRecognised_RefusesToPassItOver(LoadMethodPair load)
+    {
+        using var cert = new CertificateBuilder().SetUsage(CertificateUsage.CA).SetSubject(x => x.SetCommonName("Example")).Create();
+        using var key = cert.GetPrivateKey();
+        var der = key.ExportPkcs8PrivateKey();
+        var csr = new CertificateBuilder().SetSubject(x => x.SetCommonName("Example")).SetKeyPair(key).CreateCertificateSigningRequest();
+        var crl = new X509CrlBuilder().SetIssuer(cert).SetNextUpdate(DateTimeOffset.UtcNow.AddDays(1)).SetCrlNumber(1).Create();
+        var files = new MockFileSystem(new Dictionary<string, MockFileData> {
+            ["everything.pem"] = new(string.Join("\n", cert.ExportCertificatePem(), key.ExportPkcs8PrivateKeyPem(), csr.ToPemString(), crl.ToPemString())),
+            ["cut-short-key.der"] = new(der[..^1]),
+            ["cut-short-cert.der"] = new(cert.RawData[..^1]),
+            ["newline.der"] = new([.. der, (byte)'\n']),
+            ["empty.pem"] = new(""),
+            ["putty.ppk"] = new("PuTTY-User-Key-File-3: ssh-rsa\nEncryption: none\n"),
+            ["integer.der"] = new([2, 1, 5])
+        });
+        var complete = new CertificateLoader(files).AddFile("everything.pem");
+        (string Path, string Holds)[] cases = [
+            ("cut-short-key.der", "nothing recognisable"),
+            ("cut-short-cert.der", "nothing recognisable"),
+            ("newline.der", "nothing recognisable"),
+            ("empty.pem", "nothing recognisable"),
+            ("putty.ppk", "nothing recognisable"),
+            ("integer.der", "binary data that is not recognised")
+        ];
+
+        await Assert.That(() => load.Run(complete)).ThrowsNothing();
+        foreach (var (path, holds) in cases) {
+            await Assert.That(() => load.Run(complete.AddFile(path))).ThrowsExactly<CryptographicException>()
+                .WithMessage($"Could not read {path}, which holds {holds}.");
+        }
+    }
+
+
+    /// <summary>The unreadable input may be the key that would have settled the choice, or the one of the family asked for.</summary>
+    [Test]
+    public async Task Load_WithAnInputInWhichNothingIsRecognised_ReportsItAheadOfOtherMistakes()
+    {
+        using var first = new CertificateBuilder().SetSubject(x => x.SetCommonName("First")).Create();
+        using var second = new CertificateBuilder().SetSubject(x => x.SetCommonName("Second")).Create();
+        using var ecdsa = ECDsa.Create();
+        var certs = new CertificateLoader().AddPem(first.ExportCertificatePem() + "\n" + second.ExportCertificatePem()).AddData([]);
+        var key = new CertificateLoader().AddPem(ecdsa.ExportPkcs8PrivateKeyPem()).AddData([]);
+        const string message = "Could not read the data, which holds nothing recognisable.";
+
+        await Assert.That(() => certs.LoadCertificate()).ThrowsExactly<CryptographicException>().WithMessage(message);
+        await Assert.That(() => key.LoadKey(KeyAlgorithmFamily.Rsa)).ThrowsExactly<CryptographicException>().WithMessage(message);
+        await Assert.That(() => certs.LoadCertificateWithPrivateKey()).ThrowsExactly<CryptographicException>()
+            .WithMessage("Expected a private key, but the PEM text holds a certificate, the data holds nothing recognisable.");
+    }
+
+
+    [Test]
     public async Task LoadKey_WithNoKeyOfTheFamily_SaysWhichThereAre()
     {
         using var ecdsa = ECDsa.Create();
@@ -109,15 +163,85 @@ public class CertificateLoaderErrorTests
 
 
     [Test]
-    [Arguments("PRIVATE KEY")]
-    [Arguments("OPENSSH PRIVATE KEY")]
-    public async Task LoadKey_WithAPrivateKeyItCannotRecognise_DoesNotSettleForThePublicOne(string label)
+    public async Task LoadKey_InATraditionalDsaFormat_SaysHowToConvertIt()
+    {
+        const string pem = """
+            -----BEGIN DSA PRIVATE KEY-----
+            MIIBzQIBAAKBgQDDoLQ51unAbEsuXa382c435qrb3JChWTkIxB/J8y8R31qnjGbM
+            dlXOtU8yVmk6fTL6gJMQAFmQpoPm6U9Q4CJB6WQRcTWxjssQw9k8KFLlqAqSv7le
+            uL1rmTL/T7Vo4gotc3dmh0GBIlTsg8m0VdfKnQJJjYZI5A7A8hmmORbgzwIdAN60
+            qMExp7Mj0dFw/UbzzILQi10MSdVsjYnvuOMCgYEAhnmsnluQvCrZJxV2tcNUwzK7
+            gYNCDdgfPVYY1UWz8RFYabnqsrsc/ma7UNT7/pj1NrWTG1MUHMGkxIq000fXexS0
+            jHg2nfheuIhYdmDOewnuU7fHffSzEjIEQYIpqdhwCpiWhSjx2yBNrHiYKUBwDrYb
+            JTW8qCP9t9cfAlkZWpICgYEAtGqn5+CKZVsYlUF+Tb1N9gIjEauPkuorGz3fkt4f
+            p71NTNpVd7dPEXP4Lecmzd9Lhw2kNlPriATy7JnGyWp2SvLNzTYQoHd7rkjSyq9y
+            WguMOTt+4F4/4unJUfxXDzt7a7k45hET0WczTWtIP50zL5l0YsBTPC+tjul796VJ
+            Ml8CHQCaNxH8rkFeXpOqsT2/hH3UG7O2xo3kJXKHxF/v
+            -----END DSA PRIVATE KEY-----
+            """;
+
+        await Assert.That(() => new CertificateLoader().AddPem(pem).LoadKey()).ThrowsExactly<CryptographicException>().WithMessage(
+            "The DSA PRIVATE KEY block in the PEM text is not in a format that can be read. "
+            + "Convert it with: openssl pkcs8 -topk8 -in old.key -out new.key");
+    }
+
+
+    [Test]
+    public async Task LoadKey_InOpenSshFormat_SaysWhichKeysCanBeConvertedAndHow()
+    {
+        const string pem = """
+            -----BEGIN OPENSSH PRIVATE KEY-----
+            b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAaAAAABNlY2RzYS
+            1zaGEyLW5pc3RwMjU2AAAACG5pc3RwMjU2AAAAQQRpqUWhbgOn76v+zTp+6czDqWuBY63C
+            9Cn/lyzuBiC1CYZLL8NGd5ZFGSCHdCiG/7pktw3VYvDezc0kgGhq/mT6AAAAmCiQkNUokJ
+            DVAAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBGmpRaFuA6fvq/7N
+            On7pzMOpa4FjrcL0Kf+XLO4GILUJhksvw0Z3lkUZIId0KIb/umS3DdVi8N7NzSSAaGr+ZP
+            oAAAAgVZRiT9zxbGNCBMKRaQ3y/+WSSFykOJUMKYCGzI7FVJoAAAAA
+            -----END OPENSSH PRIVATE KEY-----
+            """;
+
+        await Assert.That(() => new CertificateLoader().AddPem(pem).LoadKey()).ThrowsExactly<CryptographicException>().WithMessage(
+            "The OPENSSH PRIVATE KEY block in the PEM text is not in a format that can be read. "
+            + "If it is an RSA or ECDSA key, convert a copy of the file with: ssh-keygen -p -m PKCS8 -f copy.key. "
+            + "This overwrites the file it is given. Other kinds, such as Ed25519, cannot be loaded.");
+    }
+
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("secret")]
+    [Arguments("wrong")]
+    public async Task LoadKey_EncryptedWithASchemeDotNetLacks_SaysHowToConvertItAndDoesNotBlameThePassword(string? password)
+    {
+        //PBES2 with scrypt, whose password is "secret"
+        const string pem = """
+            -----BEGIN ENCRYPTED PRIVATE KEY-----
+            MIHsMFcGCSqGSIb3DQEFDTBKMCkGCSsGAQQB2kcECzAcBBA5W70vtH06BcYBGJiJ
+            nVA+AgJAAAIBCAIBATAdBglghkgBZQMEASoEEMh88d/Eyp30PuLLf9yPo9kEgZAi
+            80y935jFCkbds140lBqELgqyfrl4w+1zuuxm8/04NPAY53FBjgti5FkB2H+lyp69
+            DllYHSWbPaqwkQJMey2KXajIBZuscQ9JRxF6nUKWVefybeS5sdjuC64J1FUkA/5E
+            OZJR4+Tjy7MZUPkI0wie9dY7GxutdpGRU0/pAmWNJyOvmZMjJIZcIe6ycq8f42w=
+            -----END ENCRYPTED PRIVATE KEY-----
+            """;
+        const string message = "is encrypted in a way that .NET does not support. "
+            + "Convert it with: openssl pkcs8 -topk8 -in old.key -out new.key";
+        var der = Convert.FromBase64String(pem[pem.IndexOf('\n')..pem.LastIndexOf("-----END", StringComparison.Ordinal)]);
+
+        await Assert.That(() => new CertificateLoader().AddPem(pem, password).LoadKey()).ThrowsExactly<CryptographicException>()
+            .WithMessage($"The key in the PEM text {message}");
+        await Assert.That(() => new CertificateLoader().AddData(der, password).LoadKey()).ThrowsExactly<CryptographicException>()
+            .WithMessage($"The key in the data {message}");
+    }
+
+
+    [Test]
+    public async Task LoadKey_WithAPrivateKeyItCannotRecognise_DoesNotSettleForThePublicOne()
     {
         using var ecdsa = ECDsa.Create();
-        var loader = new CertificateLoader().AddPem(PemEncoding.WriteString(label, [1, 2, 3]) + "\n" + ecdsa.ExportSubjectPublicKeyInfoPem());
+        var loader = new CertificateLoader().AddPem(PemEncoding.WriteString("PRIVATE KEY", [1, 2, 3]) + "\n" + ecdsa.ExportSubjectPublicKeyInfoPem());
 
         await Assert.That(() => loader.LoadKey()).ThrowsExactly<CryptographicException>()
-            .WithMessage($"The {label} block in the PEM text is not in a format that can be read.");
+            .WithMessage("The PRIVATE KEY block in the PEM text is not in a format that can be read.");
     }
 
 

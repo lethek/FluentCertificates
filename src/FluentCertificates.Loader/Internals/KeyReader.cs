@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
+using System.Text.RegularExpressions;
 
 namespace FluentCertificates.Internals;
 
@@ -17,7 +18,7 @@ internal static class KeyReader
             var der = content.Der;
             switch (content.Kind) {
                 case ContentKind.PrivateKey:
-                    found.Add(new(input, input.Explain("private key", () => KeyImporter.ReadPkcs8(der))));
+                    found.Add(new(input, input.RunAndNameFailure("private key", () => KeyImporter.ReadPkcs8(der))));
                     break;
                 case ContentKind.EncryptedPrivateKey:
                     found.Add(new(input, ReadEncryptedKey(input, der)));
@@ -29,7 +30,7 @@ internal static class KeyReader
                     found.Add(new(input, new(KeyEncoding.EcPrivateKey, der, KeyAlgorithmFamily.ECDsa)));
                     break;
                 case ContentKind.PublicKey:
-                    found.Add(new(input, input.Explain("public key", () => KeyImporter.ReadSubjectPublicKeyInfo(der))));
+                    found.Add(new(input, input.RunAndNameFailure("public key", () => KeyImporter.ReadSubjectPublicKeyInfo(der))));
                     break;
                 case ContentKind.RsaPublicKey:
                     found.Add(new(input, new(KeyEncoding.RsaPublicKey, der, KeyAlgorithmFamily.Rsa)));
@@ -40,7 +41,7 @@ internal static class KeyReader
                 case ContentKind.LegacyEncryptedPrivateKey:
                     throw new CryptographicException(
                         $"The key in {input.Name} is encrypted in OpenSSL's old format, which .NET cannot read. "
-                        + "Convert it with: openssl pkcs8 -topk8 -in old.key -out new.key");
+                        + LoaderInput.OpenSslConversion);
                 case ContentKind.Unknown or ContentKind.DamagedBlock when content.Label?.EndsWith("PRIVATE KEY", StringComparison.Ordinal) == true:
                     throw input.CreateUnreadableBlockException(content);
             }
@@ -52,16 +53,28 @@ internal static class KeyReader
     {
         try {
             return KeyImporter.ReadEncryptedPkcs8(input.Password, der);
+        } catch (CryptographicException ex) when (IsUnsupportedScheme(ex)) {
+            throw new CryptographicException(
+                $"The key in {input.Name} is encrypted in a way that .NET does not support. {LoaderInput.OpenSslConversion}", ex);
         } catch (CryptographicException ex) {
             throw input.CreatePasswordException(ex);
         }
     }
 
 
+    /// <summary>Whether decryption failed because of how the key is encrypted, and not because of the password.</summary>
+    /// <remarks>
+    /// .NET blames the password for both, but its inner exception quotes an algorithm's identifier only when it does not
+    /// support the scheme. That identifier is no use in an error: for scrypt it names the cipher, which is supported.
+    /// </remarks>
+    private static bool IsUnsupportedScheme(CryptographicException ex)
+        => ex.InnerException is CryptographicException inner && Regex.IsMatch(inner.Message, @"\d+(\.\d+){3,}");
+
+
     /// <summary>Takes the keys straight out of a PFX, where loading it as certificates would put them in a key store.</summary>
     private static void ReadPkcs12Keys(LoaderInput input, byte[] der, List<InputKey> found)
     {
-        var pfx = input.Explain("PFX", () => Pkcs12Info.Decode(der, out _, skipCopy: true));
+        var pfx = input.RunAndNameFailure("PFX", () => Pkcs12Info.Decode(der, out _, skipCopy: true));
         var hasMac = pfx.IntegrityMode == Pkcs12IntegrityMode.Password;
         var password = hasMac ? GetPkcs12Password(input, pfx) : input.Password;
 
@@ -97,7 +110,7 @@ internal static class KeyReader
     {
         string?[] candidates = string.IsNullOrEmpty(input.Password) ? [null, ""] : [input.Password];
         foreach (var candidate in candidates) {
-            if (input.Explain("PFX", () => pfx.VerifyMac(candidate))) {
+            if (input.RunAndNameFailure("PFX", () => pfx.VerifyMac(candidate))) {
                 return candidate;
             }
         }
