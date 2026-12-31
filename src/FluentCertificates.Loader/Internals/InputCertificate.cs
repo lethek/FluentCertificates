@@ -35,11 +35,8 @@ internal sealed class InputCertificate
     /// <summary>Whether any copy came from a file, PEM text or data, which is what lets a key from one be attached.</summary>
     internal bool IsFromFile { get; set; }
 
-    /// <summary>
-    /// Whether the instance belongs to a held or custom source, so that the caller gets a copy. A store's are new
-    /// each time it is read.
-    /// </summary>
-    internal bool IsBorrowed => _result is { Source: not CertificateStoreSource };
+    /// <summary>Whether the instance may be someone else's, so that the caller gets a copy.</summary>
+    internal bool IsBorrowed => _result is { Source.LendsCertificates: true };
 
 
     /// <summary>Whether to keep this copy of a certificate rather than the other one.</summary>

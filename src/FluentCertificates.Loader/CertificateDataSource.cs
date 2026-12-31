@@ -51,7 +51,7 @@ public sealed record CertificateDataSource : AbstractCertificateSource, INamedSo
         => HashCode.Combine(_data, _password);
 
 
-    /// <summary>Prints the name, with the password redacted. The bytes may hold a private key, so is left out.</summary>
+    /// <summary>Prints the name, with the password redacted. The bytes may hold a private key, so are left out.</summary>
     /// <param name="builder">Receives the printed members.</param>
     /// <returns>Always <see langword="true"/>.</returns>
     protected override bool PrintMembers(StringBuilder builder)

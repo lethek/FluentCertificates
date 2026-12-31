@@ -31,6 +31,10 @@ public sealed record CertificateStoreSource(string Name, StoreLocation Location)
     public override string Kind => "Store";
 
 
+    /// <summary>A store's certificates are new each time it is read.</summary>
+    internal override bool LendsCertificates => false;
+
+
     /// <summary>Opens the certificate store with the specified <see cref="OpenFlags"/>.</summary>
     /// <param name="flags">The flags to use when opening the store.</param>
     /// <returns>An <see cref="X509Store"/> instance.</returns>

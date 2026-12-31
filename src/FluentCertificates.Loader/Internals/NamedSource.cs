@@ -12,8 +12,7 @@ internal static class NamedSource
     internal static IEnumerable<CertificateBatch> Enumerate<T>(T source, CertificateFilter filter)
         where T : AbstractCertificateSource, INamedSource
     {
-        using var own = SearchKeys.CreateUnlessPartOf(filter, source);
-        var keys = own ?? filter.SearchKeys!;
+        using var own = SearchKeys.Join(filter, source, out var keys);
         keys.Gather();
         using var contents = LoaderContents.Read([source.CreateInput()]);
         yield return CreateBatch(source, contents, filter.KeyStorageFlags, keys);
@@ -27,8 +26,7 @@ internal static class NamedSource
         [EnumeratorCancellation] CancellationToken cancellationToken)
         where T : AbstractCertificateSource, INamedSource
     {
-        using var own = SearchKeys.CreateUnlessPartOf(filter, source);
-        var keys = own ?? filter.SearchKeys!;
+        using var own = SearchKeys.Join(filter, source, out var keys);
         await keys.GatherAsync(cancellationToken).ConfigureAwait(false);
         using var contents = await LoaderContents.ReadAsync([source.CreateInput()], cancellationToken).ConfigureAwait(false);
         yield return CreateBatch(source, contents, filter.KeyStorageFlags, keys);

@@ -22,6 +22,13 @@ public abstract record AbstractCertificateSource
 
 
     /// <summary>
+    /// Whether a certificate from this source may be an instance that someone else holds, so that a load hands out a
+    /// copy of it and releases the original.
+    /// </summary>
+    internal virtual bool LendsCertificates => true;
+
+
+    /// <summary>
     /// Produces batches of candidate certificates, applying as much of <paramref name="filter"/> as this
     /// source can do natively. Returning a superset is correct; returning less than the matching set is not.
     /// </summary>

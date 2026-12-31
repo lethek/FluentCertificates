@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 
 namespace FluentCertificates.Internals;
 
@@ -12,6 +13,13 @@ internal sealed class DiscoveredFileInput(CertificateDirectorySource directory, 
     internal CertificateDirectorySource Directory => directory;
 
     internal FileFormat Format => format;
+
+
+    /// <summary>Reads the certificates out of one structure of this file, passing over one of another kind.</summary>
+    /// <param name="content">The structure.</param>
+    /// <param name="loaderFlags">How the loader stores keys, which the directory's own flags override.</param>
+    internal X509Certificate2Collection ReadCertificates(Content content, X509KeyStorageFlags? loaderFlags)
+        => directory.ReadContent(content, directory.GetPkcs12Flags(loaderFlags));
 
 
     /// <summary>Tells the directory's failure callback about this file, the first time only.</summary>
