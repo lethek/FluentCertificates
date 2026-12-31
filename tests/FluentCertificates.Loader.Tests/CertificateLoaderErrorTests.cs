@@ -181,7 +181,7 @@ public class CertificateLoaderErrorTests
             """;
 
         await Assert.That(() => new CertificateLoader().AddPem(pem).LoadKey()).ThrowsExactly<CryptographicException>().WithMessage(
-            "The DSA PRIVATE KEY block in the PEM text is not in a format that can be read. "
+            "The DSA PRIVATE KEY block on line 1 in the PEM text is not in a format that can be read. "
             + "Convert it with: openssl pkcs8 -topk8 -in old.key -out new.key");
     }
 
@@ -201,7 +201,7 @@ public class CertificateLoaderErrorTests
             """;
 
         await Assert.That(() => new CertificateLoader().AddPem(pem).LoadKey()).ThrowsExactly<CryptographicException>().WithMessage(
-            "The OPENSSH PRIVATE KEY block in the PEM text is not in a format that can be read. "
+            "The OPENSSH PRIVATE KEY block on line 1 in the PEM text is not in a format that can be read. "
             + "If it is an RSA or ECDSA key, convert a copy of the file with: ssh-keygen -p -m PKCS8 -f copy.key. "
             + "This overwrites the file it is given. Other kinds, such as Ed25519, cannot be loaded.");
     }
@@ -241,7 +241,7 @@ public class CertificateLoaderErrorTests
         var loader = new CertificateLoader().AddPem(PemEncoding.WriteString("PRIVATE KEY", [1, 2, 3]) + "\n" + ecdsa.ExportSubjectPublicKeyInfoPem());
 
         await Assert.That(() => loader.LoadKey()).ThrowsExactly<CryptographicException>()
-            .WithMessage("The PRIVATE KEY block in the PEM text is not in a format that can be read.");
+            .WithMessage("The PRIVATE KEY block on line 1 in the PEM text is not in a format that can be read.");
     }
 
 
@@ -291,11 +291,12 @@ public class CertificateLoaderErrorTests
     [Test]
     public async Task LoadKey_WithADamagedPrivateKeyBesideItsPublicKey_RefusesToPassItOver()
     {
-        using var ecdsa = ECDsa.Create();
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        //The public key takes four lines
         var loader = new CertificateLoader().AddPem(ecdsa.ExportSubjectPublicKeyInfoPem() + "\n-----BEGIN PRIVATE KEY-----\nMIIB");
 
         await Assert.That(() => loader.LoadKey()).ThrowsExactly<CryptographicException>()
-            .WithMessage("The PRIVATE KEY block in the PEM text is damaged.");
+            .WithMessage("The PRIVATE KEY block on line 5 in the PEM text is damaged.");
     }
 
 

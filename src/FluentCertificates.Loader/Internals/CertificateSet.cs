@@ -98,9 +98,9 @@ internal sealed class CertificateSet : IDisposable
             }
             var der = content.Der;
             X509Certificate2Collection found = content.Kind switch {
-                ContentKind.Certificate => [input.RunAndNameFailure("certificate", () => CertTools.LoadCertificate(der))],
-                ContentKind.CertificateBundle => input.RunAndNameFailure("PKCS#7 bundle", () => CertTools.LoadPkcs7Collection(der)),
-                ContentKind.Pkcs12 => input.RunAndNameFailure("PFX", () => CertTools.LoadPkcs12Collection(
+                ContentKind.Certificate => [input.RunAndNameFailure(content.AddLine("certificate"), () => CertTools.LoadCertificate(der))],
+                ContentKind.CertificateBundle => input.RunAndNameFailure(content.AddLine("PKCS#7 bundle"), () => CertTools.LoadPkcs7Collection(der)),
+                ContentKind.Pkcs12 => input.RunAndNameFailure(content.AddLine("PFX"), () => CertTools.LoadPkcs12Collection(
                     der, input.Password, _flags ?? X509KeyStorageFlags.DefaultKeySet)),
                 _ => []
             };

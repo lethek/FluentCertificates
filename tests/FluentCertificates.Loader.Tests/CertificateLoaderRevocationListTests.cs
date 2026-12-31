@@ -66,13 +66,13 @@ public class CertificateLoaderRevocationListTests
             ["malformed.crl"] = new(EmptyOuterAlgorithm(crl.RawData)),
             ["unrecognised.pem"] = new(PemEncoding.WriteString("X509 CRL", [1, 2, 3]) + "\n" + crl.ToPemString()),
             ["cut-short.pem"] = new(crl.ToPemString()[..100]),
-            ["beside.pem"] = new(crl.ToPemString() + "\n" + crl.ToPemString()[..100])
+            ["beside.pem"] = new("one\ntwo\n" + crl.ToPemString()[..100] + "\n" + crl.ToPemString())
         });
         (string Path, string Message)[] cases = [
             ("malformed.crl", "Could not read the certificate revocation list in malformed.crl: The data is not a well-formed certificate revocation list"),
-            ("unrecognised.pem", "The X509 CRL block in unrecognised.pem is not in a format that can be read."),
-            ("cut-short.pem", "The X509 CRL block in cut-short.pem is damaged."),
-            ("beside.pem", "The X509 CRL block in beside.pem is damaged.")
+            ("unrecognised.pem", "The X509 CRL block on line 1 in unrecognised.pem is not in a format that can be read."),
+            ("cut-short.pem", "The X509 CRL block on line 1 in cut-short.pem is damaged."),
+            ("beside.pem", "The X509 CRL block on line 3 in beside.pem is damaged.")
         ];
 
         foreach (var (path, message) in cases) {

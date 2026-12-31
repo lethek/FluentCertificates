@@ -79,7 +79,7 @@ public class CertificateLoaderSigningRequestTests
 
         foreach (var pem in new[] { damaged, damaged + "\n" + good, good + "\n" + damaged }) {
             await Assert.That(() => new CertificateLoader().AddPem(pem).LoadCertificateSigningRequest()).ThrowsExactly<CryptographicException>()
-                .WithMessage($"The {label} block in the PEM text is not in a format that can be read.");
+                .WithMessageMatching($"The {label} block on line * in the PEM text is not in a format that can be read.");
         }
     }
 
@@ -96,7 +96,7 @@ public class CertificateLoaderSigningRequestTests
 
         foreach (var text in damaged.SelectMany(x => new[] { x, x + "\n" + pem, pem + "\n" + x })) {
             await Assert.That(() => new CertificateLoader().AddPem(text).LoadCertificateSigningRequest()).ThrowsExactly<CryptographicException>()
-                .WithMessage("The CERTIFICATE REQUEST block in the PEM text is damaged.");
+                .WithMessageMatching("The CERTIFICATE REQUEST block on line * in the PEM text is damaged.");
         }
     }
 

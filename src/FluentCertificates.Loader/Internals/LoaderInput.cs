@@ -49,8 +49,9 @@ internal abstract class LoaderInput(string name, string? password)
     /// <summary>Creates the error for a PEM block that is needed, going by its label, but cannot be made out.</summary>
     internal CryptographicException CreateUnreadableBlockException(Content content)
     {
+        var block = content.AddLine($"{content.Label} block");
         if (content.Kind == ContentKind.DamagedBlock) {
-            return new($"The {content.Label} block in {Name} is damaged.");
+            return new($"The {block} in {Name} is damaged.");
         }
         var advice = content.Label switch {
             "DSA PRIVATE KEY" => $" {OpenSslConversion}",
@@ -59,7 +60,7 @@ internal abstract class LoaderInput(string name, string? password)
                 + "This overwrites the file it is given. Other kinds, such as Ed25519, cannot be loaded.",
             _ => ""
         };
-        return new($"The {content.Label} block in {Name} is not in a format that can be read.{advice}");
+        return new($"The {block} in {Name} is not in a format that can be read.{advice}");
     }
 
 

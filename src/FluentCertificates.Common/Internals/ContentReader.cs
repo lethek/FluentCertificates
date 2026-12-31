@@ -23,7 +23,7 @@ internal static class ContentReader
     {
         if (IsDer(data)) {
             var der = data.ToArray();
-            return [new(Recognise(der), der, null)];
+            return [new(Recognise(der), der)];
         }
 
         var text = DecodeText(data);
@@ -48,7 +48,7 @@ internal static class ContentReader
         while (data.TrimEnd("\t\r\n "u8).Length > 0) {
             var length = GetDerLength(data);
             var der = data[..length].ToArray();
-            found.Add(new(Recognise(der), der, null));
+            found.Add(new(Recognise(der), der));
             if (length == 0 || found[^1].Kind == ContentKind.Unknown) {
                 found.ForEach(x => CryptographicOperations.ZeroMemory(x.Der));
                 return [];
@@ -64,27 +64,34 @@ internal static class ContentReader
     {
         var found = new List<Content>();
         var remaining = text;
+        var line = 1;
         while (PemEncoding.TryFind(remaining, out var fields)) {
-            AddDamagedBlocks(remaining[..fields.Location.Start], found);
+            AddDamagedBlocks(remaining[..fields.Location.Start], line, found);
+            line += remaining[..fields.Location.Start].Count('\n');
             var der = PemTools.DecodeBlock(remaining, fields);
-            found.Add(new(Recognise(der), der, remaining[fields.Label].ToString()));
+            found.Add(new(Recognise(der), der, remaining[fields.Label].ToString(), line));
+            line += remaining[fields.Location].Count('\n');
             remaining = remaining[fields.Location.End..];
         }
-        AddDamagedBlocks(remaining, found);
+        AddDamagedBlocks(remaining, line, found);
         //The header makes a block's body something other than base64, so the search above passes over it
         if (text.IndexOf("Proc-Type: 4,ENCRYPTED") >= 0) {
-            found.Add(new(ContentKind.LegacyEncryptedPrivateKey, [], null));
+            found.Add(new(ContentKind.LegacyEncryptedPrivateKey, []));
         }
         return found;
     }
 
 
     /// <summary>Adds each block opened in text that is known to hold no valid one.</summary>
-    private static void AddDamagedBlocks(ReadOnlySpan<char> text, List<Content> found)
+    /// <param name="text">The text to search.</param>
+    /// <param name="line">The number of the line it starts on.</param>
+    /// <param name="found">Receives the blocks.</param>
+    private static void AddDamagedBlocks(ReadOnlySpan<char> text, int line, List<Content> found)
     {
         const string opening = "-----BEGIN ";
         const string closing = "-----";
         for (var start = text.IndexOf(opening); start >= 0; start = text.IndexOf(opening)) {
+            line += text[..start].Count('\n');
             text = text[(start + opening.Length)..];
             var length = text.IndexOf(closing);
             if (length < 0 || text[..length].ContainsAny('\r', '\n')) {
@@ -94,7 +101,7 @@ internal static class ContentReader
             text = text[(length + closing.Length)..];
             //A block with this header is encrypted and not damaged, and ReadPem reports it
             if (!text.TrimStart().StartsWith("Proc-Type:")) {
-                found.Add(new(ContentKind.DamagedBlock, [], label));
+                found.Add(new(ContentKind.DamagedBlock, [], label, line));
             }
         }
     }

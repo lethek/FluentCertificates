@@ -242,14 +242,18 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
     private X509Certificate2Collection ReadContent(Content content)
     {
         if (content.IsUnreadableCertificate) {
-            throw new CryptographicException($"A {content.Label} block is damaged or not in a format that can be read.");
+            throw new CryptographicException($"The {content.AddLine($"{content.Label} block")} is damaged or not in a format that can be read.");
         }
-        return content.Kind switch {
-            ContentKind.Certificate => [CertTools.LoadCertificate(content.Der)],
-            ContentKind.CertificateBundle => CertTools.LoadPkcs7Collection(content.Der),
-            ContentKind.Pkcs12 => CertTools.LoadPkcs12Collection(content.Der, Password, KeyStorageFlags),
-            _ => []
-        };
+        try {
+            return content.Kind switch {
+                ContentKind.Certificate => [CertTools.LoadCertificate(content.Der)],
+                ContentKind.CertificateBundle => CertTools.LoadPkcs7Collection(content.Der),
+                ContentKind.Pkcs12 => CertTools.LoadPkcs12Collection(content.Der, Password, KeyStorageFlags),
+                _ => []
+            };
+        } catch (CryptographicException ex) when (content.Line != null) {
+            throw new CryptographicException($"Could not read the {content.AddLine($"{content.Label} block")}: {ex.Message}", ex);
+        }
     }
 
 

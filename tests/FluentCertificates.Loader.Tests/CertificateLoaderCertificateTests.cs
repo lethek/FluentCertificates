@@ -339,6 +339,8 @@ public class CertificateLoaderCertificateTests
 
         await Assert.That(() => new CertificateLoader().AddPem(chain.ShuffledPem).AddData(damaged).LoadCertificates())
             .ThrowsExactly<CryptographicException>().WithMessageContaining("Could not read the certificate in the data: ");
+        await Assert.That(() => new CertificateLoader().AddPem("a note\n" + PemEncoding.WriteString("CERTIFICATE", damaged)).LoadCertificates())
+            .ThrowsExactly<CryptographicException>().WithMessageContaining("Could not read the certificate on line 2 in the PEM text: ");
     }
 
 
@@ -359,10 +361,11 @@ public class CertificateLoaderCertificateTests
         var notBase64 = $"-----BEGIN {label}-----\n!!!!\n-----END {label}-----";
         var unrecognised = PemEncoding.WriteString(label, [1, 2, 3]);
 
-        foreach (var pem in new[] { good + "\n" + cutShort, notBase64 + "\n" + good }) {
-            await AssertRefuses(pem, $"The {label} block in the PEM text is damaged.");
-        }
-        await AssertRefuses(good + "\n" + unrecognised, $"The {label} block in the PEM text is not in a format that can be read.");
+        var lineAfterGood = good.Split('\n').Length + 1;
+
+        await AssertRefuses(good + "\n" + cutShort, $"The {label} block on line {lineAfterGood} in the PEM text is damaged.");
+        await AssertRefuses("\r\n" + notBase64 + "\n" + good, $"The {label} block on line 2 in the PEM text is damaged.");
+        await AssertRefuses(good + "\n" + unrecognised, $"The {label} block on line {lineAfterGood} in the PEM text is not in a format that can be read.");
 
         static async Task AssertRefuses(string pem, string message)
         {

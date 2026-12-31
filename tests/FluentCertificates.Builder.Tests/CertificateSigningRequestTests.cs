@@ -293,7 +293,7 @@ public class CertificateSigningRequestTests
 
         foreach (var pem in new[] { garbage, garbage + "\n" + good }) {
             await Assert.That(() => new CertificateLoader().AddPem(pem).LoadCertificateSigningRequest()).ThrowsExactly<CryptographicException>()
-                .WithMessage("The CERTIFICATE REQUEST block in the PEM text is damaged.");
+                .WithMessage("The CERTIFICATE REQUEST block on line 1 in the PEM text is damaged.");
         }
     }
 

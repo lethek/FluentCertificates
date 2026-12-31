@@ -2267,6 +2267,31 @@ public class CertificateFinderTests
     }
 
 
+    /// <summary>In a long bundle, the file name alone does not lead anyone to the certificate at fault.</summary>
+    [Test]
+    public async Task OnLoadFailure_ForADamagedBlock_SaysWhichLineItIsOn()
+    {
+        using var cert = CreateSelfSignedCertificate("Before The Damage");
+        var good = cert.ExportCertificatePem() + "\n";
+        var line = good.Split('\n').Length;
+        //The version, whose tag still makes this look like a certificate
+        var misread = cert.RawData;
+        misread[misread.AsSpan().IndexOf((ReadOnlySpan<byte>)[0xA0, 0x03, 0x02, 0x01]) + 2] = 0x04;
+
+        var fs = CreateEmptyMockFileSystem();
+        fs.AddFile("/lines/cut-short.pem", new MockFileData(good + "-----BEGIN CERTIFICATE-----\nMIIB"));
+        fs.AddFile("/lines/misread.pem", new MockFileData(good + PemEncoding.WriteString("CERTIFICATE", misread)));
+        var messages = new Dictionary<string, string>();
+        var source = new CertificateDirectorySource("/lines", fileSystem: fs) {
+            OnLoadFailure = (path, ex) => messages.Add(fs.Path.GetFileName(path), ex.Message)
+        };
+
+        await Assert.That(new CertificateFinder().AddSource(source).ToList()).IsEmpty();
+        await Assert.That(messages["cut-short.pem"]).IsEqualTo($"The CERTIFICATE block on line {line} is damaged or not in a format that can be read.");
+        await Assert.That(messages["misread.pem"]).StartsWith($"Could not read the CERTIFICATE block on line {line}: ");
+    }
+
+
     private static (List<CertificateFinderResult> Results, List<string> Skipped) ReadReportingFailures(
         string? password, params (string Name, byte[] Data)[] files)
     {
