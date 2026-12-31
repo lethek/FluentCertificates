@@ -272,7 +272,7 @@ public class MLDsaCertificateTests
 
 
     [Test]
-    public async Task CertificateSigningRequest_FromDer_RoundTripsAnMLDsaRequest()
+    public async Task CertificateSigningRequest_Load_RoundTripsAnMLDsaRequest()
     {
         using var cert = new CertificateBuilder()
             .SetKeyAlgorithm(KeyAlgorithm.MLDsa65)
@@ -287,7 +287,7 @@ public class MLDsaCertificateTests
             .CreateCertificateSigningRequest();
 
         //ML-DSA absorbs the message directly, so the request names no hash for the parser to read back
-        var parsed = CertificateSigningRequest.FromDer(csr.RawData);
+        var parsed = CertificateSigningRequest.Load(csr.RawData);
 
         await Assert.That(parsed.RawData).IsEquivalentTo(csr.RawData, CollectionOrdering.Matching);
         await Assert.That(parsed.CertificateRequest.SubjectName.Name).IsEqualTo("CN=ML-DSA Parsed CSR");
@@ -296,7 +296,7 @@ public class MLDsaCertificateTests
 
         var tampered = csr.RawData;
         tampered[^1] ^= 0xFF;
-        await Assert.That(() => CertificateSigningRequest.FromDer(tampered)).Throws<CryptographicException>();
+        await Assert.That(() => CertificateSigningRequest.Load(tampered)).Throws<CryptographicException>();
     }
 
 

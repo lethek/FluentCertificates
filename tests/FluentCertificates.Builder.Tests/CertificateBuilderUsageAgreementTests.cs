@@ -180,7 +180,7 @@ public class CertificateBuilderUsageAgreementTests
 
         var request = new CertificateRequest("CN=Smuggled Ca", requesterKeys, HashAlgorithmName.SHA256);
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, critical: false));
-        var csr = CertificateSigningRequest.FromDer(request.CreateSigningRequest(), CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
+        var csr = CertificateSigningRequest.Load(request.CreateSigningRequest(), CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
 
         var builder = new CertificateBuilder()
             .SetUsage(CertificateUsage.Server)
@@ -220,7 +220,7 @@ public class CertificateBuilderUsageAgreementTests
             .AddExtension(new X509AuthorityInformationAccessExtension(["http://ocsp.example.com/"], null, critical: true)) // DevSkim: ignore DS137138
             .CreateCertificateSigningRequest();
 
-        var reloaded = CertificateSigningRequest.FromDer(csr.RawData, CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
+        var reloaded = CertificateSigningRequest.Load(csr.RawData, CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
         var ext = reloaded.CertificateRequest.CertificateExtensions.Single(x => x.Oid?.Value == Oids.AuthorityInformationAccess);
 
         await Assert.That(ext.Critical).IsFalse();
@@ -706,7 +706,7 @@ public class CertificateBuilderUsageAgreementTests
         var request = new CertificateRequest($"CN={commonName}", requesterKeys, HashAlgorithmName.SHA256);
         request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(purposeOids, false));
 
-        return CertificateSigningRequest.FromDer(request.CreateSigningRequest(), CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
+        return CertificateSigningRequest.Load(request.CreateSigningRequest(), CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
     }
 
 
