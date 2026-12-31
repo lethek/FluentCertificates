@@ -25,6 +25,16 @@ public class CertificateLoaderKeyTests
 
 
     [Test]
+    [MethodDataSource(typeof(TestKeys), nameof(TestKeys.GetClassicalFamilies))]
+    public async Task LoadKey_ReadsAnExportedPublicKeyPem(KeyAlgorithmFamily family)
+    {
+        using var original = TestKeys.CreateKey(family);
+
+        await AssertPublicKeyPemRoundTrips(original, family);
+    }
+
+
+    [Test]
     public async Task LoadKey_ReadsTheTraditionalRsaAndEcFormats()
     {
         using var rsa = RSA.Create(2048);
@@ -73,6 +83,18 @@ public class CertificateLoaderKeyTests
     }
 
 
+    [Test]
+    [MethodDataSource(typeof(TestKeys), nameof(TestKeys.GetPostQuantumSets))]
+    public async Task LoadKey_ReadsAnExportedPostQuantumPublicKeyPem(KeyAlgorithm algorithm)
+    {
+        PostQuantumGate.SkipUnlessSupported(algorithm);
+
+        using var original = TestKeys.CreatePostQuantumKey(algorithm);
+
+        await AssertPublicKeyPemRoundTrips(original, algorithm.Family);
+    }
+
+
 #if NET10_0_OR_GREATER
 #pragma warning disable SYSLIB5006
     [Test]
@@ -86,6 +108,8 @@ public class CertificateLoaderKeyTests
         using var original = new CertificateKey(CompositeMLDsa.GenerateKey(CompositeMLDsaAlgorithm.MLDsa65WithECDsaP384));
 
         await AssertLoadsFromEveryFormat(original, KeyAlgorithmFamily.CompositeMLDsa, null);
+
+        await AssertPublicKeyPemRoundTrips(original, KeyAlgorithmFamily.CompositeMLDsa);
 
         using var publicKey = new CertificateLoader().AddData(original.ExportSubjectPublicKeyInfo()).LoadKey();
         using var wrappedPublic = new CertificateKey(publicKey.AsCompositeMLDsa!);
@@ -303,6 +327,20 @@ public class CertificateLoaderKeyTests
 
     /// <summary>A SubjectPublicKeyInfo naming ML-DSA-65 around an empty key: enough to be recognised, not loaded.</summary>
     private static readonly byte[] MLDsaStub = Convert.FromHexString("3010300B0609608648016503040312030100");
+
+
+    private static async Task AssertPublicKeyPemRoundTrips(CertificateKey original, KeyAlgorithmFamily family)
+    {
+        var pem = original.ExportSubjectPublicKeyInfoPem();
+        using var publicKey = Load(pem, family: family);
+
+        var fields = PemEncoding.Find(pem);
+        await Assert.That(pem[fields.Label]).IsEqualTo("PUBLIC KEY");
+        await Assert.That(Convert.FromBase64String(pem[fields.Base64Data])).IsEquivalentTo(original.ExportSubjectPublicKeyInfo(), CollectionOrdering.Matching);
+        await Assert.That(publicKey.Family).IsEqualTo(family);
+        await Assert.That(publicKey.HasPrivateKey).IsFalse();
+        await Assert.That(publicKey.ExportSubjectPublicKeyInfoPem()).IsEqualTo(pem);
+    }
 
 
     private static CertificateKey Load(string pem, string? password = null, KeyAlgorithmFamily? family = null)

@@ -435,6 +435,7 @@ The key can be exported without reaching through to the .NET type underneath:
 |Method|Returns|
 |---|---|
 |`ExportSubjectPublicKeyInfo()`|The public key as DER.|
+|`ExportSubjectPublicKeyInfoPem()`|The public key as PEM.|
 |`ExportPkcs8PrivateKey()`|The private key as unencrypted DER.|
 |`ExportPkcs8PrivateKeyPem()`|The private key as unencrypted PEM.|
 |`ExportEncryptedPkcs8PrivateKeyPem(password, parameters)`|The private key as password-protected PEM.|
