@@ -10,6 +10,8 @@ internal enum ContentKind
     Certificate,
     /// <summary>A PKCS#7 signed-data bundle of certificates.</summary>
     CertificateBundle,
+    /// <summary>A PKCS#7 message of any other type, such as an encrypted one, which holds no certificates to read.</summary>
+    OtherPkcs7,
     Pkcs12,
     /// <summary>A PKCS#8 PrivateKeyInfo.</summary>
     PrivateKey,

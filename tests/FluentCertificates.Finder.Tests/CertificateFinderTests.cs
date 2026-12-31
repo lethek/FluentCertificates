@@ -2248,9 +2248,9 @@ public class CertificateFinderTests
     }
 
 
-    /// <summary>A block that is not valid PEM is passed over, whatever its label, and costs the file nothing else.</summary>
+    /// <summary>A damaged certificate costs the whole file, so that a bundle missing one is never taken for complete.</summary>
     [Test]
-    public async Task EnumerateCertificates_BlockThatIsNotBase64_IsPassedOver()
+    public async Task EnumerateCertificates_CertificateBlockThatIsNotBase64_ReportsTheFile()
     {
         const string damaged = "-----BEGIN CERTIFICATE-----\nM!I\n-----END CERTIFICATE-----\n";
         using var cert = CreateSelfSignedCertificate("Beside A Damaged Block");
@@ -2262,8 +2262,8 @@ public class CertificateFinderTests
             ("only.pem", Encoding.UTF8.GetBytes(damaged))
         );
 
-        await Assert.That(ThumbprintsOf(results)).IsEquivalentTo([cert.Thumbprint]);
-        await Assert.That(skipped).IsEquivalentTo(["only.crt"]);
+        await Assert.That(results).IsEmpty();
+        await Assert.That(skipped).IsEquivalentTo(["both.crt", "only.crt", "only.pem"], CollectionOrdering.Any);
     }
 
 

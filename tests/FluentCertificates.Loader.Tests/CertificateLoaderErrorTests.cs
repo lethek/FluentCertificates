@@ -66,7 +66,7 @@ public class CertificateLoaderErrorTests
             ["everything.pem"] = new(string.Join("\n", cert.ExportCertificatePem(), key.ExportPkcs8PrivateKeyPem(), csr.ToPemString(), crl.ToPemString())),
             ["cut-short-key.der"] = new(der[..^1]),
             ["cut-short-cert.der"] = new(cert.RawData[..^1]),
-            ["newline.der"] = new([.. der, (byte)'\n']),
+            ["joined-to-rubbish.der"] = new([.. der, 1, 2, 3]),
             ["empty.pem"] = new(""),
             ["putty.ppk"] = new("PuTTY-User-Key-File-3: ssh-rsa\nEncryption: none\n"),
             ["integer.der"] = new([2, 1, 5])
@@ -75,7 +75,7 @@ public class CertificateLoaderErrorTests
         (string Path, string Holds)[] cases = [
             ("cut-short-key.der", "nothing recognisable"),
             ("cut-short-cert.der", "nothing recognisable"),
-            ("newline.der", "nothing recognisable"),
+            ("joined-to-rubbish.der", "nothing recognisable"),
             ("empty.pem", "nothing recognisable"),
             ("putty.ppk", "nothing recognisable"),
             ("integer.der", "binary data that is not recognised")

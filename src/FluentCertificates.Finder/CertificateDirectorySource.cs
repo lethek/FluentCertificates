@@ -191,41 +191,27 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
     }
 
 
-    /// <summary>Turns a file's bytes into certificates, then clears them, since they may hold a private key.</summary>
-    private X509Certificate2Collection Parse(FileFormat format, byte[] data)
-    {
-        try {
-            return format switch {
-                FileFormat.Pkcs12 => LoadPkcs12(data),
-                FileFormat.Certificates or FileFormat.Pem => ReadByContent(data, mayBeEmpty: format == FileFormat.Pem),
-                _ => throw new InvalidOperationException($"Unsupported file format: {format}.")
-            };
-        } finally {
-            CryptographicOperations.ZeroMemory(data);
-        }
-    }
-
-
     /// <summary>
-    /// Reads every certificate a file holds by what the file holds, not by what its name promised: these
-    /// extensions are all used for both encodings and for each other's payloads.
+    /// Reads every certificate a file holds, then clears its bytes, since they may hold a private key. Only the
+    /// content decides how it is read, since every extension is used for each other's encodings and payloads.
     /// </summary>
     /// <remarks>
     /// Only PEM text called <c>.pem</c> or <c>.ca-bundle</c>, and a binary PKCS#7 bundle, may legitimately
     /// hold no certificates. Any other empty result is reported as a failure.
     /// </remarks>
-    private X509Certificate2Collection ReadByContent(byte[] data, bool mayBeEmpty)
+    private X509Certificate2Collection Parse(FileFormat format, byte[] data)
     {
-        var contents = ContentReader.Read(data);
+        List<Content> contents = [];
         var certs = new X509Certificate2Collection();
         try {
+            contents = ContentReader.Read(data);
             foreach (var content in contents) {
-                ReadContent(content, certs);
+                certs.AddRange(ReadContent(content));
             }
 
-            if (contents is [var only] && IsBinary(only)) {
-                mayBeEmpty = only.Kind == ContentKind.CertificateBundle;
-            }
+            var mayBeEmpty = contents.Exists(IsBinary)
+                ? contents.TrueForAll(x => x.Kind == ContentKind.CertificateBundle)
+                : format == FileFormat.Pem;
             if (certs.Count == 0 && !mayBeEmpty) {
                 throw new CryptographicException(
                     "The file holds no certificate in any encoding this source reads.");
@@ -241,6 +227,7 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
             throw;
 
         } finally {
+            CryptographicOperations.ZeroMemory(data);
             foreach (var content in contents) {
                 CryptographicOperations.ZeroMemory(content.Der);
             }
@@ -249,32 +236,26 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
 
 
     /// <summary>
-    /// Reads the certificates out of one structure, passing over a PEM block that holds none unless it is
-    /// labelled <c>CERTIFICATE</c>. That label, like a binary file, promises one, so failing to read it is
-    /// an error. A block that is not valid PEM has nothing to read, and is passed over whatever its label.
+    /// Reads the certificates out of one structure, passing over one of another kind. What counts as an
+    /// error has to match <c>CertificateLoader</c>, so that the two accept the same files.
     /// </summary>
-    private void ReadContent(Content content, X509Certificate2Collection certs)
+    private X509Certificate2Collection ReadContent(Content content)
     {
-        if (content.Kind == ContentKind.DamagedBlock) {
-            return;
+        if (content.IsUnreadableCertificate) {
+            throw new CryptographicException($"A {content.Label} block is damaged or not in a format that can be read.");
         }
-        if (content.Kind == ContentKind.CertificateBundle) {
-            certs.AddRange(CertTools.LoadPkcs7Collection(content.Der));
-        } else if (content.Kind == ContentKind.Pkcs12) {
-            certs.AddRange(LoadPkcs12(content.Der));
-        } else if (content.Label == "CERTIFICATE" || IsBinary(content)) {
-            certs.Add(CertTools.LoadCertificate(content.Der));
-        }
+        return content.Kind switch {
+            ContentKind.Certificate => [CertTools.LoadCertificate(content.Der)],
+            ContentKind.CertificateBundle => CertTools.LoadPkcs7Collection(content.Der),
+            ContentKind.Pkcs12 => CertTools.LoadPkcs12Collection(content.Der, Password, KeyStorageFlags),
+            _ => []
+        };
     }
 
 
     /// <summary>Whether content is a whole binary file. A key encrypted by OpenSSL's own method has no label either.</summary>
     private static bool IsBinary(Content content)
         => content.Label is null && content.Kind != ContentKind.LegacyEncryptedPrivateKey;
-
-
-    private X509Certificate2Collection LoadPkcs12(byte[] data)
-        => CertTools.LoadPkcs12Collection(data, Password, KeyStorageFlags);
 
 
     /// <summary>
@@ -291,7 +272,7 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
     };
 
 
-    /// <summary>Every file extension this source reads, each naming how that extension is read.</summary>
+    /// <summary>Every file extension this source reads, each with what it promises.</summary>
     internal static readonly FrozenDictionary<string, FileFormat> FileFormats =
         new Dictionary<string, FileFormat> {
             [".crt"] = FileFormat.Certificates,
@@ -299,22 +280,19 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
             [".der"] = FileFormat.Certificates,
             [".p7b"] = FileFormat.Certificates,
             [".p7c"] = FileFormat.Certificates,
-            [".pfx"] = FileFormat.Pkcs12,
-            [".p12"] = FileFormat.Pkcs12,
-            [".pkcs12"] = FileFormat.Pkcs12,
+            [".pfx"] = FileFormat.Certificates,
+            [".p12"] = FileFormat.Certificates,
+            [".pkcs12"] = FileFormat.Certificates,
             [".pem"] = FileFormat.Pem,
             [".ca-bundle"] = FileFormat.Pem
         }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
 
-    /// <summary>How an extension is read; its encoding and payload are read from the file itself.</summary>
+    /// <summary>What an extension promises. How to read a file is worked out from its content.</summary>
     internal enum FileFormat
     {
         /// <summary>An extension naming certificates outright, so a file holding none is reported.</summary>
         Certificates,
-
-        /// <summary>A PKCS#12 container, which needs <see cref="Password"/> when one protects it.</summary>
-        Pkcs12,
 
         /// <summary>An extension that may name a file holding no certificates at all, such as a key.</summary>
         Pem

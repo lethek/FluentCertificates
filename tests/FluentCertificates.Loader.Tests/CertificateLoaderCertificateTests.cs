@@ -49,6 +49,8 @@ public class CertificateLoaderCertificateTests
             loader.AddData(publicOnly.Export(X509ContentType.Pkcs12, "other")!, "other").AddPem(keyPem),
             loader.AddData(chain.Leaf.Export(X509ContentType.Pkcs12, Password), Password),
             loader.AddData(chain.Leaf.Export(X509ContentType.Pkcs12)),
+            loader.AddData([.. chain.Leaf.RawData, (byte)'\n']).AddData([.. key.ExportPkcs8PrivateKey(), (byte)'\r', (byte)'\n']),
+            loader.AddData([.. chain.Leaf.RawData, .. key.ExportPkcs8PrivateKey()]),
             loader.AddPem(chain.PublicLeaf.ExportCertificatePem()).AddData(ExportKeyOnlyPkcs12(key), Password)
         ];
 

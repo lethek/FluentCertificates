@@ -7,9 +7,6 @@ namespace FluentCertificates.Internals;
 /// <remarks>Disposing this disposes every certificate that was not taken.</remarks>
 internal sealed class CertificateSet : IDisposable
 {
-    /// <summary>The PEM labels certificates go by. Passing over a block that uses one could change which certificate is chosen.</summary>
-    private static readonly string?[] CertificateLabels = ["CERTIFICATE", "X509 CERTIFICATE", "TRUSTED CERTIFICATE", "PKCS7", "CMS", "PKCS12"];
-
     private readonly List<InputCertificate> _certs = [];
     private readonly List<InputKey> _keys = [];
     private readonly X509KeyStorageFlags? _flags;
@@ -96,7 +93,7 @@ internal sealed class CertificateSet : IDisposable
     {
         var input = item.Input;
         foreach (var content in item.Contents) {
-            if (content.Kind is ContentKind.Unknown or ContentKind.DamagedBlock && CertificateLabels.Contains(content.Label)) {
+            if (content.IsUnreadableCertificate) {
                 throw input.CreateUnreadableBlockException(content);
             }
             var der = content.Der;

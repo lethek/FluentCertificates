@@ -17,7 +17,7 @@ internal static class ContentReader
     private static readonly Asn1Tag Context0 = new(TagClass.ContextSpecific, 0, true);
 
 
-    /// <summary>Reads binary data as the one structure it is, and anything else as PEM text.</summary>
+    /// <summary>Reads binary data as the structures it holds, and anything else as PEM text.</summary>
     /// <returns>What was found, which is nothing if the data is neither.</returns>
     internal static List<Content> Read(ReadOnlySpan<byte> data)
     {
@@ -28,10 +28,34 @@ internal static class ContentReader
 
         var text = DecodeText(data);
         try {
-            return ReadPem(text);
+            var blocks = ReadPem(text);
+            //Text is tried first, as text that opens with a digit can pass for the start of a DER value
+            return blocks.Count > 0 ? blocks : ReadJoinedDer(data);
         } finally {
             Array.Clear(text);
         }
+    }
+
+
+    /// <summary>
+    /// Reads binary structures written one after another, with any padding after them, such as the line break that
+    /// copying a file as text adds.
+    /// </summary>
+    /// <returns>All of them, or nothing if any part of the data is not recognised.</returns>
+    private static List<Content> ReadJoinedDer(ReadOnlySpan<byte> data)
+    {
+        var found = new List<Content>();
+        while (data.TrimEnd("\t\r\n "u8).Length > 0) {
+            var length = GetDerLength(data);
+            var der = data[..length].ToArray();
+            found.Add(new(Recognise(der), der, null));
+            if (length == 0 || found[^1].Kind == ContentKind.Unknown) {
+                found.ForEach(x => CryptographicOperations.ZeroMemory(x.Der));
+                return [];
+            }
+            data = data[length..];
+        }
+        return found;
     }
 
 
@@ -84,11 +108,16 @@ internal static class ContentReader
     /// PEM text starting with one would be taken for DER.
     /// </remarks>
     private static bool IsDer(ReadOnlySpan<byte> data)
+        => data.Length > 0 && GetDerLength(data) == data.Length;
+
+
+    /// <summary>Gets the length of the DER value that data opens with, or zero if it opens with none.</summary>
+    private static int GetDerLength(ReadOnlySpan<byte> data)
     {
         try {
-            return new AsnValueReader(data, AsnEncodingRules.BER).PeekEncodedValue().Length == data.Length;
+            return new AsnValueReader(data, AsnEncodingRules.BER).PeekEncodedValue().Length;
         } catch (AsnContentException) {
-            return false;
+            return 0;
         }
     }
 
@@ -99,7 +128,13 @@ internal static class ContentReader
             var body = new AsnReader(der, AsnEncodingRules.BER).ReadSequence();
             var first = body.PeekTag();
             if (first == Asn1Tag.ObjectIdentifier) {
-                return body.ReadObjectIdentifier() == Oids.Pkcs7Signed ? ContentKind.CertificateBundle : ContentKind.Unknown;
+                return body.ReadObjectIdentifier() switch {
+                    Oids.Pkcs7Signed => ContentKind.CertificateBundle,
+                    //RFC 5652 and its extensions number the later types under S/MIME's arc and not PKCS#7's
+                    { } type when type.StartsWith("1.2.840.113549.1.9.16.1.", StringComparison.Ordinal) => ContentKind.OtherPkcs7,
+                    Oids.Pkcs7Data or Oids.Pkcs7Enveloped or Oids.Pkcs7SignedEnveloped or Oids.Pkcs7Hashed or Oids.Pkcs7Encrypted => ContentKind.OtherPkcs7,
+                    _ => ContentKind.Unknown
+                };
             }
             if (first == Asn1Tag.Integer) {
                 return RecogniseVersioned(body);

@@ -95,6 +95,7 @@ internal sealed class LoaderContents : IDisposable
         => content.Kind switch {
             ContentKind.Certificate => "a certificate",
             ContentKind.CertificateBundle => "a PKCS#7 bundle",
+            ContentKind.OtherPkcs7 => "a PKCS#7 message that is not a certificate bundle",
             ContentKind.Pkcs12 => "a PFX without one",
             ContentKind.PrivateKey or ContentKind.RsaPrivateKey or ContentKind.EcPrivateKey => "a private key",
             ContentKind.EncryptedPrivateKey or ContentKind.LegacyEncryptedPrivateKey => "an encrypted private key",

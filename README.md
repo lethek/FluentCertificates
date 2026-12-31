@@ -992,16 +992,15 @@ first. The pattern narrows the supported extensions rather than widening them, s
 var finder = new CertificateFinder().AddDirectory("/etc/ssl/certs", searchPattern: "ca-*.pem");
 ```
 
-Every extension above except `.pfx`, `.p12` and `.pkcs12` is read by what the file actually holds
-rather than by what its name promised. PEM or DER, a single certificate, a PKCS#7 bundle or a PFX: every
-combination is read under any of those names, because all of them turn up under each in practice.
-Private keys and anything else that is not certificate material are passed over.
+Every file is read by what it actually holds rather than by what its name or its PEM labels promised, and
+`CertificateFinder` reads the same certificate files as `CertificateLoader`. PEM or DER, a single certificate,
+several, a PKCS#7 bundle or a PFX: every combination is read under any of those names, because all of them turn
+up under each in practice. Private keys and anything else that is not certificate material are passed over. A
+damaged certificate is not, so the whole file is skipped and reaches `OnLoadFailure`.
 
 The name still decides one thing. A file called `.pem` or `.ca-bundle` may legitimately hold no
 certificates, so an empty one is not reported. Under the other extensions an empty result means the
 file is not what it claims, and it reaches `OnLoadFailure`.
-
-A file called `.pfx`, `.p12` or `.pkcs12` is not recognised by content, and goes straight to the PKCS#12 loader.
 
 Pass a `password` to read password-protected PKCS#12 files. One password covers the directory, and a
 file it does not open is skipped like any other unreadable file.
