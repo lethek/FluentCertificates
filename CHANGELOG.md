@@ -22,6 +22,7 @@ release rather than record it as it happened.
 ### Changed
 
 - **Breaking:** `CertificateKey.CanSign` is `false` for a public key.
+- `AbstractCertificateSource`, the store, directory and collection sources, `CertificateBatch`, `CertificateFilter`, `CertificateFinderPredicate` and `CertificateFinderResult` move from the `FluentCertificates.Finder` package to the `FluentCertificates.Loader` package.
 - **Breaking:** `CertificateFinder.AddDirectory` and `AddDirectories` take a `keyStorageFlags` parameter for the private keys of a directory, also available as `CertificateDirectorySource.KeyStorageFlags`, which is null unless set.
 - `CertificateFinder` reads every file by its content, whatever its extension or PEM labels.
 - `CertificateFinder` reads `.key`, `.p8`, `.csr` and `.crl` files.
