@@ -192,6 +192,61 @@ public class CertificateLoaderAsyncTests
     }
 
 
+    [Test]
+    [MethodDataSource(nameof(GetLoads))]
+    public async Task LoadAsync_ReadsDirectoryFilesAsynchronously_SkippingThoseThatCannotBeRead(LoadMethodPair load)
+    {
+        using var ca = CreateCa();
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var cert = new CertificateBuilder().SetSubject(x => x.SetCommonName("Example")).SetIssuer(ca).SetKeyPair(key).Create();
+        var request = new CertificateBuilder().SetSubject(x => x.SetCommonName("Example")).SetKeyPair(key).CreateCertificateSigningRequest();
+        var crl = new X509CrlBuilder().SetIssuer(ca).SetCrlNumber(1).SetNextUpdate(DateTimeOffset.UtcNow.AddDays(1)).Create();
+        var files = new AsyncOnlyFileSystem {
+            ["/certs/cert.pem"] = cert.ExportCertificatePem(),
+            ["/certs/key.pem"] = key.ExportPkcs8PrivateKeyPem(),
+            ["/certs/request.pem"] = request.ToPemString(),
+            ["/certs/revoked.pem"] = crl.ToPemString(),
+            ["/certs/unreadable.pem"] = "",
+            OnRead = (path, _) => path.EndsWith("unreadable.pem", StringComparison.Ordinal)
+                ? throw new IOException("Unreadable")
+                : Task.CompletedTask
+        };
+        var failures = new List<string>();
+        var loader = new CertificateLoader(files).AddSource(new CertificateDirectorySource("/certs", false, files) {
+            OnLoadFailure = (path, _) => failures.Add(Path.GetFileName(path))
+        });
+
+        await load.RunAsync(loader, CancellationToken.None);
+
+        await Assert.That(failures).IsEquivalentTo(["unreadable.pem"]);
+        await Assert.That(files.Buffers.Count).IsEqualTo(4);
+        await Assert.That(files.Buffers.TrueForAll(x => x.All(b => b == 0))).IsTrue();
+    }
+
+
+    [Test]
+    [MethodDataSource(nameof(GetLoads))]
+    public async Task LoadAsync_WhenCancelledWhileADirectoryFileIsRead_DoesNotReportItAsUnreadable(LoadMethodPair load)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var files = new AsyncOnlyFileSystem {
+            ["/certs/slow.pem"] = "",
+            OnRead = async (_, token) => {
+                await cancellation.CancelAsync();
+                token.ThrowIfCancellationRequested();
+            }
+        };
+        var failures = new List<string>();
+        var loader = new CertificateLoader(files).AddSource(new CertificateDirectorySource("/certs", false, files) {
+            OnLoadFailure = (path, _) => failures.Add(path)
+        });
+
+        await Assert.That(async () => await load.RunAsync(loader, cancellation.Token))
+            .Throws<OperationCanceledException>();
+        await Assert.That(failures).IsEmpty();
+    }
+
+
     public static IEnumerable<Func<LoadMethodPair>> GetLoads()
     {
         yield return () => new("LoadCertificate", x => x.LoadCertificate(), async (x, token) => await x.LoadCertificateAsync(token));

@@ -967,13 +967,14 @@ load method or run a search.
 
 Each `Add*` call adds a source, and `loader.Sources` lists them in the order added.
 [`FindCertificates()`](#search-for-certificates) searches all of them. For now the load methods read only what
-`AddFile`, `AddPem` and `AddData` add.
+`AddFile`, `AddPem`, `AddData`, `AddDirectory` and `AddDirectories` add.
 
 |Method|Adds|
 |---|---|
 |`AddFile(path, password?)`|A file, whether binary or PEM text.|
 |`AddPem(text, password?)`|PEM text.|
 |`AddData(bytes, password?)`|Bytes, whether binary or PEM text. The array is not copied, so keep it unchanged until you have loaded or searched.|
+|`AddDirectory(dir, ...)`, `AddDirectories(...)`|The certificate and PEM files of a directory. See [Loading from a directory](#loading-from-a-directory).|
 
 The format is worked out from the content, so a wrong file extension or PEM label does not matter. Each password
 belongs to the source it is given with, and is never printed. The constructor takes an `IFileSystem` to read files
@@ -1001,7 +1002,8 @@ DER. They can be mixed with keys in one input or spread over several, in any ord
 A private key selects the certificate it belongs to, even when that certificate is not the leaf. A CA with its private
 key is therefore returned ahead of a leaf without one. If you supply no private key you get the leaf, meaning the
 certificate that issued none of the others. If more than one certificate could still be meant, the load throws and lists
-them. A private key that belongs to none of the certificates throws too. A certificate supplied twice counts once.
+them, and [`FindCertificates()`](#search-for-certificates) is the way to pick one. A private key that you name and that
+belongs to none of the certificates throws too. A certificate supplied twice counts once.
 
 On Windows a loaded private key goes into the default key store, usually the current user's, because Windows TLS
 refuses a key held only in memory. The key is removed when you dispose the certificate, and it cannot be exported unless you ask for
@@ -1015,8 +1017,26 @@ using var exportable = new CertificateLoader()
     .LoadCertificate();
 ```
 
-`SetKeyStorageFlags` applies to every certificate's private key, from a PFX or not. `EphemeralKeySet` keeps the key in
-memory. On other platforms the key stays in memory by default.
+`SetKeyStorageFlags` applies to every certificate's private key, from a PFX or not. A directory can be given flags of
+its own, which apply to the keys it supplies. `EphemeralKeySet` keeps the key in memory. On other platforms the key stays
+in memory by default.
+
+### Loading from a directory
+
+Every load method reads the files of each directory, so a certbot-style folder or the `/etc/ssl/certs` and
+`/etc/ssl/private` layout works as it is. A private key in any file or directory is matched to its certificate in any
+other.
+
+```csharp
+using var server = new CertificateLoader()
+    .AddDirectory("/etc/letsencrypt/live/example.com")
+    .LoadCertificateWithPrivateKey();
+```
+
+A file you name must be readable, but a file found in a directory is skipped when it cannot be read, holds nothing
+recognised, needs another password or holds a damaged block of the kind being loaded. The load carries on, and the file
+is reported to the directory's `OnLoadFailure`. A private key in a directory that belongs to no certificate is passed
+over. The extensions read are those [listed for a search](#choosing-where-to-search).
 
 ### Load a key
 
@@ -1080,11 +1100,12 @@ Results and errors are the same. Files are read asynchronously, and parsing them
 
 A failed load throws `CryptographicException`, naming the input and what it holds, such as "Expected a key, but
 fullchain.pem holds a certificate". A missing password and a wrong one give different messages. A key or CSR that the
-platform or library cannot handle throws `NotSupportedException`, and a file that cannot be read throws as it would
-from .NET.
+platform or library cannot handle throws `NotSupportedException`, and a named file that cannot be read throws as it
+would from .NET.
 
-An input in which nothing is recognised, such as an empty file, a truncated DER file or a PuTTY key, always throws, even
-when the other inputs hold what you asked for.
+A named input in which nothing is recognised, such as an empty file, a truncated DER file or a PuTTY key, always throws,
+even when the other inputs hold what you asked for. A file in a directory is skipped instead, as
+[described above](#loading-from-a-directory).
 
 Some private keys have to be converted first, and the error says how:
 
@@ -1148,15 +1169,16 @@ The name still decides one thing. A file called `.pem` or `.ca-bundle` may legit
 certificates, so an empty one is not reported. Under the other extensions an empty result means the
 file is not what it claims, and it reaches `OnLoadFailure`.
 
-Pass a `password` to read password-protected PKCS#12 files. One password covers the directory, and a
-file it does not open is skipped like any other unreadable file.
+Pass a `password` to read password-protected PKCS#12 files and, in a load, encrypted private keys. One password covers
+the directory, and a file it does not open is skipped like any other unreadable file.
 
 ```csharp
 var loader = new CertificateLoader().AddDirectory("/opt/deploy/certs", password: pfxPassword);
 ```
 
-PKCS#12 files are loaded with `X509KeyStorageFlags.DefaultKeySet`. Pass `keyStorageFlags` to choose other
-flags, as a Windows service may need to:
+A directory's PKCS#12 files are loaded with the flags set by `SetKeyStorageFlags`, or with
+`X509KeyStorageFlags.DefaultKeySet` when none are set. Pass `keyStorageFlags` to choose other flags for one directory,
+as a Windows service may need to:
 
 ```csharp
 var loader = new CertificateLoader().AddDirectory(

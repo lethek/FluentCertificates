@@ -10,8 +10,9 @@ public sealed partial record CertificateLoader
     /// <summary>Sets how the private keys of loaded certificates are stored.</summary>
     /// <remarks>
     /// <para>
-    /// The flags apply to every key attached to a certificate from a file, PEM text or data, whether it came from a
-    /// PFX or not. A directory has flags of its own. They do not affect
+    /// The flags apply to every key attached to a certificate from a file, PEM text, data or a directory, whether it
+    /// came from a PFX or not. A directory's <see cref="CertificateDirectorySource.KeyStorageFlags"/>, where set, apply in place of
+    /// these to the keys it supplies. They do not affect
     /// <see cref="LoadKey(KeyAlgorithmFamily?)"/> and <see cref="LoadPrivateKey(KeyAlgorithmFamily?)"/>, whose keys
     /// never enter a key store.
     /// </para>
@@ -44,7 +45,12 @@ public sealed partial record CertificateLoader
     /// </para>
     /// <para>
     /// Certificates and private keys may be in the same input or separate ones, in any order. Public keys and anything
-    /// else that is neither are passed over, but a certificate or private key that cannot be read is not.
+    /// else that is neither are passed over, but a certificate or private key that cannot be read is not. A private key
+    /// in a directory that belongs to no certificate is passed over, but a named one is not.
+    /// </para>
+    /// <para>
+    /// A store or a large directory usually holds several certificates that qualify, so use
+    /// <see cref="FindCertificates"/> to pick one of them.
     /// </para>
     /// <para>
     /// On Windows the private key cannot be exported unless <see cref="X509KeyStorageFlags.Exportable"/> is set, and it
@@ -52,20 +58,20 @@ public sealed partial record CertificateLoader
     /// </para>
     /// </remarks>
     /// <returns>A new certificate, owned by the caller.</returns>
-    /// <exception cref="InvalidOperationException">No input was added.</exception>
+    /// <exception cref="InvalidOperationException">No file, PEM text, data or directory was added.</exception>
     /// <exception cref="CryptographicException">
-    /// There is no certificate, more than one could be meant, a private key belongs to none of them, something cannot be
-    /// read, or a password is missing or wrong.
+    /// There is no certificate, more than one could be meant, a named private key belongs to none of them, a named
+    /// input cannot be read, or its password is missing or wrong.
     /// </exception>
     /// <exception cref="NotSupportedException">
     /// Thrown, possibly as a <see cref="PlatformNotSupportedException"/>, when this platform, target framework or
     /// library cannot handle a private key.
     /// </exception>
     /// <exception cref="ArgumentException">.NET does not accept the key storage flags.</exception>
-    /// <exception cref="IOException">A file cannot be read.</exception>
+    /// <exception cref="IOException">A named file cannot be read.</exception>
     public X509Certificate2 LoadCertificate()
     {
-        using var contents = LoaderContents.Read(Inputs);
+        using var contents = LoaderContents.Read(GetInputs());
         return SelectCertificate(contents, mustHavePrivateKey: false);
     }
 
@@ -75,7 +81,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadCertificate"/>
     public X509Certificate2 LoadCertificateWithPrivateKey()
     {
-        using var contents = LoaderContents.Read(Inputs);
+        using var contents = LoaderContents.Read(GetInputs());
         return SelectCertificate(contents, mustHavePrivateKey: true);
     }
 
@@ -95,13 +101,13 @@ public sealed partial record CertificateLoader
     /// </remarks>
     /// <returns>New certificates, owned by the caller.</returns>
     /// <exception cref="CryptographicException">
-    /// There is no certificate, a private key belongs to none of them, something cannot be read, or a password is
-    /// missing or wrong.
+    /// There is no certificate, a named private key belongs to none of them, a named input cannot be read, or its
+    /// password is missing or wrong.
     /// </exception>
     /// <inheritdoc cref="LoadCertificate"/>
     public X509Certificate2Collection LoadCertificates()
     {
-        using var contents = LoaderContents.Read(Inputs);
+        using var contents = LoaderContents.Read(GetInputs());
         return SelectCertificates(contents);
     }
 
@@ -115,7 +121,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadCertificate"/>
     public async ValueTask<X509Certificate2> LoadCertificateAsync(CancellationToken cancellationToken = default)
     {
-        using var contents = await LoaderContents.ReadAsync(Inputs, cancellationToken).ConfigureAwait(false);
+        using var contents = await LoaderContents.ReadAsync(GetInputs(), cancellationToken).ConfigureAwait(false);
         return SelectCertificate(contents, mustHavePrivateKey: false);
     }
 
@@ -129,7 +135,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadCertificateWithPrivateKey"/>
     public async ValueTask<X509Certificate2> LoadCertificateWithPrivateKeyAsync(CancellationToken cancellationToken = default)
     {
-        using var contents = await LoaderContents.ReadAsync(Inputs, cancellationToken).ConfigureAwait(false);
+        using var contents = await LoaderContents.ReadAsync(GetInputs(), cancellationToken).ConfigureAwait(false);
         return SelectCertificate(contents, mustHavePrivateKey: true);
     }
 
@@ -143,7 +149,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadCertificates"/>
     public async ValueTask<X509Certificate2Collection> LoadCertificatesAsync(CancellationToken cancellationToken = default)
     {
-        using var contents = await LoaderContents.ReadAsync(Inputs, cancellationToken).ConfigureAwait(false);
+        using var contents = await LoaderContents.ReadAsync(GetInputs(), cancellationToken).ConfigureAwait(false);
         return SelectCertificates(contents);
     }
 
@@ -154,7 +160,7 @@ public sealed partial record CertificateLoader
     private X509Certificate2 SelectCertificate(LoaderContents contents, bool mustHavePrivateKey)
     {
         using var certs = CertificateSet.Read(contents, KeyStorageFlags, mustHavePrivateKey);
-        return certs.TakeOne();
+        return certs.TakeOne(mustHavePrivateKey);
     }
 
 

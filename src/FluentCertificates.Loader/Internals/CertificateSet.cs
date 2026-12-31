@@ -9,6 +9,7 @@ internal sealed class CertificateSet : IDisposable
 {
     private readonly List<InputCertificate> _certs = [];
     private readonly List<InputKey> _keys = [];
+    private readonly List<(InputKey Key, byte[] PublicKey)> _discoveredKeys = [];
     private readonly X509KeyStorageFlags? _flags;
 
 
@@ -16,31 +17,40 @@ internal sealed class CertificateSet : IDisposable
         => _flags = flags;
 
 
-    /// <param name="contents">What the inputs hold. It must outlive the returned set.</param>
+    /// <param name="contents">What the inputs hold. It must outlive the returned set, and loses any directory file that cannot be read.</param>
     /// <param name="flags">How to store private keys, or <see langword="null"/> for the platform's default.</param>
     /// <param name="mustHavePrivateKey">Whether to throw if there is no private key.</param>
     /// <exception cref="CryptographicException">
-    /// There is no certificate, there is no private key and there must be, a private key belongs to none, or something
-    /// cannot be read.
+    /// There is no certificate, there is no private key and there must be, a named private key belongs to none, or
+    /// a named input cannot be read.
     /// </exception>
     internal static CertificateSet Read(LoaderContents contents, X509KeyStorageFlags? flags, bool mustHavePrivateKey = false)
     {
         var set = new CertificateSet(flags);
         try {
             //Keys first, as reading them tells a missing password from a wrong one
-            foreach (var item in contents.Items) {
+            foreach (var item in contents.Items.Where(x => x.Input is not DiscoveredFileInput)) {
                 KeyReader.ReadKeys(item, set._keys);
             }
-            foreach (var item in contents.Items) {
+            contents.ReadEach(item => {
+                if (item.Input is DiscoveredFileInput file) {
+                    return set.AddDiscovered(item, file);
+                }
                 ReadCertificates(item, flags, set.Add);
-            }
+                return null;
+            });
             if (set._certs.Count == 0) {
                 throw contents.CreateNotFoundException("a certificate");
             }
-            if (mustHavePrivateKey && !set._keys.Exists(x => x.Candidate.IsPrivate)) {
+            if (mustHavePrivateKey && !set._keys.Exists(x => x.Candidate.IsPrivate) && set._discoveredKeys.Count == 0) {
                 throw contents.CreateNotFoundException("a private key");
             }
             contents.ThrowIfAnyUnrecognised();
+            //A directory's keys first, so that a named one is kept where both hold it. One that belongs to no
+            //certificate is passed over
+            foreach (var (key, publicKey) in set._discoveredKeys) {
+                set.Assign(key, publicKey);
+            }
             foreach (var key in set._keys.Where(x => x.Candidate.IsPrivate)) {
                 set.Match(key);
             }
@@ -53,11 +63,18 @@ internal sealed class CertificateSet : IDisposable
 
 
     /// <summary>Hands over the certificate a private key belongs to or, with no private key, the leaf.</summary>
-    /// <exception cref="CryptographicException">Several certificates qualify.</exception>
-    internal X509Certificate2 TakeOne()
+    /// <param name="mustHavePrivateKey">Whether the certificate must come with its private key.</param>
+    /// <exception cref="CryptographicException">Several certificates qualify, or none does.</exception>
+    internal X509Certificate2 TakeOne(bool mustHavePrivateKey)
     {
         var candidates = _certs.FindAll(x => x.Key != null);
         if (candidates.Count == 0) {
+            //A directory may hold private keys that belong to nothing
+            if (mustHavePrivateKey) {
+                throw new CryptographicException(
+                    "Expected a private key, but none could be attached to any certificate supplied: "
+                    + $"{string.Join(", ", _certs.Select(x => x.Certificate.Subject))}.");
+            }
             candidates = GetLeaves(FindIssuers());
         }
         if (candidates.Count != 1) {
@@ -66,11 +83,14 @@ internal sealed class CertificateSet : IDisposable
                 .Select(x => $"{x.Certificate.Subject} (thumbprint {x.Certificate.Thumbprint})");
             throw new CryptographicException(
                 $"Expected one certificate, but any of these could be meant: {string.Join(", ", described)}. "
-                + "Use LoadCertificates() to load them all.");
+                + "Use LoadCertificates() to load them all, or FindCertificates() to pick one.");
         }
 
         var chosen = candidates[0];
-        AttachKey(chosen);
+        if (!TryAttachKey(chosen)) {
+            //Chosen again, as it no longer counts as having a key
+            return TakeOne(mustHavePrivateKey);
+        }
         _certs.Remove(chosen);
         return chosen.Certificate;
     }
@@ -79,7 +99,7 @@ internal sealed class CertificateSet : IDisposable
     /// <summary>Hands over every certificate, each leaf followed by its issuers.</summary>
     internal X509Certificate2Collection TakeAll()
     {
-        _certs.ForEach(AttachKey);
+        _certs.ForEach(x => TryAttachKey(x));
         var result = new X509Certificate2Collection();
         foreach (var item in OrderLeafFirst()) {
             result.Add(item.Certificate);
@@ -128,30 +148,90 @@ internal sealed class CertificateSet : IDisposable
     }
 
 
+    /// <summary>Reads one directory file, keeping nothing of it unless all of it can be read.</summary>
+    /// <returns>What to report of the file, or null.</returns>
+    private Exception? AddDiscovered(InputContents item, DiscoveredFileInput file)
+    {
+        var certs = new List<X509Certificate2>();
+        var keys = new List<InputKey>();
+        try {
+            foreach (var content in item.Contents) {
+                certs.AddRange(file.Directory.ReadContent(content, file.Directory.GetPkcs12Flags(_flags)));
+            }
+            KeyReader.ReadKeys(item, keys);
+            //Imported now, so that a file holding a key this platform cannot import is skipped whole
+            var privateKeys = keys.Where(x => x.Candidate.IsPrivate).Select(x => (Key: x, PublicKey: GetPublicKey(x))).ToList();
+
+            var failure = certs.Count == 0 ? file.GetNoCertificateFailure(item.Contents) : null;
+            certs.ForEach(Add);
+            certs.Clear();
+            _discoveredKeys.AddRange(privateKeys);
+            keys.RemoveAll(x => x.Candidate.IsPrivate);
+            return failure;
+
+        } finally {
+            certs.ForEach(x => x.Dispose());
+            keys.ForEach(x => x.Clear());
+        }
+    }
+
+
     private void Match(InputKey key)
     {
-        using var imported = key.Import(null);
-        //The key alone and not its algorithm identifier, which can be written in more than one way
-        var publicKey = PublicKey.CreateFromSubjectPublicKeyInfo(imported.ExportSubjectPublicKeyInfo(), out _).EncodedKeyValue.RawData;
-        var matches = _certs.FindAll(x => x.Certificate.GetPublicKey().AsSpan().SequenceEqual(publicKey));
-        if (matches.Count == 0) {
+        if (!Assign(key, GetPublicKey(key))) {
             throw new CryptographicException(
                 $"The {key.Describe()} does not belong to any certificate supplied: "
                 + $"{string.Join(", ", _certs.Select(x => x.Certificate.Subject))}.");
         }
-        matches.ForEach(x => x.Key = key);
     }
 
 
-    private void AttachKey(InputCertificate item)
+    /// <summary>Gives a private key to each certificate it belongs to.</summary>
+    /// <returns>Whether it belongs to any.</returns>
+    private bool Assign(InputKey key, byte[] publicKey)
+    {
+        var matches = _certs.FindAll(x => x.Certificate.GetPublicKey().AsSpan().SequenceEqual(publicKey));
+        matches.ForEach(x => x.Key = key);
+        return matches.Count > 0;
+    }
+
+
+    /// <summary>The key alone and not its algorithm identifier, which can be written in more than one way.</summary>
+    private static byte[] GetPublicKey(InputKey key)
+    {
+        using var imported = key.Import(null);
+        return PublicKey.CreateFromSubjectPublicKeyInfo(imported.ExportSubjectPublicKeyInfo(), out _).EncodedKeyValue.RawData;
+    }
+
+
+    /// <summary>A directory's own flags apply to what it supplies, and the loader's to everything else.</summary>
+    private X509KeyStorageFlags? GetFlags(LoaderInput input)
+        => (input as DiscoveredFileInput)?.Directory.KeyStorageFlags ?? _flags;
+
+
+    /// <summary>Attaches the key found for a certificate, if there is one and it has none yet.</summary>
+    /// <returns>
+    /// False if a directory's key could not be attached, which is reported and leaves the certificate without it. A
+    /// named key throws.
+    /// </returns>
+    private bool TryAttachKey(InputCertificate item)
     {
         if (item.Key is not { } key || item.Certificate.HasPrivateKey) {
-            return;
+            return true;
         }
         var bare = item.Certificate;
-        using var imported = key.Import(GetKeyFamily(key, bare));
-        item.Certificate = key.Input.RunAndNameFailure("private key", () => Store(imported.CopyToCertificate(bare)));
-        bare.Dispose();
+        Exception failure;
+        try {
+            using var imported = key.Import(GetKeyFamily(key, bare));
+            item.Certificate = key.Input.RunAndNameFailure("private key", () => Store(imported.CopyToCertificate(bare), GetFlags(key.Input)));
+            bare.Dispose();
+            return true;
+        } catch (Exception ex) when (key.Input is DiscoveredFileInput) {
+            failure = ex;
+        }
+        item.Key = null;
+        ((DiscoveredFileInput)key.Input).Report(failure);
+        return false;
     }
 
 
@@ -170,10 +250,10 @@ internal sealed class CertificateSet : IDisposable
 
 
     /// <summary>Stores a certificate's private key as asked. Takes ownership of the certificate.</summary>
-    private X509Certificate2 Store(X509Certificate2 cert)
+    private static X509Certificate2 Store(X509Certificate2 cert, X509KeyStorageFlags? flags)
     {
         //Windows TLS refuses a key held only in memory
-        var flags = _flags ?? (OperatingSystem.IsWindows() ? X509KeyStorageFlags.DefaultKeySet : null);
+        flags ??= OperatingSystem.IsWindows() ? X509KeyStorageFlags.DefaultKeySet : null;
         if (flags is null) {
             return cert;
         }
@@ -222,5 +302,6 @@ internal sealed class CertificateSet : IDisposable
     {
         _certs.ForEach(x => x.Certificate.Dispose());
         _keys.ForEach(x => x.Clear());
+        _discoveredKeys.ForEach(x => x.Key.Clear());
     }
 }

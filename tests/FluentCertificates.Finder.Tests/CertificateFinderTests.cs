@@ -85,7 +85,7 @@ public class CertificateFinderTests
     {
         var finder = new CertificateFinder(MockFileSystem).AddDirectory("/certs").AddDirectory("/certs");
 
-        var narrowed = finder.RemoveSource(new CertificateDirectorySource("/certs", false, MockFileSystem));
+        var narrowed = finder.RemoveSource(new CertificateDirectorySource("/certs", false, MockFileSystem) { KeyStorageFlags = X509KeyStorageFlags.DefaultKeySet });
 
         await Assert.That(narrowed.Sources).IsEmpty();
     }
@@ -154,7 +154,7 @@ public class CertificateFinderTests
         var results = new CertificateFinder(fs)
             .AddDirectory("/kept")
             .AddDirectory("/dropped")
-            .RemoveSource(new CertificateDirectorySource("/dropped", false, fs))
+            .RemoveSource(new CertificateDirectorySource("/dropped", false, fs) { KeyStorageFlags = X509KeyStorageFlags.DefaultKeySet })
             .ToList();
 
         await Assert.That(ThumbprintsOf(results)).IsEquivalentTo([kept.Thumbprint]);
@@ -2147,7 +2147,7 @@ public class CertificateFinderTests
         await Assert.That(printed).Contains("Password = ***");
         await Assert.That(printed).Contains("Path = /protected");
         await Assert.That(printed).Contains("SearchPattern = *");
-        await Assert.That(printed).Contains("KeyStorageFlags = DefaultKeySet");
+        await Assert.That(printed).Contains("KeyStorageFlags = null");
 
         //A source with no password says so rather than hiding that too
         await Assert.That((source with { Password = null }).ToString()).Contains("Password = null");

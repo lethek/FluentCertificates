@@ -2168,7 +2168,7 @@ public class CertificateQueryTests
         await Assert.That(printed).Contains("Password = ***");
         await Assert.That(printed).Contains("Path = /protected");
         await Assert.That(printed).Contains("SearchPattern = *");
-        await Assert.That(printed).Contains("KeyStorageFlags = DefaultKeySet");
+        await Assert.That(printed).Contains("KeyStorageFlags = null");
 
         //A source with no password says so rather than hiding that too
         await Assert.That((source with { Password = null }).ToString()).Contains("Password = null");
