@@ -5,14 +5,14 @@ using System.IO.Abstractions.TestingHelpers;
 using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
-using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
-using System.Security.Principal;
 using System.Text;
 
 using TUnit.Assertions.Enums;
+
+using static FluentCertificates.SearchTestHelpers;
 
 
 namespace FluentCertificates;
@@ -1400,7 +1400,7 @@ public class CertificateFinderTests
 
 
     [Test]
-    [MethodDataSource(nameof(SupportedFormats))]
+    [MethodDataSource(typeof(SearchTestHelpers), nameof(SupportedFormats))]
     public async Task EnumerateCertificates_EachSupportedExtension_IsLoaded(string fileName, string format)
     {
         using var cert = CreateSelfSignedCertificate("Formats");
@@ -1421,7 +1421,7 @@ public class CertificateFinderTests
     /// there the two file systems are the same one.
     /// </summary>
     [Test]
-    [MethodDataSource(nameof(SupportedFormats))]
+    [MethodDataSource(typeof(SearchTestHelpers), nameof(SupportedFormats))]
     public async Task EnumerateCertificates_EachSupportedExtension_IsReadThroughTheGivenFileSystem(
         string fileName, string format)
     {
@@ -1713,7 +1713,7 @@ public class CertificateFinderTests
     /// and the finder reports that as a directory holding no certificates.
     /// </summary>
     [Test]
-    [MethodDataSource(nameof(TextEncodings))]
+    [MethodDataSource(typeof(SearchTestHelpers), nameof(TextEncodings))]
     public async Task EnumerateCertificates_PemInAMarkedEncoding_IsLoaded(string name, Encoding encoding)
     {
         using var cert = CreateSelfSignedCertificate($"Encoded {name}");
@@ -1740,7 +1740,7 @@ public class CertificateFinderTests
 
 
     [Test]
-    [MethodDataSource(nameof(StoreNames))]
+    [MethodDataSource(typeof(SearchTestHelpers), nameof(StoreNames))]
     public async Task AddStore_MapsStoreNameToStoreString(StoreName name, string expected)
     {
         //CertificateAuthority maps to "CA": the enum name and the store name deliberately differ
@@ -1765,7 +1765,7 @@ public class CertificateFinderTests
 
 
     [Test]
-    [MethodDataSource(nameof(StoreNames))]
+    [MethodDataSource(typeof(SearchTestHelpers), nameof(StoreNames))]
     public async Task CertificateStoreSource_MapsStoreNameToItsSystemName(StoreName name, string expected)
     {
         //CertificateAuthority is the one whose system name differs from its enum name
@@ -1787,255 +1787,6 @@ public class CertificateFinderTests
         _ = use(new CertificateFinder().AddSource(source));
 
         await Assert.That(source.ReceivedPredicateCounts).IsEquivalentTo([1], CollectionOrdering.Matching);
-    }
-
-
-    /// <summary>
-    /// Captures every candidate the filter sees. Used from inside an expression tree, which cannot hold a
-    /// statement body, so the capture has to be a method call.
-    /// </summary>
-    private static X509Certificate2 Capture(X509Certificate2 certificate)
-    {
-        lock (Captured) {
-            Captured.Add(certificate);
-        }
-        return certificate;
-    }
-
-
-    private static readonly List<X509Certificate2> Captured = [];
-
-
-    /// <summary>
-    /// Overrides nothing but <c>Enumerate</c>, so it exercises what a minimal third-party source inherits.
-    /// </summary>
-    private sealed record MinimalSource(X509Certificate2 Certificate) : AbstractCertificateSource
-    {
-        public override string Kind => "Minimal";
-
-        protected override IEnumerable<CertificateBatch> Enumerate(CertificateFilter filter)
-            => [new CertificateBatch([Certificate], "only")];
-    }
-
-
-    /// <summary>
-    /// A source with a fixed kind and location, for exercising collation and predicate hand-off without a
-    /// real store or directory behind it.
-    /// </summary>
-    private sealed record StubSource(string SourceKind, string At, params X509Certificate2[] Certificates)
-        : AbstractCertificateSource
-    {
-        public override string Kind => SourceKind;
-
-        /// <summary>Whether this stub can enumerate backwards.</summary>
-        public bool Descending { get; init; }
-
-        /// <summary>
-        /// Whether this stub overrides the asynchronous members. Left off, it implements the synchronous
-        /// ones alone, which is what a third-party source with nothing to await would do.
-        /// </summary>
-        public bool Async { get; init; }
-
-        /// <summary>Whether this stub treats the certificates as its own to dispose.</summary>
-        public bool Owns { get; init; }
-
-        public List<int> ReceivedPredicateCounts { get; } = [];
-
-        /// <summary>Records which direction the source was read in, and whether it was read at all.</summary>
-        public List<string> Calls { get; } = [];
-
-        protected override IEnumerable<CertificateBatch> Enumerate(CertificateFilter filter)
-        {
-            ReceivedPredicateCounts.Add(filter.Predicates.Length);
-            Calls.Add("forward");
-            return [new CertificateBatch(Certificates, At)];
-        }
-
-        protected override IEnumerable<CertificateBatch>? EnumerateDescending(CertificateFilter filter)
-        {
-            if (!Descending) {
-                return null;
-            }
-            ReceivedPredicateCounts.Add(filter.Predicates.Length);
-            Calls.Add("descending");
-            //One batch, and a batch is read back to front for us: there is no order of batches to reverse
-            return [new CertificateBatch(Certificates, At)];
-        }
-
-        protected override IAsyncEnumerable<CertificateBatch> EnumerateAsync(
-            CertificateFilter filter,
-            CancellationToken cancellationToken)
-        {
-            if (!Async) {
-                return base.EnumerateAsync(filter, cancellationToken);
-            }
-            ReceivedPredicateCounts.Add(filter.Predicates.Length);
-            Calls.Add("forward-async");
-            return ToAsync([new CertificateBatch(Certificates, At)]);
-        }
-
-        protected override IAsyncEnumerable<CertificateBatch>? EnumerateDescendingAsync(
-            CertificateFilter filter,
-            CancellationToken cancellationToken)
-        {
-            if (!Async || !Descending) {
-                return base.EnumerateDescendingAsync(filter, cancellationToken);
-            }
-            ReceivedPredicateCounts.Add(filter.Predicates.Length);
-            Calls.Add("descending-async");
-            return ToAsync([new CertificateBatch(Certificates, At)]);
-        }
-
-        //No CancellationToken by design: a source is cancellable without checking one itself, which is
-        //half of what AsAsyncEnumerable_WhenCancelled_Throws pins by running against this stub both ways
-#pragma warning disable CS1998 //Nothing to await: the stub's certificates are already in memory
-        // ReSharper disable once AsyncMethodWithoutAwait
-        private static async IAsyncEnumerable<CertificateBatch> ToAsync(IEnumerable<CertificateBatch> batches)
-        {
-            foreach (var batch in batches) {
-                yield return batch;
-            }
-        }
-#pragma warning restore CS1998
-
-        //Defaults to leaving them alone: the certificates belong to the test unless Owns says otherwise
-        public override void Release(CertificateFinderResult result)
-        {
-            if (Owns) {
-                base.Release(result);
-            }
-        }
-    }
-
-
-    /// <summary>
-    /// A source that records what it was asked to release rather than disposing it, standing in for one
-    /// backed by a cache or a pool.
-    /// </summary>
-    private sealed record CountingReleaseSource(params X509Certificate2[] Certificates) : AbstractCertificateSource
-    {
-        public override string Kind => "Counting";
-
-        public List<X509Certificate2> Released { get; } = [];
-
-        protected override IEnumerable<CertificateBatch> Enumerate(CertificateFilter filter)
-            => [new CertificateBatch(Certificates, "at")];
-
-        public override void Release(CertificateFinderResult result)
-            => Released.Add(result.Certificate);
-    }
-
-
-    /// <summary>
-    /// A source that yields its first certificate and then gives up, standing in for a search cancelled
-    /// after it has already found something.
-    /// </summary>
-    private sealed record ThrowingSource(params X509Certificate2[] Certificates) : AbstractCertificateSource
-    {
-        public override string Kind => "Throwing";
-
-        /// <summary>Whether this stub treats the certificates as its own to dispose.</summary>
-        public bool Owns { get; init; }
-
-        protected override IEnumerable<CertificateBatch> Enumerate(CertificateFilter filter)
-        {
-            //A batch each, so the certificates it never reaches are never materialised into one
-            var yielded = 0;
-            foreach (var certificate in Certificates) {
-                if (yielded++ == 1) {
-                    throw new OperationCanceledException();
-                }
-                yield return new CertificateBatch([certificate], "at");
-            }
-        }
-
-        public override void Release(CertificateFinderResult result)
-        {
-            if (Owns) {
-                base.Release(result);
-            }
-        }
-    }
-
-
-    /// <summary>
-    /// The encodings a text file may be written in, each with the byte order mark that names it. UTF-8
-    /// is the one that carries no mark, and the one assumed when there is none.
-    /// </summary>
-    /// <remarks>
-    /// Each case is a factory rather than a value: <see cref="Encoding"/> is a mutable reference type,
-    /// so handing the same instance to every test would share it across them.
-    /// </remarks>
-    public static IEnumerable<Func<(string Name, Encoding Encoding)>> TextEncodings()
-    {
-        yield return () => ("UTF-8", new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        yield return () => ("UTF-8 with BOM", new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-        yield return () => ("UTF-16 LE", new UnicodeEncoding(bigEndian: false, byteOrderMark: true));
-        yield return () => ("UTF-16 BE", new UnicodeEncoding(bigEndian: true, byteOrderMark: true));
-        yield return () => ("UTF-32 LE", new UTF32Encoding(bigEndian: false, byteOrderMark: true));
-        yield return () => ("UTF-32 BE", new UTF32Encoding(bigEndian: true, byteOrderMark: true));
-    }
-
-
-    /// <summary>Every file extension the finder claims to support, with the format to write it in.</summary>
-    public static IEnumerable<(string FileName, string Format)> SupportedFormats()
-    {
-        yield return ("cert.pem", "pem");
-        yield return ("cert.ca-bundle", "pem");
-        yield return ("cert.crt", "der");
-        yield return ("cert.cer", "der");
-        yield return ("cert.der", "der");
-        yield return ("cert.pfx", "pkcs12");
-        yield return ("cert.p12", "pkcs12");
-        yield return ("cert.pkcs12", "pkcs12");
-        yield return ("cert.p7b", "pkcs7");
-        yield return ("cert.p7c", "pkcs7");
-    }
-
-
-    /// <summary>Every <see cref="StoreName"/>, with the system store name it maps to.</summary>
-    public static IEnumerable<(StoreName Name, string Expected)> StoreNames()
-    {
-        yield return (StoreName.AddressBook, "AddressBook");
-        yield return (StoreName.AuthRoot, "AuthRoot");
-        yield return (StoreName.CertificateAuthority, "CA");
-        yield return (StoreName.Disallowed, "Disallowed");
-        yield return (StoreName.My, "My");
-        yield return (StoreName.Root, "Root");
-        yield return (StoreName.TrustedPeople, "TrustedPeople");
-        yield return (StoreName.TrustedPublisher, "TrustedPublisher");
-    }
-
-
-    private static byte[] CertificateFileBytes(X509Certificate2 cert, string format)
-        => format switch {
-            "pem" => Encoding.ASCII.GetBytes(cert.ExportCertificatePem()),
-            "der" => cert.RawData,
-            "pkcs12" => cert.Export(X509ContentType.Pkcs12)!,
-            "pkcs7" => BuildPkcs7(cert),
-            _ => throw new ArgumentOutOfRangeException(nameof(format), format, null)
-        };
-
-
-    /// <summary>PEM text holding one <c>CERTIFICATE</c> block per certificate, in the order given.</summary>
-    private static string PemBundle(params X509Certificate2[] certificates)
-        => String.Join("\n", certificates.Select(x => x.ExportCertificatePem()));
-
-
-    /// <summary>A PKCS#7 bundle signed by <paramref name="signer"/>, carrying the others alongside it.</summary>
-    private static byte[] BuildPkcs7(X509Certificate2 signer, params X509Certificate2[] others)
-        => BuildPkcs7WithContent([0], signer, others);
-
-
-    /// <summary>The same over content the caller chose, for asserting what those bytes do not affect.</summary>
-    private static byte[] BuildPkcs7WithContent(byte[] content, X509Certificate2 signer, params X509Certificate2[] others)
-    {
-        var cms = new SignedCms(new ContentInfo(content), false);
-        cms.ComputeSignature(new CmsSigner(signer));
-        foreach (var cert in others) {
-            cms.AddCertificate(cert);
-        }
-        return cms.Encode();
     }
 
 
@@ -2518,13 +2269,6 @@ public class CertificateFinderTests
     }
 
 
-    /// <summary>Matches anything but the certificate named "Two", which it throws on.</summary>
-    private static bool ThrowsOnTwo(CertificateFinderResult result)
-        => result.Certificate.Subject == "CN=Two"
-            ? throw new InvalidOperationException("The predicate threw")
-            : true;
-
-
     /// <summary>
     /// The two ways of searching answer the same question, so they return the same results in the same
     /// order. Mixed sources, since collation across them is where an order could diverge.
@@ -2990,129 +2734,6 @@ public class CertificateFinderTests
             await Assert.That(() => certificate.Subject).ThrowsExactly<CryptographicException>();
         }
     }
-
-
-    /// <summary>
-    /// Denies the current user access to <paramref name="path"/> until the returned handle is disposed.
-    /// A deny rule beats the allow rules the directory inherits, so this works whether or not the test
-    /// process is elevated.
-    /// </summary>
-    [SupportedOSPlatform("windows")]
-    private static IDisposable DenyDirectoryAccess(string path)
-    {
-        var info = new DirectoryInfo(path);
-        var rule = new FileSystemAccessRule(
-            WindowsIdentity.GetCurrent().User!,
-            FileSystemRights.ListDirectory | FileSystemRights.ReadData,
-            InheritanceFlags.None,
-            PropagationFlags.None,
-            AccessControlType.Deny
-        );
-
-        var security = info.GetAccessControl();
-        security.AddAccessRule(rule);
-        info.SetAccessControl(security);
-
-        return new Restore(() => {
-            var reverting = info.GetAccessControl();
-            reverting.RemoveAccessRule(rule);
-            info.SetAccessControl(reverting);
-        });
-    }
-
-
-    private sealed class Restore(Action undo) : IDisposable
-    {
-        public void Dispose()
-            => undo();
-    }
-
-
-    /// <summary>
-    /// A <see cref="MockFileSystem"/> that counts asynchronous file reads, so a test can tell which of the
-    /// two file-reading APIs a search actually used.
-    /// </summary>
-    private sealed class CountingFileSystem : MockFileSystem
-    {
-        public int AsyncReads;
-
-        public CountingFileSystem()
-            : base(new MockFileSystemOptions { CreateDefaultTempDir = false })
-            => _file = new CountingFile(this, () => AsyncReads++);
-
-        public override IFile File => _file;
-
-        private readonly IFile _file;
-
-
-        private sealed class CountingFile(MockFileSystem fileSystem, Action onAsyncRead) : MockFile(fileSystem)
-        {
-            public override Task<byte[]> ReadAllBytesAsync(string path, CancellationToken cancellationToken = default)
-            {
-                onAsyncRead();
-                return base.ReadAllBytesAsync(path, cancellationToken);
-            }
-        }
-    }
-
-
-    /// <summary>A real directory on disk, removed with everything in it when the test scope ends.</summary>
-    private sealed class TempDirectory : IDisposable
-    {
-        public string Path { get; } =
-            System.IO.Path.Combine(System.IO.Path.GetTempPath(), "fluentcerts-" + Guid.NewGuid().ToString("N"));
-
-        public TempDirectory()
-            => Directory.CreateDirectory(Path);
-
-        public void Dispose()
-            => Directory.Delete(Path, true);
-    }
-
-
-    /// <summary>
-    /// Reads a batch's thumbprints and releases each result as it goes, so a test comparing only their
-    /// identities holds nothing afterwards. Each source decides what releasing means, so this is safe
-    /// whether the certificates were created by the search or supplied to it.
-    /// </summary>
-    private static List<string> ThumbprintsOf(IEnumerable<CertificateFinderResult> results)
-    {
-        var thumbprints = new List<string>();
-        foreach (var result in results) {
-            thumbprints.Add(result.Certificate.Thumbprint);
-            result.Source.Release(result);
-        }
-        return thumbprints;
-    }
-
-
-    private static X509Certificate2 CreateSelfSignedCertificate(string commonName)
-    {
-        using var key = ECDsa.Create();
-        var request = new CertificateRequest($"CN={commonName}", key, HashAlgorithmName.SHA256);
-        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddHours(1));
-    }
-
-
-    /// <summary>A certificate whose issuer field names <paramref name="issuerCommonName"/>, without an
-    /// actual issuing certificate: signed with its own key, so it proves nothing about signatures - only
-    /// useful for testing name comparisons against the asserted issuer name.</summary>
-    private static X509Certificate2 CreateIssuedCertificate(string subjectCommonName, string issuerCommonName)
-    {
-        using var key = ECDsa.Create();
-        var request = new CertificateRequest($"CN={subjectCommonName}", key, HashAlgorithmName.SHA256);
-        var generator = X509SignatureGenerator.CreateForECDsa(key);
-        return request.Create(
-            new X500DistinguishedName($"CN={issuerCommonName}"),
-            generator,
-            DateTimeOffset.UtcNow.AddMinutes(-5),
-            DateTimeOffset.UtcNow.AddHours(1),
-            Guid.NewGuid().ToByteArray());
-    }
-
-
-    private static MockFileSystem CreateEmptyMockFileSystem()
-        => new(new MockFileSystemOptions { CreateDefaultTempDir = false });
 
 
     private static List<(string Name, StoreLocation Location)> StoresOf(CertificateFinder finder)
