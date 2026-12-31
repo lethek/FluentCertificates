@@ -1001,7 +1001,7 @@ The name still decides one thing. A file called `.pem` or `.ca-bundle` may legit
 certificates, so an empty one is not reported. Under the other extensions an empty result means the
 file is not what it claims, and it reaches `OnLoadFailure`.
 
-A file called `.pfx`, `.p12` or `.pkcs12` is only ever read as binary PKCS#12.
+A file called `.pfx`, `.p12` or `.pkcs12` is not recognised by content, and goes straight to the PKCS#12 loader.
 
 Pass a `password` to read password-protected PKCS#12 files. One password covers the directory, and a file it does not open is skipped like any other unreadable file.
 

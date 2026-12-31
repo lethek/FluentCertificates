@@ -252,10 +252,13 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
     /// <summary>
     /// Reads the certificates out of one structure, passing over a PEM block that holds none unless it is
     /// labelled <c>CERTIFICATE</c>. That label, like a binary file, promises one, so failing to read it is
-    /// an error.
+    /// an error. A block that is not valid PEM has nothing to read, and is passed over whatever its label.
     /// </summary>
     private void ReadContent(Content content, X509Certificate2Collection certs)
     {
+        if (content.Kind == ContentKind.DamagedBlock) {
+            return;
+        }
         if (content.Kind == ContentKind.CertificateBundle) {
             certs.AddRange(DecodePkcs7(content.Der));
         } else if (content.Kind == ContentKind.Pkcs12) {
@@ -266,7 +269,7 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
     }
 
 
-    /// <summary>Whether content is a whole binary file. An undecoded PEM block has no label either.</summary>
+    /// <summary>Whether content is a whole binary file. A key encrypted by OpenSSL's own method has no label either.</summary>
     private static bool IsBinary(Content content)
         => content.Label is null && content.Kind != ContentKind.LegacyEncryptedPrivateKey;
 

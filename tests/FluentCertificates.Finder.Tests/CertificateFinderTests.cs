@@ -2248,6 +2248,25 @@ public class CertificateFinderTests
     }
 
 
+    /// <summary>A block that is not valid PEM is passed over, whatever its label, and costs the file nothing else.</summary>
+    [Test]
+    public async Task EnumerateCertificates_BlockThatIsNotBase64_IsPassedOver()
+    {
+        const string damaged = "-----BEGIN CERTIFICATE-----\nM!I\n-----END CERTIFICATE-----\n";
+        using var cert = CreateSelfSignedCertificate("Beside A Damaged Block");
+
+        var (results, skipped) = ReadReportingFailures(
+            null,
+            ("both.crt", Encoding.UTF8.GetBytes(damaged + cert.ExportCertificatePem())),
+            ("only.crt", Encoding.UTF8.GetBytes(damaged)),
+            ("only.pem", Encoding.UTF8.GetBytes(damaged))
+        );
+
+        await Assert.That(ThumbprintsOf(results)).IsEquivalentTo([cert.Thumbprint]);
+        await Assert.That(skipped).IsEquivalentTo(["only.crt"]);
+    }
+
+
     private static (List<CertificateFinderResult> Results, List<string> Skipped) ReadReportingFailures(
         string? password, params (string Name, byte[] Data)[] files)
     {
