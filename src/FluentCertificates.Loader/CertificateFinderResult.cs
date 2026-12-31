@@ -3,7 +3,7 @@ using System.Security.Cryptography.X509Certificates;
 namespace FluentCertificates;
 
 /// <summary>
-/// A certificate found by a <see cref="CertificateFinder"/>, together with where it was found.
+/// A certificate found by a <c>CertificateFinder</c>, together with where it was found.
 /// </summary>
 public record CertificateFinderResult
 {

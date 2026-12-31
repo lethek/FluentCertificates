@@ -48,6 +48,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\FluentCertificates.Common\FluentCertificates.Common.csproj" />
+    <ProjectReference Include="..\FluentCertificates.Loader\FluentCertificates.Loader.csproj" />
   </ItemGroup>
 
   <ItemGroup>
