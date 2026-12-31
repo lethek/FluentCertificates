@@ -115,4 +115,5 @@ public static class AsymmetricAlgorithmExtensions
             password.IsEmpty
                 ? key.ExportPkcs8PrivateKeyPem()
                 : key.ExportEncryptedPkcs8PrivateKeyPem(password)
-        );}
+        );
+}

@@ -228,7 +228,7 @@ public record CertificateBuilder
     /// one compiles. Nothing but the name says which is which.</remarks>
     private CertificateBuilder WithKeyPair(AsymmetricAlgorithm? value)
         => this with {
-            _keyAlgorithm = GetKeyAlgorithm(value) ?? KeyAlgorithm,
+            _keyAlgorithm = ((CertificateKey?)value)?.GetKeyAlgorithm() ?? KeyAlgorithm,
             PublicKey = value != null ? new PublicKey(value) : null,
             KeyPair = value == null ? null : new CertificateKey(value)
         };
@@ -237,7 +237,8 @@ public record CertificateBuilder
     /// <inheritdoc cref="WithKeyPair(AsymmetricAlgorithm)"/>
     private CertificateBuilder WithKeyPair(CertificateKey? value)
         => this with {
-            _keyAlgorithm = GetKeyAlgorithm(value) ?? KeyAlgorithm,
+            //The key's own parameters win over anything previously configured
+            _keyAlgorithm = value?.GetKeyAlgorithm() ?? KeyAlgorithm,
             PublicKey = CreatePublicKey(value),
             KeyPair = value
         };
@@ -1371,11 +1372,6 @@ public record CertificateBuilder
     }
 #pragma warning restore FLUENTCERT001
 #pragma warning restore CS0618 // Type or member is obsolete
-
-
-    /// <summary>Derives a <see cref="KeyAlgorithm"/> from a supplied key, whose own parameters win over anything previously configured.</summary>
-    private static KeyAlgorithm? GetKeyAlgorithm(CertificateKey? keys)
-        => keys?.GetKeyAlgorithm();
 
 
     /// <summary>Builds the <see cref="PublicKey"/> for a supplied key pair.</summary>

@@ -409,6 +409,8 @@ public sealed record KeyAlgorithm
 #pragma warning disable CS0618 // Type or member is obsolete
             KeyAlgorithmFamily.Dsa => System.Security.Cryptography.DSA.Create(KeyLength!.Value),
 #pragma warning restore CS0618 // Type or member is obsolete
+            //Unreachable, so no test kills this: ThrowIfUnsupported rejects a post-quantum family the
+            //target framework cannot generate, and the switch above takes the ones it can
             _ => throw new InvalidOperationException($"Unsupported {nameof(KeyAlgorithm)}: {Name}")
         });
     }
