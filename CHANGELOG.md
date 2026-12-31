@@ -18,6 +18,7 @@ release rather than record it as it happened.
 - `CertificateLoader`, in the new `FluentCertificates.Loader` package, which loads and searches certificates from files, PEM text, bytes, directories, stores, held certificates and custom sources, and loads keys, certificate signing requests and certificate revocation lists from files, PEM text, bytes and directories.
 - `CertificateKey.HasPrivateKey`.
 - `CertificateKey.ExportEncryptedPkcs8PrivateKeyPem(password)`, which uses the library's default encryption settings.
+- `CertificateKey.ExportSubjectPublicKeyInfoPem`.
 - `CertificateDirectorySource.Extensions`, which replaces the file extensions a directory reads.
 
 ### Changed
