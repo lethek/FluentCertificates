@@ -359,8 +359,8 @@ public record CertificateFinder : IEnumerable<CertificateFinderResult>
     /// <param name="dir">The directory path.</param>
     /// <param name="recurse">Whether to search subdirectories.</param>
     /// <param name="searchPattern">Which file names to read. See <see cref="CertificateDirectorySource.SearchPattern"/>.</param>
-    /// <param name="password">The password protecting the PKCS#12 files. See <see cref="CertificateDirectorySource.Password"/>.</param>
-    /// <param name="keyStorageFlags">The flags the PKCS#12 files are loaded with. See <see cref="CertificateDirectorySource.KeyStorageFlags"/>.</param>
+    /// <param name="password">The password protecting the PKCS#12 files and encrypted private keys. See <see cref="CertificateDirectorySource.Password"/>.</param>
+    /// <param name="keyStorageFlags">How the private keys from this directory are stored. See <see cref="CertificateDirectorySource.KeyStorageFlags"/>.</param>
     /// <returns>A new <see cref="CertificateFinder"/> instance with the directory added.</returns>
     public CertificateFinder AddDirectory(string dir, bool recurse = false, string searchPattern = "*", string? password = null, X509KeyStorageFlags keyStorageFlags = X509KeyStorageFlags.DefaultKeySet)
         => this with { Loader = Loader.AddDirectory(dir, recurse, searchPattern, password, keyStorageFlags) };
@@ -370,8 +370,8 @@ public record CertificateFinder : IEnumerable<CertificateFinderResult>
     /// <param name="dirs">The directory paths.</param>
     /// <param name="recurse">Whether to search subdirectories.</param>
     /// <param name="searchPattern">Which file names to read in every one of these directories.</param>
-    /// <param name="password">The password protecting the PKCS#12 files in every one of these directories.</param>
-    /// <param name="keyStorageFlags">The flags the PKCS#12 files in every one of these directories are loaded with. See <see cref="CertificateDirectorySource.KeyStorageFlags"/>.</param>
+    /// <param name="password">The password protecting the PKCS#12 files and encrypted private keys in every one of these directories.</param>
+    /// <param name="keyStorageFlags">How the private keys from every one of these directories are stored. See <see cref="CertificateDirectorySource.KeyStorageFlags"/>.</param>
     /// <returns>A new <see cref="CertificateFinder"/> instance with the directories added.</returns>
     public CertificateFinder AddDirectories(IEnumerable<string> dirs, bool recurse = false, string searchPattern = "*", string? password = null, X509KeyStorageFlags keyStorageFlags = X509KeyStorageFlags.DefaultKeySet)
         => this with { Loader = Loader.AddDirectories(dirs, recurse, searchPattern, password, keyStorageFlags) };
@@ -384,7 +384,7 @@ public record CertificateFinder : IEnumerable<CertificateFinderResult>
     /// <param name="dirs">The directory paths.</param>
     /// <returns>A new <see cref="CertificateFinder"/> instance with the directories added.</returns>
     public CertificateFinder AddDirectories(params string[] dirs)
-        => this with { Loader = Loader.AddDirectories(dirs) };
+        => AddDirectories(dirs, false);
 
 
     /// <summary>Adds certificates the caller already holds. They are never disposed by the finder.</summary>
