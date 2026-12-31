@@ -9,7 +9,7 @@ internal sealed class CertificateSet : IDisposable
 {
     private readonly List<InputCertificate> _certs = [];
     private readonly List<InputKey> _keys = [];
-    private readonly List<MatchableKey> _discoveredKeys = [];
+    private readonly KeyRing _ring = new();
     private readonly X509KeyStorageFlags? _flags;
 
 
@@ -29,34 +29,36 @@ internal sealed class CertificateSet : IDisposable
         var set = new CertificateSet(flags);
         try {
             //Keys first, as reading them tells a missing password from a wrong one
-            foreach (var item in contents.Items.Where(x => x.Input is not DiscoveredFileInput)) {
+            foreach (var item in contents.Inputs.Where(x => !x.Input.SkipsFailures)) {
                 KeyReader.ReadKeys(item, set._keys);
             }
             contents.ReadEach(item => {
-                if (item.Input is DiscoveredFileInput file) {
-                    return set.AddDiscovered(item, file);
+                if (item.Input.SkipsFailures) {
+                    return set.AddDiscovered(item);
                 }
-                ReadCertificates(item, flags, set.Add);
-                while (item.Results.TryDequeue(out var result)) {
-                    set.Add(new InputCertificate(result));
+                foreach (var cert in item.Input.ReadCertificates(item.Contents, flags)) {
+                    set.Add(cert);
                 }
                 return null;
+            }, held => {
+                while (held.Results.TryDequeue(out var result)) {
+                    set.Add(new InputCertificate(result));
+                }
             });
             if (set._certs.Count == 0) {
                 throw contents.CreateNotFoundException("a certificate");
             }
             //A store or held certificate may have its own key, or else TakeOne says that none has
-            if (mustHavePrivateKey && !set._keys.Exists(x => x.Candidate.IsPrivate) && set._discoveredKeys.Count == 0
+            if (mustHavePrivateKey && !set._keys.Exists(x => x.Candidate.IsPrivate) && set._ring.IsEmpty
                 && set._certs.TrueForAll(x => x.IsFromFile && !x.Certificate.HasPrivateKey)) {
                 throw contents.CreateNotFoundException("a private key");
             }
             contents.ThrowIfAnyUnrecognised();
-            //A directory's keys first, so that a named one is kept where both hold it. One that belongs to no
-            //certificate is passed over
-            set._discoveredKeys.ForEach(x => set.Assign(x));
+            //A named key must belong to a certificate, and a directory's that belongs to none is passed over
             foreach (var key in set._keys.Where(x => x.Candidate.IsPrivate)) {
-                set.Match(key);
+                set.AddNamed(key);
             }
+            set.AssignKeys();
             return set;
         } catch {
             set.Dispose();
@@ -122,43 +124,6 @@ internal sealed class CertificateSet : IDisposable
     }
 
 
-    /// <summary>Loads each certificate an input holds, passing over what holds none.</summary>
-    /// <param name="item">The input.</param>
-    /// <param name="flags">How to store the private keys of a PFX, or <see langword="null"/> for the default.</param>
-    /// <param name="add">Takes each certificate, which it then owns.</param>
-    /// <exception cref="CryptographicException">A certificate cannot be read.</exception>
-    internal static void ReadCertificates(InputContents item, X509KeyStorageFlags? flags, Action<X509Certificate2> add)
-    {
-        var input = item.Input;
-        foreach (var content in item.Contents) {
-            if (content.IsUnreadableCertificate) {
-                throw input.CreateUnreadableBlockException(content);
-            }
-            //A structure of another kind loads nothing, so what it would be called is never used
-            var what = content.Kind switch {
-                ContentKind.CertificateBundle => "PKCS#7 bundle",
-                ContentKind.Pkcs12 => "PFX",
-                _ => "certificate"
-            };
-            var found = input.RunAndNameFailure(content.AddLine(what),
-                () => LoadContent(content, input.Password, flags ?? X509KeyStorageFlags.DefaultKeySet));
-            foreach (var cert in found) {
-                add(cert);
-            }
-        }
-    }
-
-
-    /// <summary>Loads the certificates one structure holds, which is none if it is of another kind.</summary>
-    internal static X509Certificate2Collection LoadContent(Content content, string? password, X509KeyStorageFlags flags)
-        => content.Kind switch {
-            ContentKind.Certificate => [CertTools.LoadCertificate(content.Der)],
-            ContentKind.CertificateBundle => CertTools.LoadPkcs7Collection(content.Der),
-            ContentKind.Pkcs12 => CertTools.LoadPkcs12Collection(content.Der, password, flags),
-            _ => []
-        };
-
-
     private void Add(X509Certificate2 cert)
         => Add(new InputCertificate(cert));
 
@@ -180,19 +145,19 @@ internal sealed class CertificateSet : IDisposable
 
     /// <summary>Reads one directory file, keeping nothing of it unless all of it can be read.</summary>
     /// <returns>What to report of the file, or null.</returns>
-    private Exception? AddDiscovered(InputContents item, DiscoveredFileInput file)
+    private Exception? AddDiscovered(InputContents item)
     {
-        var certs = file.ReadCertificates(item.Contents, _flags);
+        var certs = item.Input.ReadCertificates(item.Contents, _flags);
         var keys = new List<MatchableKey>();
         try {
             keys = MatchableKey.ReadAll(item);
 
-            var failure = certs.Count == 0 ? file.GetNoCertificateFailure(item.Contents) : null;
+            var failure = certs.Count == 0 ? item.Input.GetNoCertificateFailure(item.Contents) : null;
             foreach (var cert in certs) {
                 Add(cert);
             }
             certs.Clear();
-            _discoveredKeys.AddRange(keys);
+            _ring.AddRange(keys);
             keys.Clear();
             return failure;
 
@@ -205,13 +170,15 @@ internal sealed class CertificateSet : IDisposable
     }
 
 
-    private void Match(InputKey key)
+    /// <summary>Adds a named key, and refuses one that belongs to no certificate it can be attached to.</summary>
+    private void AddNamed(InputKey key)
     {
         var matchable = MatchableKey.Import(key);
-        if (Assign(matchable)) {
+        _ring.AddRange([matchable]);
+        if (_certs.Exists(x => x.IsFromFile && matchable.BelongsTo(x.Certificate))) {
             return;
         }
-        //No file holds it, or Assign would have found it
+        //No file holds it, or the search above would have found it
         if (_certs.Find(x => matchable.BelongsTo(x.Certificate)) is { } other) {
             throw new CryptographicException(
                 $"The {key.Describe()} belongs to {other.Certificate.Subject}, which came from a store, held certificates "
@@ -223,13 +190,12 @@ internal sealed class CertificateSet : IDisposable
     }
 
 
-    /// <summary>Gives a private key to each certificate from a file, PEM text or data that it belongs to.</summary>
-    /// <returns>Whether it belongs to any.</returns>
-    private bool Assign(MatchableKey key)
+    /// <summary>Gives each certificate from a file, PEM text or data the private key that belongs to it.</summary>
+    private void AssignKeys()
     {
-        var matches = _certs.FindAll(x => x.IsFromFile && key.BelongsTo(x.Certificate));
-        matches.ForEach(x => x.Key = key.Key);
-        return matches.Count > 0;
+        foreach (var item in _certs.Where(x => x.IsFromFile)) {
+            item.Key = _ring.Find(item.Certificate.GetPublicKey())?.Key;
+        }
     }
 
 
@@ -243,14 +209,14 @@ internal sealed class CertificateSet : IDisposable
     /// </returns>
     internal static X509Certificate2? AttachKey(InputKey key, X509Certificate2 bare, X509KeyStorageFlags? loaderFlags)
     {
-        var flags = (key.Input as DiscoveredFileInput)?.Directory.KeyStorageFlags ?? loaderFlags;
+        var flags = key.Input.GetKeyStorageFlags(loaderFlags);
         try {
             using var imported = key.Import(GetKeyFamily(key, bare));
             var withKey = key.Input.RunAndNameFailure("private key", () => Store(imported.CopyToCertificate(bare), flags));
             bare.Dispose();
             return withKey;
-        } catch (Exception ex) when (key.Input is DiscoveredFileInput file) {
-            file.Report(ex);
+        } catch (Exception ex) when (key.Input.SkipsFailures) {
+            key.Input.Report(ex);
             return null;
         }
     }
@@ -339,6 +305,6 @@ internal sealed class CertificateSet : IDisposable
     {
         _certs.ForEach(x => x.Release());
         _keys.ForEach(x => x.Clear());
-        _discoveredKeys.ForEach(x => x.Key.Clear());
+        _ring.Dispose();
     }
 }

@@ -159,10 +159,10 @@ public sealed partial record CertificateLoader
     /// <remarks>
     /// <para>Nothing is read until the query is enumerated or a terminal is called.</para>
     /// <para>
-    /// A file, PEM text and data must be readable. The search throws what <see cref="LoadCertificates"/> would
-    /// when it reaches one that cannot be read, holds nothing recognised, needs a password it was not given, or
-    /// holds a damaged or unrecognised certificate or private key block. One holding no certificate, such as a
-    /// signing request, yields nothing.
+    /// A file, PEM text and data must be readable. The search, like <see cref="LoadCertificates"/>, throws when it
+    /// reaches one that cannot be read, holds nothing recognised, needs a password it was not given, or holds a
+    /// damaged or unrecognised certificate or private key block. With several such sources, which error comes first
+    /// can differ between the two. One holding no certificate, such as a signing request, yields nothing.
     /// </para>
     /// <para>
     /// A private key found in any file, PEM text, data or directory is attached to its certificate found in any of

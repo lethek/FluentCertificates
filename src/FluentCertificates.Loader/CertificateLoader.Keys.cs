@@ -91,8 +91,8 @@ public sealed partial record CertificateLoader
         var keys = new List<InputKey>();
         try {
             contents.ReadEach(item => {
-                if (item.Input is DiscoveredFileInput file) {
-                    return ReadDiscoveredKeys(item, file, mustBePrivate, keys);
+                if (item.Input.SkipsFailures) {
+                    return ReadDiscoveredKeys(item, mustBePrivate, keys);
                 }
                 KeyReader.ReadKeys(item, keys);
                 return null;
@@ -118,11 +118,11 @@ public sealed partial record CertificateLoader
 
     /// <summary>Reads the keys of one directory file, keeping none of them unless all of them can be read.</summary>
     /// <returns>What to report of the file, or null.</returns>
-    private static Exception? ReadDiscoveredKeys(InputContents item, DiscoveredFileInput file, bool mustBePrivate, List<InputKey> keys)
+    private static Exception? ReadDiscoveredKeys(InputContents item, bool mustBePrivate, List<InputKey> keys)
     {
         var found = MatchableKey.ReadAll(item, withPublicKeys: true).ConvertAll(x => x.Key);
         keys.AddRange(found);
-        return file.GetFailureUnlessWanted(item.Contents, found.Exists(x => x.Candidate.IsPrivate || !mustBePrivate));
+        return item.Input.GetFailureUnlessWanted(item.Contents, found.Exists(x => x.Candidate.IsPrivate || !mustBePrivate));
     }
 
 

@@ -9,26 +9,30 @@ namespace FluentCertificates.Internals;
 /// </remarks>
 internal sealed class LoaderContents : IDisposable
 {
-    private readonly List<InputContents> _items = [];
+    private readonly List<ReadItem> _items = [];
 
 
-    /// <param name="inputs">The inputs to read.</param>
-    /// <param name="withCertificateSources">Whether to read the sources that hold certificates only.</param>
-    internal static LoaderContents Read(IReadOnlyCollection<LoaderInput> inputs, bool withCertificateSources = false)
+    /// <param name="requests">What to read.</param>
+    /// <param name="filter">
+    /// What to search the sources that hold certificates only with, or <see langword="null"/> not to read them.
+    /// </param>
+    internal static LoaderContents Read(IReadOnlyCollection<ReadRequest> requests, CertificateFilter? filter = null)
     {
         var contents = new LoaderContents();
         try {
-            foreach (var input in inputs) {
+            foreach (var (input, holder) in requests) {
                 try {
-                    var item = new InputContents(input, input.ReadContents());
-                    contents._items.Add(item);
-                    if (withCertificateSources && input is SourceInput held) {
-                        foreach (var result in held.Source.Find(CertificateFilter.Empty)) {
-                            item.Results.Enqueue(result);
+                    if (input != null) {
+                        contents._items.Add(new InputContents(input, input.ReadContents()));
+                    } else if (filter != null) {
+                        var held = new HeldContents();
+                        contents._items.Add(held);
+                        foreach (var result in holder!.Find(filter)) {
+                            held.Results.Enqueue(result);
                         }
                     }
-                } catch (Exception ex) when (input is DiscoveredFileInput file) {
-                    file.Report(ex);
+                } catch (Exception ex) when (input is { SkipsFailures: true }) {
+                    input.Report(ex);
                 }
             }
             return contents;
@@ -41,24 +45,26 @@ internal sealed class LoaderContents : IDisposable
 
     /// <summary>The asynchronous counterpart of <see cref="Read"/>.</summary>
     internal static async ValueTask<LoaderContents> ReadAsync(
-        IReadOnlyCollection<LoaderInput> inputs,
+        IReadOnlyCollection<ReadRequest> requests,
         CancellationToken cancellationToken,
-        bool withCertificateSources = false)
+        CertificateFilter? filter = null)
     {
         var contents = new LoaderContents();
         try {
-            foreach (var input in inputs) {
+            foreach (var (input, holder) in requests) {
                 cancellationToken.ThrowIfCancellationRequested();
                 try {
-                    var item = new InputContents(input, await input.ReadContentsAsync(cancellationToken).ConfigureAwait(false));
-                    contents._items.Add(item);
-                    if (withCertificateSources && input is SourceInput held) {
-                        await foreach (var result in held.Source.FindAsync(CertificateFilter.Empty, cancellationToken).ConfigureAwait(false)) {
-                            item.Results.Enqueue(result);
+                    if (input != null) {
+                        contents._items.Add(new InputContents(input, await input.ReadContentsAsync(cancellationToken).ConfigureAwait(false)));
+                    } else if (filter != null) {
+                        var held = new HeldContents();
+                        contents._items.Add(held);
+                        await foreach (var result in holder!.FindAsync(filter, cancellationToken).ConfigureAwait(false)) {
+                            held.Results.Enqueue(result);
                         }
                     }
-                } catch (Exception ex) when (ex is not OperationCanceledException && input is DiscoveredFileInput file) {
-                    file.Report(ex);
+                } catch (Exception ex) when (ex is not OperationCanceledException && input is { SkipsFailures: true }) {
+                    input.Report(ex);
                 }
             }
             cancellationToken.ThrowIfCancellationRequested();
@@ -71,7 +77,7 @@ internal sealed class LoaderContents : IDisposable
 
 
     /// <summary>The inputs in the order they were added, each with what it holds.</summary>
-    internal IReadOnlyList<InputContents> Items => _items;
+    internal IEnumerable<InputContents> Inputs => _items.OfType<InputContents>();
 
 
     /// <summary>
@@ -82,23 +88,26 @@ internal sealed class LoaderContents : IDisposable
     /// Reads one input, and must keep nothing of it if it throws. It returns what to report of a directory file that
     /// is read all the same, or null.
     /// </param>
-    internal void ReadEach(Func<InputContents, Exception?> read)
+    /// <param name="take">Takes the certificates of a source that holds nothing else, in its turn.</param>
+    internal void ReadEach(Func<InputContents, Exception?> read, Action<HeldContents>? take = null)
     {
         for (var i = 0; i < _items.Count;) {
-            var item = _items[i];
-            var file = item.Input as DiscoveredFileInput;
+            if (_items[i] is not InputContents item) {
+                take?.Invoke((HeldContents)_items[i++]);
+                continue;
+            }
             Exception? failure;
             try {
                 failure = read(item);
                 i++;
-            } catch (Exception ex) when (file != null) {
+            } catch (Exception ex) when (item.Input.SkipsFailures) {
                 Clear(item.Contents);
                 _items.RemoveAt(i);
                 failure = ex;
             }
             //Outside the try, so that an exception from the caller's callback is not taken for a bad file
             if (failure != null) {
-                file?.Report(failure);
+                item.Input.Report(failure);
             }
         }
     }
@@ -112,7 +121,7 @@ internal sealed class LoaderContents : IDisposable
     /// <exception cref="CryptographicException">An input holds neither a PEM block nor binary data of a known kind.</exception>
     internal void ThrowIfAnyUnrecognised()
     {
-        var unrecognised = _items.Find(item => item.Input is not (DiscoveredFileInput or SourceInput)
+        var unrecognised = Inputs.FirstOrDefault(item => !item.Input.SkipsFailures
             && item.Contents.All(x => x is { Kind: ContentKind.Unknown, Label: null }));
         if (unrecognised != null) {
             throw new CryptographicException($"Could not read {unrecognised.Input.Name}, which holds {DescribeContents(unrecognised)}.");
@@ -124,8 +133,7 @@ internal sealed class LoaderContents : IDisposable
     /// <param name="wanted">What was asked for, with its article, such as "a private key".</param>
     internal CryptographicException CreateNotFoundException(string wanted)
     {
-        var inputs = _items.Where(x => x.Input is not SourceInput)
-            .Select(x => $"{x.Input.Name} holds {DescribeContents(x)}")
+        var inputs = Inputs.Select(x => $"{x.Input.Name} holds {DescribeContents(x)}")
             .ToList();
         //Empty where no file, PEM text or data was read, as with a store or an empty directory
         return new($"Expected {wanted}, but {(inputs.Count == 0 ? "nothing was read" : string.Join(", ", inputs))}.");
@@ -154,10 +162,12 @@ internal sealed class LoaderContents : IDisposable
 
     public void Dispose()
     {
-        foreach (var item in _items) {
+        foreach (var item in Inputs) {
             Clear(item.Contents);
-            //Read, but never taken into a certificate set
-            while (item.Results.TryDequeue(out var result)) {
+        }
+        //Read, but never taken into a certificate set
+        foreach (var held in _items.OfType<HeldContents>()) {
+            while (held.Results.TryDequeue(out var result)) {
                 result.Source.Release(result);
             }
         }

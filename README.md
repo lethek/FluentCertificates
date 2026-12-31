@@ -1166,9 +1166,9 @@ var query = loader.FindCertificates();
 `FindCertificates()` returns a `CertificateQuery` over the sources the loader holds at that moment. Nothing is read
 until you enumerate it or call a method such as `First`. `loader.Sources` lists the sources in the order added.
 
-A file, PEM text and bytes must be readable, as they must for a load. A search throws what `LoadCertificates()` would
-when it reaches one that is missing, holds nothing recognised, needs a password, holds a damaged block or holds a
-private key the platform cannot import.
+A file, PEM text and bytes must be readable, as they must for a load. A search, like a load, throws when it reaches one
+that is missing, holds nothing recognised, needs a password, holds a damaged block or holds a private key the platform
+cannot import. With several such sources, which error comes first can differ between the two.
 
 A search attaches a private key found in any file or directory to its certificate found in any file or directory, as a
 load does. No such key is attached to a certificate from a store, from `AddCertificates` or from a source of your own.

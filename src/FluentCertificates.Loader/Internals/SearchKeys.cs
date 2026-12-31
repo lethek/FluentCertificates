@@ -9,10 +9,10 @@ namespace FluentCertificates.Internals;
 internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources, X509KeyStorageFlags? flags) : IDisposable
 {
     private readonly List<AbstractCertificateSource> _sources = sources.Where(x => x is INamedSource or CertificateDirectorySource).Distinct().ToList();
-    private readonly Dictionary<CertificateDirectorySource, List<DiscoveredFileInput>> _files = [];
+    private readonly Dictionary<CertificateDirectorySource, List<LoaderInput>> _files = [];
     private readonly Dictionary<LoaderInput, List<Content>> _unopened = [];
     private readonly Dictionary<INamedSource, LoaderContents> _named = [];
-    private List<MatchableKey> _keys = [];
+    private readonly KeyRing _keys = new();
     private bool _gathered;
 
 
@@ -41,7 +41,7 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
         foreach (var (named, input) in ListInputs()) {
             Keep(named, input, LoaderContents.Read([input]));
         }
-        Complete();
+        _gathered = true;
     }
 
 
@@ -54,7 +54,7 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
         foreach (var (named, input) in ListInputs(cancellationToken)) {
             Keep(named, input, await LoaderContents.ReadAsync([input], cancellationToken).ConfigureAwait(false));
         }
-        Complete();
+        _gathered = true;
     }
 
 
@@ -81,12 +81,12 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
     /// <summary>
     /// The files of a directory, which is listed the first time only. Gathering drops those that cannot be read.
     /// </summary>
-    internal IReadOnlyList<DiscoveredFileInput> GetFiles(
+    internal IReadOnlyList<LoaderInput> GetFiles(
         CertificateDirectorySource directory,
         CancellationToken cancellationToken = default)
     {
         if (!_files.TryGetValue(directory, out var files)) {
-            _files[directory] = files = directory.CreateInputs(cancellationToken).Cast<DiscoveredFileInput>().ToList();
+            _files[directory] = files = directory.CreateInputs(cancellationToken).ToList();
         }
         return files;
     }
@@ -98,15 +98,13 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
     /// </summary>
     internal X509Certificate2 AttachKey(X509Certificate2 cert)
     {
-        if (cert.HasPrivateKey || _keys.Count == 0) {
+        if (cert.HasPrivateKey || _keys.IsEmpty) {
             return cert;
         }
         var publicKey = cert.GetPublicKey();
-        int index;
-        while ((index = _keys.FindLastIndex(x => x.BelongsTo(publicKey))) >= 0) {
-            var key = _keys[index].Key;
-            if (OpenPfxOf(key.Input)) {
-                return CertificateSet.AttachKey(key, cert, flags) ?? cert;
+        while (_keys.Find(publicKey) is { } match) {
+            if (OpenPfxOf(match.Key.Input)) {
+                return CertificateSet.AttachKey(match.Key, cert, flags) ?? cert;
             }
         }
         return cert;
@@ -126,21 +124,14 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
             return true;
         }
         try {
-            if (input is DiscoveredFileInput discovered) {
-                CheckCertificates(pfx, discovered);
-            } else {
-                CertificateSet.ReadCertificates(new(input, pfx), flags, x => x.Dispose());
-            }
+            input.CheckCertificates(pfx, flags);
             LoaderContents.Clear(pfx);
             _unopened.Remove(input);
             return true;
 
-        } catch (Exception ex) when (input is DiscoveredFileInput file) {
-            foreach (var key in _keys.Where(x => x.Key.Input == input)) {
-                key.Key.Clear();
-            }
-            _keys.RemoveAll(x => x.Key.Input == input);
-            file.Report(ex);
+        } catch (Exception ex) when (input.SkipsFailures) {
+            _keys.Forget(input);
+            input.Report(ex);
             return false;
         }
     }
@@ -153,36 +144,24 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
             .ToList();
 
 
-    /// <summary>A directory's keys first, so that a named one is used where both hold it, as a load does.</summary>
-    private void Complete()
-    {
-        _keys = _keys.OrderBy(x => x.Key.Input is not DiscoveredFileInput).ToList();
-        _gathered = true;
-    }
-
-
     /// <summary>
     /// Keeps the private keys of one input. A named input that cannot be read throws, and a directory file is dropped
     /// and reported.
     /// </summary>
     private void Add(LoaderInput input, LoaderContents contents)
     {
-        var file = input as DiscoveredFileInput;
         //A directory file that cannot be opened has been reported already
-        if (contents.Items.Count == 0) {
-            Drop(file!);
+        if (contents.Inputs.SingleOrDefault() is not { } item) {
+            Drop(input);
             return;
         }
-        var item = contents.Items[0];
         var keys = new List<MatchableKey>();
         try {
             keys = MatchableKey.ReadAll(item);
-            //The keys of a file that a load would refuse for its certificates must not be used. A PFX is left unopened
-            //until one of its keys is needed
-            if (file == null) {
-                CertificateSet.ReadCertificates(item with { Contents = item.Contents.Where(x => !IsPfx(x)).ToList() }, flags, x => x.Dispose());
-            } else if (keys.Count > 0) {
-                CheckCertificates(item.Contents.Where(x => !IsPfx(x)), file);
+            //The keys of a file that a load would refuse for its certificates must not be used. A directory's without
+            //keys is left until it is searched. A PFX is left unopened until one of its keys is needed
+            if (!input.SkipsFailures || keys.Count > 0) {
+                input.CheckCertificates(item.Contents.Where(x => !IsPfx(x)), flags);
             }
             contents.ThrowIfAnyUnrecognised();
             _keys.AddRange(keys.Select(x => x with { Key = x.Key.Copy() }));
@@ -190,9 +169,9 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
                 _unopened[input] = item.Contents.Where(IsPfx).Select(x => x with { Der = x.Der.ToArray() }).ToList();
             }
 
-        } catch (Exception ex) when (file != null) {
-            Drop(file);
-            file.Report(FindCertificateFailure(item, file) ?? ex);
+        } catch (Exception ex) when (input.SkipsFailures) {
+            Drop(input);
+            input.Report(FindCertificateFailure(item) ?? ex);
 
         } finally {
             keys.ForEach(x => x.Key.Clear());
@@ -204,19 +183,11 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
         => content.Kind == ContentKind.Pkcs12;
 
 
-    private void CheckCertificates(IEnumerable<Content> contents, DiscoveredFileInput file)
-    {
-        foreach (var cert in file.ReadCertificates(contents, flags)) {
-            cert.Dispose();
-        }
-    }
-
-
     /// <summary>A load reads a file's certificates before its keys, so what is wrong with those is what it reports.</summary>
-    private Exception? FindCertificateFailure(InputContents item, DiscoveredFileInput file)
+    private Exception? FindCertificateFailure(InputContents item)
     {
         try {
-            CheckCertificates(item.Contents, file);
+            item.Input.CheckCertificates(item.Contents, flags);
             return null;
         } catch (Exception ex) {
             return ex;
@@ -224,14 +195,17 @@ internal sealed class SearchKeys(IEnumerable<AbstractCertificateSource> sources,
     }
 
 
-    private void Drop(DiscoveredFileInput file)
-        => _files[file.Directory].Remove(file);
+    private void Drop(LoaderInput file)
+    {
+        foreach (var files in _files.Values) {
+            files.Remove(file);
+        }
+    }
 
 
     public void Dispose()
     {
-        _keys.ForEach(x => x.Key.Clear());
-        _keys.Clear();
+        _keys.Dispose();
         LoaderContents.Clear(_unopened.Values.SelectMany(x => x));
         _unopened.Clear();
         foreach (var contents in _named.Values) {

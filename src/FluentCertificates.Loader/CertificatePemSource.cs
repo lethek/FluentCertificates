@@ -6,8 +6,9 @@ namespace FluentCertificates;
 
 /// <summary>PEM text the caller supplied, added with <see cref="CertificateLoader.AddPem"/>.</summary>
 /// <remarks>
-/// The text must be readable: a search throws what <see cref="CertificateLoader.LoadCertificates"/> would, rather
-/// than passing over it. Two sources with the same text and password are equal, so are read once.
+/// The text must be readable: a search, like <see cref="CertificateLoader.LoadCertificates"/>, throws rather than
+/// passing over it. With several
+/// bad sources, which error comes first can differ between the two. Two sources with the same text and password are equal, so are read once.
 /// </remarks>
 public sealed record CertificatePemSource : AbstractCertificateSource, INamedSource
 {

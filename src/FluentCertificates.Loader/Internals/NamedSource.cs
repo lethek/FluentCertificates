@@ -35,14 +35,7 @@ internal static class NamedSource
     private static CertificateBatch CreateBatch(INamedSource source, X509KeyStorageFlags? flags, SearchKeys keys)
     {
         var contents = keys.GetContents(source);
-        var certs = new List<X509Certificate2>();
-        try {
-            CertificateSet.ReadCertificates(contents.Items[0], flags, certs.Add);
-            return new(certs, source.GetLocation()) { KeyAttacher = keys.AttachKey };
-
-        } catch {
-            certs.ForEach(x => x.Dispose());
-            throw;
-        }
+        var item = contents.Inputs.Single();
+        return new(item.Input.ReadCertificates(item.Contents, flags), source.GetLocation()) { KeyAttacher = keys.AttachKey };
     }
 }

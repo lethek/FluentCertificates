@@ -47,3 +47,46 @@ internal readonly record struct MatchableKey(InputKey Key, byte[] PublicKey)
     internal bool BelongsTo(byte[] publicKey)
         => publicKey.AsSpan().SequenceEqual(PublicKey);
 }
+
+
+/// <summary>Private keys, and which of them is used for a certificate. Disposing this clears them.</summary>
+internal sealed class KeyRing : IDisposable
+{
+    private readonly List<MatchableKey> _keys = [];
+
+
+    internal bool IsEmpty => _keys.Count == 0;
+
+
+    internal void AddRange(IEnumerable<MatchableKey> keys)
+        => _keys.AddRange(keys);
+
+
+    /// <summary>The key for a certificate: a named one over a directory's, and then the last added.</summary>
+    /// <param name="publicKey">The certificate's public key, as <see cref="X509Certificate.GetPublicKey"/> gives it.</param>
+    internal MatchableKey? Find(byte[] publicKey)
+    {
+        var index = _keys.FindLastIndex(x => !x.Key.Input.SkipsFailures && x.BelongsTo(publicKey));
+        if (index < 0) {
+            index = _keys.FindLastIndex(x => x.BelongsTo(publicKey));
+        }
+        return index < 0 ? null : _keys[index];
+    }
+
+
+    /// <summary>Clears and drops the keys of one input.</summary>
+    internal void Forget(LoaderInput input)
+    {
+        foreach (var key in _keys.Where(x => x.Key.Input == input)) {
+            key.Key.Clear();
+        }
+        _keys.RemoveAll(x => x.Key.Input == input);
+    }
+
+
+    public void Dispose()
+    {
+        _keys.ForEach(x => x.Key.Clear());
+        _keys.Clear();
+    }
+}

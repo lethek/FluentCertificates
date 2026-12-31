@@ -10,37 +10,11 @@ internal sealed class DiscoveredFileInput(CertificateDirectorySource directory, 
     private bool _reported;
 
 
-    internal CertificateDirectorySource Directory => directory;
-
-    internal FileFormat Format => format;
-
-
-    /// <summary>Reads every certificate of this file, or none if a structure in it cannot be read.</summary>
-    /// <param name="contents">What the file holds, of which a structure of another kind is passed over.</param>
-    /// <param name="loaderFlags">How the loader stores keys, which the directory's own flags override.</param>
-    /// <returns>The certificates, which the caller owns.</returns>
-    internal X509Certificate2Collection ReadCertificates(IEnumerable<Content> contents, X509KeyStorageFlags? loaderFlags)
-    {
-        var certs = new X509Certificate2Collection();
-        try {
-            foreach (var content in contents) {
-                certs.AddRange(directory.ReadContent(content, directory.GetPkcs12Flags(loaderFlags)));
-            }
-            return certs;
-
-        } catch {
-            //The caller never gets these, so nothing else can release what was read before the bad block.
-            //Unobservable from a test, so a mutation run reports the loop below as a survivor.
-            foreach (var cert in certs) {
-                cert.Dispose();
-            }
-            throw;
-        }
-    }
+    internal override bool SkipsFailures => true;
 
 
     /// <summary>Tells the directory's failure callback about this file, the first time only.</summary>
-    internal void Report(Exception failure)
+    internal override void Report(Exception failure)
     {
         if (!_reported) {
             _reported = true;
@@ -49,26 +23,47 @@ internal sealed class DiscoveredFileInput(CertificateDirectorySource directory, 
     }
 
 
-    /// <summary>
-    /// What to report if this file holds no certificate, or <see langword="null"/> if its name and content allow that.
-    /// </summary>
-    internal CryptographicException? GetNoCertificateFailure(IReadOnlyList<Content> contents)
-        => CertificateDirectorySource.MayHoldNoCertificate(contents, format)
-            ? null
-            : CertificateDirectorySource.CreateNoCertificateException();
+    internal override X509KeyStorageFlags? GetKeyStorageFlags(X509KeyStorageFlags? loaderFlags)
+        => directory.KeyStorageFlags ?? loaderFlags;
 
 
-    /// <summary>
-    /// What a load of something other than certificates reports of this file, or <see langword="null"/>. A file
-    /// holding what is wanted is not reported for holding no certificate.
-    /// </summary>
-    /// <param name="contents">What the file holds.</param>
-    /// <param name="holdsWanted">Whether that includes what is being loaded.</param>
-    internal CryptographicException? GetFailureUnlessWanted(IReadOnlyList<Content> contents, bool holdsWanted)
+    protected override CryptographicException CreateUnreadableCertificateException(Content content)
+        => new($"The {content.AddLine($"{content.Label} block")} is damaged or not in a format that can be read.");
+
+
+    protected override X509Certificate2Collection LoadAndNameFailure(Content content, Func<X509Certificate2Collection> load)
     {
-        //A PFX is not opened here, so it is taken to hold certificates
-        var holdsCertificate = contents.Any(x => x.IsUnreadableCertificate
-            || x.Kind is ContentKind.Certificate or ContentKind.CertificateBundle or ContentKind.Pkcs12);
-        return holdsWanted || holdsCertificate ? null : GetNoCertificateFailure(contents);
+        try {
+            return load();
+        } catch (CryptographicException ex) when (content.Line != null) {
+            throw new CryptographicException($"Could not read the {content.AddLine($"{content.Label} block")}: {ex.Message}", ex);
+        }
     }
+
+
+    internal override CryptographicException? GetNoCertificateFailure(IReadOnlyList<Content> contents)
+        => MayHoldNoCertificate(contents)
+            ? null
+            : new("The file holds no certificate in any encoding this source reads.");
+
+
+    /// <summary>
+    /// Whether a file holding no certificate is as it should be. PEM text called <c>.pem</c> or <c>.ca-bundle</c>,
+    /// a binary PKCS#7 bundle, and anything recognised under an extension that promises no certificate may
+    /// legitimately hold none.
+    /// </summary>
+    private bool MayHoldNoCertificate(IReadOnlyList<Content> contents)
+    {
+        if (format == FileFormat.Anything) {
+            return !contents.All(x => x is { Kind: ContentKind.Unknown, Label: null });
+        }
+        return contents.Any(IsBinary)
+            ? contents.All(x => x.Kind == ContentKind.CertificateBundle)
+            : format == FileFormat.Pem;
+    }
+
+
+    /// <summary>Whether content is a whole binary file. A key encrypted by OpenSSL's own method has no label either.</summary>
+    private static bool IsBinary(Content content)
+        => content.Label is null && content.Kind != ContentKind.LegacyEncryptedPrivateKey;
 }

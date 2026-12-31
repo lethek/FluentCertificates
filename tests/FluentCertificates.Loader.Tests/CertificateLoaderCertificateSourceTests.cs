@@ -335,6 +335,44 @@ public class CertificateLoaderCertificateSourceTests
     }
 
 
+    /// <summary>
+    /// Flags that no platform accepts, so a directory given them skips its PFX. That shows they reached it.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task LoadCertificates_GiveTheKeyStorageFlagsToACustomSource_AsASearchDoes(bool async)
+    {
+        using var inPfx = CreateSelfSignedCertificate("pfx");
+        using var inDer = CreateSelfSignedCertificate("der");
+        var files = new MockFileSystem(new Dictionary<string, MockFileData> {
+            ["/certs/a.pfx"] = new(inPfx.Export(X509ContentType.Pkcs12)!),
+            ["/certs/b.der"] = new(inDer.RawData)
+        });
+        var loader = new CertificateLoader(files)
+            .AddSource(new ForwardingSource(new CertificateDirectorySource("/certs", fileSystem: files)))
+            .SetKeyStorageFlags(X509KeyStorageFlags.EphemeralKeySet | X509KeyStorageFlags.PersistKeySet);
+
+        var loaded = async ? await loader.LoadCertificatesAsync() : loader.LoadCertificates();
+        var found = loader.FindCertificates().AsEnumerable().Select(x => x.Certificate).ToList();
+
+        await Assert.That(Subjects(loaded)).IsEquivalentTo(["CN=der"]);
+        await Assert.That(found.Select(x => x.Subject)).IsEquivalentTo(["CN=der"]);
+        DisposeAll(loaded);
+        found.ForEach(x => x.Dispose());
+    }
+
+
+    /// <summary>A custom source that hands on the filter it is searched with.</summary>
+    private sealed record ForwardingSource(AbstractCertificateSource Inner) : AbstractCertificateSource
+    {
+        public override string Kind => "Forwarding";
+
+        protected override IEnumerable<CertificateBatch> Enumerate(CertificateFilter filter)
+            => Inner.Find(filter).Select(x => new CertificateBatch([x.Certificate], x.Location));
+    }
+
+
     private static X509Certificate2 CreateIssuer(string name)
         => new CertificateBuilder().SetUsage(CertificateUsage.CA).SetSubject(x => x.SetCommonName(name)).Create();
 

@@ -190,11 +190,6 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
     }
 
 
-    /// <summary>The flags a PKCS#12 file is loaded with, this directory's own coming first.</summary>
-    internal X509KeyStorageFlags GetPkcs12Flags(X509KeyStorageFlags? loaderFlags)
-        => KeyStorageFlags ?? loaderFlags ?? X509KeyStorageFlags.DefaultKeySet;
-
-
     private IEnumerable<CertificateBatch> Load(CertificateFilter filter, bool descending)
     {
         using var own = SearchKeys.Join(filter, this, out var keys);
@@ -226,7 +221,7 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
     }
 
 
-    private IEnumerable<X509Certificate2> Load(DiscoveredFileInput file, X509KeyStorageFlags? loaderFlags)
+    private IEnumerable<X509Certificate2> Load(LoaderInput file, X509KeyStorageFlags? loaderFlags)
     {
         try {
             return Parse(file, file.ReadContents(), loaderFlags);
@@ -238,7 +233,7 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
 
 
     private async ValueTask<IEnumerable<X509Certificate2>> LoadAsync(
-        DiscoveredFileInput file,
+        LoaderInput file,
         X509KeyStorageFlags? loaderFlags,
         CancellationToken cancellationToken)
     {
@@ -256,8 +251,8 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
     /// Reads every certificate a file holds, then clears what they were read from, since it may hold a private key.
     /// Only the content decides how it is read, since every extension is used for each other's encodings and payloads.
     /// </summary>
-    /// <remarks>See <see cref="MayHoldNoCertificate"/> for which empty results are reported as a failure.</remarks>
-    private static X509Certificate2Collection Parse(DiscoveredFileInput file, List<Content> contents, X509KeyStorageFlags? loaderFlags)
+    /// <remarks>See <see cref="LoaderInput.GetNoCertificateFailure"/> for which empty results are a failure.</remarks>
+    private static X509Certificate2Collection Parse(LoaderInput file, List<Content> contents, X509KeyStorageFlags? loaderFlags)
     {
         try {
             var certs = file.ReadCertificates(contents, loaderFlags);
@@ -270,48 +265,6 @@ public sealed record CertificateDirectorySource : AbstractCertificateSource
             LoaderContents.Clear(contents);
         }
     }
-
-
-    /// <summary>
-    /// Reads the certificates out of one structure, passing over one of another kind. What counts as an
-    /// error has to match what is refused of a named input, so that the two accept the same files.
-    /// </summary>
-    internal X509Certificate2Collection ReadContent(Content content, X509KeyStorageFlags flags)
-    {
-        if (content.IsUnreadableCertificate) {
-            throw new CryptographicException($"The {content.AddLine($"{content.Label} block")} is damaged or not in a format that can be read.");
-        }
-        try {
-            return CertificateSet.LoadContent(content, Password, flags);
-        } catch (CryptographicException ex) when (content.Line != null) {
-            throw new CryptographicException($"Could not read the {content.AddLine($"{content.Label} block")}: {ex.Message}", ex);
-        }
-    }
-
-
-    /// <summary>
-    /// Whether a file holding no certificate is as it should be. PEM text called <c>.pem</c> or <c>.ca-bundle</c>,
-    /// a binary PKCS#7 bundle, and anything recognised under an extension that promises no certificate may
-    /// legitimately hold none.
-    /// </summary>
-    internal static bool MayHoldNoCertificate(IReadOnlyList<Content> contents, FileFormat format)
-    {
-        if (format == FileFormat.Anything) {
-            return !contents.All(x => x is { Kind: ContentKind.Unknown, Label: null });
-        }
-        return contents.Any(IsBinary)
-            ? contents.All(x => x.Kind == ContentKind.CertificateBundle)
-            : format == FileFormat.Pem;
-    }
-
-
-    internal static CryptographicException CreateNoCertificateException()
-        => new("The file holds no certificate in any encoding this source reads.");
-
-
-    /// <summary>Whether content is a whole binary file. A key encrypted by OpenSSL's own method has no label either.</summary>
-    private static bool IsBinary(Content content)
-        => content.Label is null && content.Kind != ContentKind.LegacyEncryptedPrivateKey;
 
 
     /// <summary>

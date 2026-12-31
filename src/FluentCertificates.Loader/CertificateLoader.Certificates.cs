@@ -79,7 +79,7 @@ public sealed partial record CertificateLoader
     /// <exception cref="IOException">A named file cannot be read.</exception>
     public X509Certificate2 LoadCertificate()
     {
-        using var contents = LoaderContents.Read(GetInputs(), withCertificateSources: true);
+        using var contents = LoaderContents.Read(GetInputs(), filter: SourceFilter);
         return SelectCertificate(contents, mustHavePrivateKey: false);
     }
 
@@ -89,7 +89,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadCertificate"/>
     public X509Certificate2 LoadCertificateWithPrivateKey()
     {
-        using var contents = LoaderContents.Read(GetInputs(), withCertificateSources: true);
+        using var contents = LoaderContents.Read(GetInputs(), filter: SourceFilter);
         return SelectCertificate(contents, mustHavePrivateKey: true);
     }
 
@@ -115,7 +115,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadCertificate"/>
     public X509Certificate2Collection LoadCertificates()
     {
-        using var contents = LoaderContents.Read(GetInputs(), withCertificateSources: true);
+        using var contents = LoaderContents.Read(GetInputs(), filter: SourceFilter);
         return SelectCertificates(contents);
     }
 
@@ -129,7 +129,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadCertificate"/>
     public async ValueTask<X509Certificate2> LoadCertificateAsync(CancellationToken cancellationToken = default)
     {
-        using var contents = await LoaderContents.ReadAsync(GetInputs(cancellationToken), cancellationToken, withCertificateSources: true).ConfigureAwait(false);
+        using var contents = await LoaderContents.ReadAsync(GetInputs(cancellationToken), cancellationToken, filter: SourceFilter).ConfigureAwait(false);
         return SelectCertificate(contents, mustHavePrivateKey: false);
     }
 
@@ -143,7 +143,7 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadCertificateWithPrivateKey"/>
     public async ValueTask<X509Certificate2> LoadCertificateWithPrivateKeyAsync(CancellationToken cancellationToken = default)
     {
-        using var contents = await LoaderContents.ReadAsync(GetInputs(cancellationToken), cancellationToken, withCertificateSources: true).ConfigureAwait(false);
+        using var contents = await LoaderContents.ReadAsync(GetInputs(cancellationToken), cancellationToken, filter: SourceFilter).ConfigureAwait(false);
         return SelectCertificate(contents, mustHavePrivateKey: true);
     }
 
@@ -157,12 +157,16 @@ public sealed partial record CertificateLoader
     /// <inheritdoc cref="LoadCertificates"/>
     public async ValueTask<X509Certificate2Collection> LoadCertificatesAsync(CancellationToken cancellationToken = default)
     {
-        using var contents = await LoaderContents.ReadAsync(GetInputs(cancellationToken), cancellationToken, withCertificateSources: true).ConfigureAwait(false);
+        using var contents = await LoaderContents.ReadAsync(GetInputs(cancellationToken), cancellationToken, filter: SourceFilter).ConfigureAwait(false);
         return SelectCertificates(contents);
     }
 
 
     private X509KeyStorageFlags? KeyStorageFlags { get; init; }
+
+
+    //No keys of a search, so that a source forwarding to a file or directory gathers its own as it does in a search
+    private CertificateFilter SourceFilter => CertificateFilter.Empty.SetKeyStorageFlags(KeyStorageFlags);
 
 
     private X509Certificate2 SelectCertificate(LoaderContents contents, bool mustHavePrivateKey)

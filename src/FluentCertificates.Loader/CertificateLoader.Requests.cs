@@ -103,13 +103,12 @@ public sealed partial record CertificateLoader
     {
         var found = new List<(LoaderInput Input, Func<T> Read)>();
         contents.ReadEach(item => {
-            var file = item.Input as DiscoveredFileInput;
             var own = new List<(LoaderInput, Func<T>)>();
             foreach (var content in item.Contents) {
                 if (content.Kind == kind) {
                     Func<T> load = () => item.Input.RunAndNameFailure(what, () => read(content.Der));
                     //A directory's is read now, so that the file is skipped if it cannot be
-                    if (file != null) {
+                    if (item.Input.SkipsFailures) {
                         var value = load();
                         load = () => value;
                     }
@@ -119,7 +118,7 @@ public sealed partial record CertificateLoader
                 }
             }
             found.AddRange(own);
-            return file?.GetFailureUnlessWanted(item.Contents, own.Count > 0);
+            return item.Input.GetFailureUnlessWanted(item.Contents, own.Count > 0);
         });
 
         if (found.Count == 0) {

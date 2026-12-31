@@ -7,8 +7,9 @@ namespace FluentCertificates;
 /// <summary>Bytes the caller supplied, added with <see cref="CertificateLoader.AddData"/>.</summary>
 /// <remarks>
 /// <para>
-/// The bytes must be readable: a search throws what <see cref="CertificateLoader.LoadCertificates"/> would, rather
-/// than passing over them.
+/// The bytes must be readable: a search, like <see cref="CertificateLoader.LoadCertificates"/>, throws rather than
+/// passing over them. With several
+/// bad sources, which error comes first can differ between the two.
 /// </para>
 /// <para>
 /// The array is the caller's and is not copied, so what a load or a search finds is what it holds then. Two
