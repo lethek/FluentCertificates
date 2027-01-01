@@ -623,7 +623,7 @@ public class X509CrlBuilderTests
     {
         using var ca = CreateCa();
         var custom = new X509Extension(new Oid("1.2.3.4.5"), [0x05, 0x00], false);
-        var loaded = new CertificateLoader().AddData(NewBuilder(ca).AddExtension(custom).Create().RawData.ToArray()).LoadCertificateRevocationList();
+        var loaded = new CertificateFinder().AddData(NewBuilder(ca).AddExtension(custom).Create().RawData.ToArray()).LoadCertificateRevocationList();
 
         var rebuilt = loaded.Extensions.Aggregate(NewBuilder(ca), (builder, extension) => builder.AddExtension(extension)).Create();
 

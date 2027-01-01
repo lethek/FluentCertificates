@@ -10,7 +10,7 @@ using System.Text;
 
 namespace FluentCertificates;
 
-/// <summary>Helpers shared by the search tests of <c>CertificateLoader</c> and of the <c>CertificateFinder</c> adapter.</summary>
+/// <summary>Helpers shared by the search tests of <c>CertificateFinder</c>.</summary>
 public static class SearchTestHelpers
 {
     /// <summary>

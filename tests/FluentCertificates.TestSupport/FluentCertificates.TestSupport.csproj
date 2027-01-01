@@ -28,7 +28,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\FluentCertificates.Builder\FluentCertificates.Builder.csproj" />
     <ProjectReference Include="..\..\src\FluentCertificates.Extensions\FluentCertificates.Extensions.csproj" />
-    <ProjectReference Include="..\..\src\FluentCertificates.Loader\FluentCertificates.Loader.csproj" />
+    <ProjectReference Include="..\..\src\FluentCertificates.Finder\FluentCertificates.Finder.csproj" />
   </ItemGroup>
 
   <ItemGroup>

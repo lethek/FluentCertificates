@@ -12,12 +12,11 @@ FluentCertificates is a library for creating, loading, finding, and exporting ce
 
 This project is published in several NuGet packages:
 
-* [FluentCertificates](https://www.nuget.org/packages/FluentCertificates): Top-level package that imports the Builder, Extensions, Finder, and Loader packages.
+* [FluentCertificates](https://www.nuget.org/packages/FluentCertificates): Top-level package that imports the Builder, Extensions, and Finder packages.
 * [FluentCertificates.Common](https://www.nuget.org/packages/FluentCertificates.Common): Types shared by the other packages, including `CertificateKey`, `KeyAlgorithm`, `SignatureAlgorithm`, `CertificateSigningRequest`, `CertificateRevocationList`, `X500NameComparer` and `Oids`.
 * [FluentCertificates.Builder](https://www.nuget.org/packages/FluentCertificates.Builder): Provides `CertificateBuilder` for building certificates, plus `X509CrlBuilder` and `X500NameBuilder`. [Examples below](#certificatebuilder-examples)
 * [FluentCertificates.Extensions](https://www.nuget.org/packages/FluentCertificates.Extensions): Provides extension methods for .NET's certificate, chain and key types, including `Export()` and `BuildChain()`. [Examples below](#exporting-certificates)
-* [FluentCertificates.Loader](https://www.nuget.org/packages/FluentCertificates.Loader): Provides `CertificateLoader` for loading and finding certificates in files, PEM text, bytes, directories, X509Stores, certificates you already hold and sources of your own, and for loading keys, certificate signing requests and certificate revocation lists from files, PEM text, bytes and directories. [Examples below](#certificateloader-examples)
-* [FluentCertificates.Finder](https://www.nuget.org/packages/FluentCertificates.Finder): A compatibility package holding the obsolete `CertificateFinder`, which the next release removes. [How to move](#moving-from-certificatefinder)
+* [FluentCertificates.Finder](https://www.nuget.org/packages/FluentCertificates.Finder): Provides `CertificateFinder` for loading and finding certificates in files, PEM text, bytes, directories, X509Stores, certificates you already hold and sources of your own, and for loading keys, certificate signing requests and certificate revocation lists from files, PEM text, bytes and directories. [Examples below](#certificatefinder-examples)
 
 Documentation is incomplete. More examples can be found in the project's [unit tests](https://github.com/lethek/FluentCertificates/tree/main/tests).
 
@@ -73,7 +72,7 @@ many requests. The requester keeps the private key, so the certificate comes bac
 
 ```csharp
 //Note: the 'issuer' certificate used must have a private-key attached in order to sign the new certificate
-var csr = new CertificateLoader().AddFile("csr.pem").LoadCertificateSigningRequest();
+var csr = new CertificateFinder().AddFile("csr.pem").LoadCertificateSigningRequest();
 
 using var issued = new CertificateBuilder()
     .SetUsage(CertificateUsage.Server)
@@ -90,7 +89,7 @@ some of it, pass a predicate deciding one extension at a time:
 
 ```csharp
 //Requested extensions are only readable at all when you ask for them at parse time
-var csr = new CertificateLoader()
+var csr = new CertificateFinder()
     .AddFile("csr.pem")
     .LoadCertificateSigningRequest(CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
 
@@ -483,7 +482,7 @@ Dispose the `CertificateKey` rather than anything reached through them. The `Cer
 post-quantum types exist only when the library is built for .NET 10, and the export methods work on every
 target framework for a classical key.
 
-To read a key back from PEM, DER or a PFX, see [CertificateLoader examples](#certificateloader-examples).
+To read a key back from PEM, DER or a PFX, see [CertificateFinder examples](#certificatefinder-examples).
 
 ### Advanced: signing with a key held in an HSM, TPM or cloud KMS
 
@@ -878,10 +877,10 @@ Client support is uneven. Windows and .NET on Linux honour a scope and treat a C
 unusable. Windows uses delta CRLs; .NET on Linux never fetches them. Neither honours indirect CRLs. Browsers
 do not read CRLs named in certificates. Reason partitioning is not supported.
 
-`CertificateLoader` reads any CRL, not only ones built here:
+`CertificateFinder` reads any CRL, not only ones built here:
 
 ```csharp
-var crl = new CertificateLoader().AddFile("ca.crl.pem").LoadCertificateRevocationList();
+var crl = new CertificateFinder().AddFile("ca.crl.pem").LoadCertificateRevocationList();
 bool genuine = crl.VerifySignature(ca);
 foreach (var revoked in crl.RevokedCertificates) { /* serial, date, reason, invalidity date */ }
 ```
@@ -1045,16 +1044,16 @@ leafCert.Export().AddChain([rootCert, midCert]).AsCert().ToByteArray();
 
 ---
 
-## CertificateLoader examples
+## CertificateFinder examples
 
-`CertificateLoader` requires the [FluentCertificates.Loader](https://www.nuget.org/packages/FluentCertificates.Loader) package and is found under the `FluentCertificates` namespace.
+`CertificateFinder` requires the [FluentCertificates.Finder](https://www.nuget.org/packages/FluentCertificates.Finder) package and is found under the `FluentCertificates` namespace.
 
-`CertificateLoader` is where reading certificates starts. It loads and searches files, text and bytes you name,
+`CertificateFinder` is where reading certificates starts. It loads and searches files, text and bytes you name,
 directories, certificate stores, certificates you already hold and sources of your own. Like the other builders it is
-immutable, so every `Add*` call returns a new loader and leaves the original alone. Nothing is read until you call a
+immutable, so every `Add*` call returns a new finder and leaves the original alone. Nothing is read until you call a
 load method or run a search.
 
-Each `Add*` call adds a source, and `loader.Sources` lists them in the order added.
+Each `Add*` call adds a source, and `finder.Sources` lists them in the order added.
 [`FindCertificates()`](#search-for-certificates) searches all of them, and the certificate load methods read all of
 them too.
 
@@ -1064,7 +1063,7 @@ them too.
 |`AddPem(text, password?)`|PEM text.|
 |`AddData(bytes, password?)`|Bytes, whether binary or PEM text. The array is not copied, so keep it unchanged until you have loaded or searched.|
 |`AddDirectory(dir, ...)`, `AddDirectories(...)`|The certificate, key, CSR and CRL files of a directory. See [Loading from a directory](#loading-from-a-directory).|
-|`AddKeys(keys)`|Keys you hold as `CertificateKey`s, public or private. The loader never disposes them.|
+|`AddKeys(keys)`|Keys you hold as `CertificateKey`s, public or private. The finder never disposes them.|
 |`AddRawPublicKey(bytes, algorithm)`|A public key held as raw bytes, as `KeyAlgorithm.ImportRawPublicKey` reads it.|
 |`AddStore(...)`, `AddCertificates(...)`, `AddSource(...)`|Sources that hold certificates only. See [Loading from stores and your own certificates](#loading-from-stores-and-your-own-certificates).|
 
@@ -1075,11 +1074,11 @@ through, which lets a test avoid the disk.
 ### Load a certificate with its private key
 
 ```csharp
-using var fromPem = new CertificateLoader()
+using var fromPem = new CertificateFinder()
     .AddFile("fullchain.pem")
     .AddFile("privkey.pem", "hunter2")
     .LoadCertificateWithPrivateKey();
-using var fromPfx = new CertificateLoader().AddFile("server.pfx", "hunter2").LoadCertificateWithPrivateKey();
+using var fromPfx = new CertificateFinder().AddFile("server.pfx", "hunter2").LoadCertificateWithPrivateKey();
 ```
 
 |Method|Returns|
@@ -1102,7 +1101,7 @@ refuses a key held only in memory. The key is removed when you dispose the certi
 that:
 
 ```csharp
-using var exportable = new CertificateLoader()
+using var exportable = new CertificateFinder()
     .AddFile("server.crt")
     .AddFile("server.key")
     .SetKeyStorageFlags(X509KeyStorageFlags.Exportable)
@@ -1121,7 +1120,7 @@ Every load method reads the files of each directory, so a certbot-style folder o
 other. `LoadKey`, `LoadCertificateSigningRequest` and `LoadCertificateRevocationList` read a directory too.
 
 ```csharp
-using var server = new CertificateLoader()
+using var server = new CertificateFinder()
     .AddDirectory("/etc/letsencrypt/live/example.com")
     .LoadCertificateWithPrivateKey();
 ```
@@ -1138,7 +1137,7 @@ over. The extensions read are those [listed for a search](#choosing-where-to-sea
 `AddCertificates` and custom sources.
 
 ```csharp
-using var cert = new CertificateLoader()
+using var cert = new CertificateFinder()
     .AddStore("MyService", StoreLocation.CurrentUser)
     .LoadCertificateWithPrivateKey();
 ```
@@ -1155,9 +1154,9 @@ The key, CSR and CRL load methods pass these sources over.
 ### Load a key
 
 ```csharp
-using var key = new CertificateLoader().AddFile("server.key").LoadKey();
-using var protectedKey = new CertificateLoader().AddFile("server.pfx", "hunter2").LoadPrivateKey();
-using var publicKey = new CertificateLoader().AddData(spkiBytes).LoadKey();
+using var key = new CertificateFinder().AddFile("server.key").LoadKey();
+using var protectedKey = new CertificateFinder().AddFile("server.pfx", "hunter2").LoadPrivateKey();
+using var publicKey = new CertificateFinder().AddData(spkiBytes).LoadKey();
 ```
 
 |Method|Returns|
@@ -1178,9 +1177,9 @@ you name the family you want:
 #pragma warning disable FLUENTCERT001
 
 //A file holding an ECDSA key and an ML-DSA key
-var loader = new CertificateLoader().AddFile("both.pem", password);
-using var classical = loader.LoadKey(KeyAlgorithmFamily.ECDsa);
-using var postQuantum = loader.LoadKey(KeyAlgorithmFamily.MLDsa);
+var finder = new CertificateFinder().AddFile("both.pem", password);
+using var classical = finder.LoadKey(KeyAlgorithmFamily.ECDsa);
+using var postQuantum = finder.LoadKey(KeyAlgorithmFamily.MLDsa);
 ```
 
 Elliptic-curve keys are read as ECDSA unless you ask for `KeyAlgorithmFamily.ECDiffieHellman`.
@@ -1189,9 +1188,9 @@ A key you already hold, or a public key held as raw bytes, is added as a source 
 
 ```csharp
 //Attach a generated key to the certificate a CA sent back for it
-using var issued = new CertificateLoader().AddKeys(myKey).AddPem(certificatePem).LoadCertificateWithPrivateKey();
+using var issued = new CertificateFinder().AddKeys(myKey).AddPem(certificatePem).LoadCertificateWithPrivateKey();
 
-using var push = new CertificateLoader().AddRawPublicKey(point, KeyAlgorithm.ECDsa(ECCurve.NamedCurves.nistP256)).LoadKey();
+using var push = new CertificateFinder().AddRawPublicKey(point, KeyAlgorithm.ECDsa(ECCurve.NamedCurves.nistP256)).LoadKey();
 ```
 
 A held key that cannot be exported, such as one in a hardware token, is attached as it is where the platform allows.
@@ -1200,8 +1199,8 @@ Otherwise the load throws `NotSupportedException`, as `LoadKey` does when it can
 ### Load a CSR or CRL
 
 ```csharp
-var csr = new CertificateLoader().AddFile("csr.pem").LoadCertificateSigningRequest();
-var crl = new CertificateLoader().AddFile("ca.crl").LoadCertificateRevocationList();
+var csr = new CertificateFinder().AddFile("csr.pem").LoadCertificateSigningRequest();
+var crl = new CertificateFinder().AddFile("ca.crl").LoadCertificateRevocationList();
 ```
 
 Each expects exactly one, as PEM or DER, and passes over other kinds of content. A damaged block of the kind you asked
@@ -1213,7 +1212,7 @@ A CSR's signature is verified and the extensions it requests are discarded, unle
 ### Load asynchronously
 
 ```csharp
-using var cert = await new CertificateLoader()
+using var cert = await new CertificateFinder()
     .AddFile("fullchain.pem")
     .AddFile("privkey.pem", "hunter2")
     .LoadCertificateWithPrivateKeyAsync(cancellationToken);
@@ -1250,7 +1249,7 @@ Ed25519 keys cannot be loaded in any format.
 
 |Method|Searches|
 |---|---|
-|`AddFile(...)`, `AddPem(...)`, `AddData(...)`|The file, PEM text or bytes you name, [listed above](#certificateloader-examples)|
+|`AddFile(...)`, `AddPem(...)`, `AddData(...)`|The file, PEM text or bytes you name, [listed above](#certificatefinder-examples)|
 |`AddCommonStores()`|`My`, `CA` and `Root` for `CurrentUser`, plus `My`, `CA`, `Root` and `WebHosting` for `LocalMachine`|
 |`AddStore(...)`, `AddStores(...)`|An `X509Store`, or a store name and `StoreLocation`|
 |`AddDirectory(dir, recurse)`, `AddDirectories(...)`|`.crt`, `.cer`, `.der`, `.pem`, `.ca-bundle`, `.pfx`, `.p12`, `.pkcs12`, `.p7b`, `.p7c`, `.key`, `.p8`, `.csr` and `.crl` files|
@@ -1258,16 +1257,16 @@ Ed25519 keys cannot be loaded in any format.
 |`AddSource(...)`, `AddSources(...)`|A source of your own, [covered below](#advanced-write-your-own-source)|
 
 ```csharp
-var loader = new CertificateLoader()
+var finder = new CertificateFinder()
     .AddCommonStores()
     .AddDirectory("/etc/ssl/certs", recurse: true)
     .AddCertificates(alreadyLoaded);
 
-var query = loader.FindCertificates();
+var query = finder.FindCertificates();
 ```
 
-`FindCertificates()` returns a `CertificateQuery` over the sources the loader holds at that moment. Nothing is read
-until you enumerate it or call a method such as `First`. `loader.Sources` lists the sources in the order added.
+`FindCertificates()` returns a `CertificateQuery` over the sources the finder holds at that moment. Nothing is read
+until you enumerate it or call a method such as `First`. `finder.Sources` lists the sources in the order added.
 
 A file, PEM text and bytes must be readable, as they must for a load. A search, like a load, throws when it reaches one
 that is missing, holds nothing recognised, needs a password, holds a damaged block or holds a private key the platform
@@ -1289,7 +1288,7 @@ excludes is never opened or parsed. Everything else you can ask about a certific
 first. The pattern narrows the extensions read rather than widening them, so by default `*.txt` finds nothing.
 
 ```csharp
-var loader = new CertificateLoader().AddDirectory("/etc/ssl/certs", searchPattern: "ca-*.pem");
+var finder = new CertificateFinder().AddDirectory("/etc/ssl/certs", searchPattern: "ca-*.pem");
 ```
 
 Every file is read by what it actually holds rather than by what its name or its PEM labels promised, and
@@ -1309,14 +1308,14 @@ Pass `extensions` to read a list of your own in place of the one above. Files wi
 An extension of your own is treated as `.key` is, and one from the list above keeps its rule.
 
 ```csharp
-var loader = new CertificateLoader().AddDirectory("/opt/deploy/certs", extensions: [".cert", ".key"]);
+var finder = new CertificateFinder().AddDirectory("/opt/deploy/certs", extensions: [".cert", ".key"]);
 ```
 
 Pass a `password` to read password-protected PKCS#12 files and encrypted private keys. One password covers
 the directory, and a file it does not open is skipped like any other unreadable file.
 
 ```csharp
-var loader = new CertificateLoader().AddDirectory("/opt/deploy/certs", password: pfxPassword);
+var finder = new CertificateFinder().AddDirectory("/opt/deploy/certs", password: pfxPassword);
 ```
 
 A directory's PKCS#12 files are loaded with the flags set by `SetKeyStorageFlags`, or with
@@ -1324,7 +1323,7 @@ A directory's PKCS#12 files are loaded with the flags set by `SetKeyStorageFlags
 as a Windows service may need to:
 
 ```csharp
-var loader = new CertificateLoader().AddDirectory(
+var finder = new CertificateFinder().AddDirectory(
     "/opt/deploy/certs",
     password: pfxPassword,
     keyStorageFlags: X509KeyStorageFlags.MachineKeySet);
@@ -1343,15 +1342,15 @@ var certs = new CertificateDirectorySource("/etc/ssl/certs", recurse: true) {
     OnLoadFailure = (path, ex) => logger.LogWarning(ex, "Skipped {Path}", path)
 };
 
-var loader = new CertificateLoader().AddSource(certs);
+var finder = new CertificateFinder().AddSource(certs);
 ```
 
-`RemoveSource(...)`, `RemoveSources(...)` and `ClearSources()` narrow a loader that is already
+`RemoveSource(...)`, `RemoveSources(...)` and `ClearSources()` narrow a finder that is already
 configured. Sources compare by value, so you remove one by describing it rather than by holding on to
 the instance you added.
 
 ```csharp
-var withoutDirectories = loader.RemoveSources(x => x.Kind == "Directory");
+var withoutDirectories = finder.RemoveSources(x => x.Kind == "Directory");
 ```
 
 #### Narrowing the search
@@ -1429,7 +1428,7 @@ itself, and ones you supplied through `AddCertificates` it never touches. See
 ```csharp
 const string thumbprint = "622A2B8374D9BBE3969B91EDBC8F5152783AFC78";
 
-var result = new CertificateLoader()
+var result = new CertificateFinder()
     .AddCommonStores()
     .FindCertificates()
     .FirstOrDefault(x => x.Certificate.Thumbprint.Equals(thumbprint, StringComparison.OrdinalIgnoreCase));
@@ -1449,7 +1448,7 @@ var subject = new X500NameBuilder()
     .SetCountry("AU")
     .SetCommonName("fake.domain");
 
-var cert = new CertificateLoader()
+var cert = new CertificateFinder()
     .AddCommonStores()
     .FindCertificates()
     .Where(x => x.Certificate.IsValidNow())
@@ -1466,14 +1465,14 @@ var cert = new CertificateLoader()
 comparers and what each of them disregards.
 
 ```csharp
-var issued = new CertificateLoader()
+var issued = new CertificateFinder()
     .AddCommonStores()
     .FindCertificates()
     .WhereIssuerMatches(ca.SubjectName)
     .ToList();
 
 //Loosen it to match names that differ only in case, spacing or Unicode spelling
-var alsoMisspelled = new CertificateLoader()
+var alsoMisspelled = new CertificateFinder()
     .AddCommonStores()
     .FindCertificates()
     .WhereIssuerMatches(ca.SubjectName, X500NameComparer.Folded)
@@ -1486,7 +1485,7 @@ else, and answers the same on every runtime.
 Both also take the name as a string, read as [`X500NameBuilder`](#x500namebuilder-examples) reads one:
 
 ```csharp
-var matches = new CertificateLoader()
+var matches = new CertificateFinder()
     .AddCommonStores()
     .FindCertificates()
     .WhereSubjectMatches("CN=example.com, O=Example Pty Ltd")
@@ -1502,7 +1501,7 @@ from somewhere unrelated. `CanSign()` resolves the key instead, so the dud is re
 time:
 
 ```csharp
-var ca = new CertificateLoader()
+var ca = new CertificateFinder()
     .AddCommonStores()
     .FindCertificates()
     .Where(x => subject.EquivalentTo(x.Certificate.SubjectName, X500NameComparer.ValuesAnyOrder))
@@ -1542,7 +1541,7 @@ public sealed record EnvironmentCertificateSource(string Prefix) : AbstractCerti
     }
 }
 
-var result = new CertificateLoader()
+var result = new CertificateFinder()
     .AddSource(new EnvironmentCertificateSource("TLS_CERT_"))
     .FindCertificates()
     .FirstOrDefault(x => x.Certificate.IsValidNow());
@@ -1571,27 +1570,6 @@ The members you can override:
 `AbstractCertificateSource` is an `abstract record`, so your source is a record too. Records compare by
 value, and a search deduplicates sources on that, so two sources describing the same thing are
 searched once.
-
-### Moving from CertificateFinder
-
-`CertificateFinder` is obsolete, and the next release removes the `FluentCertificates.Finder` package. Reference
-`FluentCertificates.Loader` instead, then:
-
-- Replace `new CertificateFinder()` with `new CertificateLoader()`. Every method that adds, removes or clears sources
-  keeps its name.
-- Call `FindCertificates()` before `Where`, the name matchers, the terminals, `AsAsyncEnumerable` or enumeration.
-  `Filter` is now on the query it returns.
-- Replace `with { Sources = x }` with `ClearSources().AddSources(x)`.
-
-Result, source and filter types keep their names.
-
-```csharp
-//Before
-var before = new CertificateFinder().AddCommonStores().FirstOrDefault(x => x.Certificate.HasPrivateKey);
-
-//After
-var after = new CertificateLoader().AddCommonStores().FindCertificates().FirstOrDefault(x => x.Certificate.HasPrivateKey);
-```
 
 ---
 

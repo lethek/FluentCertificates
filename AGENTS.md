@@ -3,15 +3,14 @@
 ## Project overview
 
 FluentCertificates is a .NET library for X.509 certificate creation, loading, discovery and export, published as
-six NuGet packages from `src/`. Every project under `src/` is published; there are no internal-only
+five NuGet packages from `src/`. Every project under `src/` is published; there are no internal-only
 projects.
 
 All code uses the root namespace `FluentCertificates` regardless of which package it is in.
 
 `Extensions` holds extension methods and the builders they return. Types shared between packages go in
-`Common`. `Loader` holds `CertificateLoader`, `CertificateQuery`, the certificate sources and their filter and
-result types. `Finder` is a compatibility package: it holds the obsolete `CertificateFinder` adapter over
-`Loader`, which has no logic of its own, and forwards the types that moved there.
+`Common`. `Finder` holds `CertificateFinder`, `CertificateQuery`, the certificate sources and their filter and
+result types.
 
 A task starts from a root type the caller can construct, such as `CertificateBuilder`. Extension methods act
 on an object the caller already holds. Do not add new static loaders or factories.
@@ -150,7 +149,7 @@ to the config.
 - Builders are immutable records with init-only properties and immutable collections. Methods return a
   new instance.
 - Several projects expose internals via `InternalsVisibleTo` to test projects and LINQPad. Internals in
-  `Common` are also visible to `Builder`, `Extensions` and `Loader`, so a member made internal
+  `Common` are also visible to `Builder`, `Extensions` and `Finder`, so a member made internal
   there is reachable from other published packages. Check the `.csproj` before making a member internal.
 - **BouncyCastle is not a dependency of any shipped package.** Nothing under `src/` references
   `Org.BouncyCastle`, and nothing should. Some test projects use it as a tool and take their own
@@ -203,7 +202,7 @@ The PQC surface is `[Experimental("FLUENTCERT001")]`, declared separately from M
 so it stays visible independently. Every route into the surface must report it; check when adding one.
 Lookups that read an existing certificate are exempt, since reading one is not opting in:
 `SignatureAlgorithm.FromOid`, `FromOidValue` and `GetSignatureAlgorithm` can return a post-quantum
-instance without the diagnostic. `CertificateLoader`'s load methods are exempt for the same reason: the
+instance without the diagnostic. `CertificateFinder`'s load methods are exempt for the same reason: the
 input decides the family. Naming a post-quantum family to one still reports it.
 `CertificateKey.GetKeyAlgorithm` is an exempt lookup too, and so is using or generating from a key obtained
 without naming its family, because the input decided it.

@@ -85,7 +85,7 @@ public class CertificateRevocationListTests
         builder.AddEntry(new byte[] { 0x0A, 0x0B }, Now, X509RevocationReason.CACompromise);
         var der = builder.Build(ca, 12, Now.AddDays(2), HashAlgorithmName.SHA256);
 
-        var crl = new CertificateLoader().AddData(der).LoadCertificateRevocationList();
+        var crl = new CertificateFinder().AddData(der).LoadCertificateRevocationList();
 
         await Assert.That(crl.CrlNumber).IsEqualTo((BigInteger?)12);
         await Assert.That(crl.DistributionPoint).IsNull();
@@ -102,7 +102,7 @@ public class CertificateRevocationListTests
         using var ca = CreateCa();
         var der = CreateCrl(ca).RawData.ToArray();
 
-        var crl = new CertificateLoader().AddData(der).LoadCertificateRevocationList();
+        var crl = new CertificateFinder().AddData(der).LoadCertificateRevocationList();
 
         await Assert.That(crl.RawData.ToArray()).IsEquivalentTo(der);
     }
@@ -117,7 +117,7 @@ public class CertificateRevocationListTests
 
         //SEQUENCE, indefinite length, the same content, then the end-of-contents marker
         byte[] ber = [0x30, 0x80, .. der.Slice(contentOffset, contentLength), 0x00, 0x00];
-        var crl = new CertificateLoader().AddData(ber).LoadCertificateRevocationList();
+        var crl = new CertificateFinder().AddData(ber).LoadCertificateRevocationList();
 
         await Assert.That(crl.CrlNumber).IsEqualTo((BigInteger?)3);
         await Assert.That(crl.VerifySignature(ca)).IsTrue();
@@ -131,10 +131,10 @@ public class CertificateRevocationListTests
         using var ca = CreateCa();
         var truncated = CreateCrl(ca).RawData.Span[..40].ToArray();
 
-        await Assert.That(() => new CertificateLoader().AddData([]).LoadCertificateRevocationList()).Throws<CryptographicException>();
-        await Assert.That(() => new CertificateLoader().AddData([1, 2, 3]).LoadCertificateRevocationList()).Throws<CryptographicException>();
-        await Assert.That(() => new CertificateLoader().AddData(truncated).LoadCertificateRevocationList()).Throws<CryptographicException>();
-        await Assert.That(() => new CertificateLoader().AddData(ca.RawData).LoadCertificateRevocationList()).Throws<CryptographicException>();
+        await Assert.That(() => new CertificateFinder().AddData([]).LoadCertificateRevocationList()).Throws<CryptographicException>();
+        await Assert.That(() => new CertificateFinder().AddData([1, 2, 3]).LoadCertificateRevocationList()).Throws<CryptographicException>();
+        await Assert.That(() => new CertificateFinder().AddData(truncated).LoadCertificateRevocationList()).Throws<CryptographicException>();
+        await Assert.That(() => new CertificateFinder().AddData(ca.RawData).LoadCertificateRevocationList()).Throws<CryptographicException>();
     }
 
 
@@ -157,7 +157,7 @@ public class CertificateRevocationListTests
             rewritten.WriteBitString(signature);
         }
 
-        await Assert.That(() => new CertificateLoader().AddData(rewritten.Encode()).LoadCertificateRevocationList()).Throws<CryptographicException>();
+        await Assert.That(() => new CertificateFinder().AddData(rewritten.Encode()).LoadCertificateRevocationList()).Throws<CryptographicException>();
     }
 
 
@@ -167,7 +167,7 @@ public class CertificateRevocationListTests
         using var ca = CreateCa();
         byte[] padded = [.. CreateCrl(ca).RawData.Span, 0x00];
 
-        await Assert.That(() => new CertificateLoader().AddData(padded).LoadCertificateRevocationList()).Throws<CryptographicException>();
+        await Assert.That(() => new CertificateFinder().AddData(padded).LoadCertificateRevocationList()).Throws<CryptographicException>();
     }
 
 
@@ -178,7 +178,7 @@ public class CertificateRevocationListTests
         var crl = CreateCrl(ca);
 
         var pem = crl.ToPemString();
-        var loaded = new CertificateLoader().AddPem(pem).LoadCertificateRevocationList();
+        var loaded = new CertificateFinder().AddPem(pem).LoadCertificateRevocationList();
 
         await Assert.That(pem).StartsWith("-----BEGIN X509 CRL-----");
         await Assert.That(loaded.RawData.ToArray()).IsEquivalentTo(crl.RawData.ToArray());
@@ -191,7 +191,7 @@ public class CertificateRevocationListTests
         using var ca = CreateCa();
         var crl = CreateCrl(ca);
 
-        var loaded = new CertificateLoader().AddPem(ca.ExportCertificatePem() + "\n" + crl.ToPemString()).LoadCertificateRevocationList();
+        var loaded = new CertificateFinder().AddPem(ca.ExportCertificatePem() + "\n" + crl.ToPemString()).LoadCertificateRevocationList();
 
         await Assert.That(loaded.CrlNumber).IsEqualTo((BigInteger?)3);
     }
@@ -202,9 +202,9 @@ public class CertificateRevocationListTests
     {
         using var ca = CreateCa();
 
-        await Assert.That(() => new CertificateLoader().AddPem("").LoadCertificateRevocationList()).Throws<CryptographicException>();
-        await Assert.That(() => new CertificateLoader().AddPem(ca.ExportCertificatePem()).LoadCertificateRevocationList()).Throws<CryptographicException>();
-        await Assert.That(() => new CertificateLoader().AddPem("-----BEGIN X509 CRL-----\n!!!\n-----END X509 CRL-----").LoadCertificateRevocationList()).Throws<CryptographicException>();
+        await Assert.That(() => new CertificateFinder().AddPem("").LoadCertificateRevocationList()).Throws<CryptographicException>();
+        await Assert.That(() => new CertificateFinder().AddPem(ca.ExportCertificatePem()).LoadCertificateRevocationList()).Throws<CryptographicException>();
+        await Assert.That(() => new CertificateFinder().AddPem("-----BEGIN X509 CRL-----\n!!!\n-----END X509 CRL-----").LoadCertificateRevocationList()).Throws<CryptographicException>();
     }
 
 
@@ -256,7 +256,7 @@ public class CertificateRevocationListTests
         using (identifier.PushSequence()) {
             identifier.WriteObjectIdentifier("2.16.840.1.101.3.4.3.18"); //ML-DSA-65
         }
-        var crl = new CertificateLoader().AddData(BuildCrl(key, null, [], identifier.Encode())).LoadCertificateRevocationList();
+        var crl = new CertificateFinder().AddData(BuildCrl(key, null, [], identifier.Encode())).LoadCertificateRevocationList();
 
 #if NET10_0_OR_GREATER
         //The target can check it, and an elliptic-curve key is the wrong kind for the signature
@@ -279,7 +279,7 @@ public class CertificateRevocationListTests
             identifier.WriteObjectIdentifier(Oids.RsaPss);
             using (identifier.PushSequence()) { }
         }
-        var crl = new CertificateLoader().AddData(BuildCrl(key, null, [], identifier.Encode())).LoadCertificateRevocationList();
+        var crl = new CertificateFinder().AddData(BuildCrl(key, null, [], identifier.Encode())).LoadCertificateRevocationList();
 
         await Assert.That(crl.VerifySignature(rsa)).IsFalse();
     }
@@ -301,7 +301,7 @@ public class CertificateRevocationListTests
                 identifier.WriteNull();
             }
         }
-        var crl = new CertificateLoader().AddData(BuildCrl(key, null, [], identifier.Encode())).LoadCertificateRevocationList();
+        var crl = new CertificateFinder().AddData(BuildCrl(key, null, [], identifier.Encode())).LoadCertificateRevocationList();
 
         await Assert.That(() => crl.VerifySignature(rsa)).Throws<NotSupportedException>();
     }
@@ -343,7 +343,7 @@ public class CertificateRevocationListTests
                 }
             }
         }
-        var crl = new CertificateLoader().AddData(BuildCrl(key, null, [], identifier.Encode())).LoadCertificateRevocationList();
+        var crl = new CertificateFinder().AddData(BuildCrl(key, null, [], identifier.Encode())).LoadCertificateRevocationList();
 
         await Assert.That(() => crl.VerifySignature(rsa)).Throws<NotSupportedException>();
     }
@@ -364,7 +364,7 @@ public class CertificateRevocationListTests
                 identifier.WriteObjectIdentifier("1.2.3.4.5");
             }
         }
-        var crl = new CertificateLoader().AddData(BuildCrl(key, null, [], identifier.Encode())).LoadCertificateRevocationList();
+        var crl = new CertificateFinder().AddData(BuildCrl(key, null, [], identifier.Encode())).LoadCertificateRevocationList();
 
         await Assert.That(() => crl.VerifySignature(rsa)).Throws<NotSupportedException>();
     }
@@ -381,7 +381,7 @@ public class CertificateRevocationListTests
             identifier.WriteObjectIdentifier(Oids.RsaPss);
             identifier.WriteInteger(1);
         }
-        var crl = new CertificateLoader().AddData(BuildCrl(key, null, [], identifier.Encode())).LoadCertificateRevocationList();
+        var crl = new CertificateFinder().AddData(BuildCrl(key, null, [], identifier.Encode())).LoadCertificateRevocationList();
 
         await Assert.That(() => crl.VerifySignature(rsa)).Throws<NotSupportedException>();
     }
@@ -397,7 +397,7 @@ public class CertificateRevocationListTests
         using (identifier.PushSequence()) {
             identifier.WriteObjectIdentifier(Oids.DsaWithSha256);
         }
-        var crl = new CertificateLoader().AddData(BuildCrl(key, null, [], identifier.Encode())).LoadCertificateRevocationList();
+        var crl = new CertificateFinder().AddData(BuildCrl(key, null, [], identifier.Encode())).LoadCertificateRevocationList();
 
         await Assert.That(crl.VerifySignature(ca)).IsFalse();
     }
@@ -414,7 +414,7 @@ public class CertificateRevocationListTests
         var index = der.AsSpan().IndexOf(new byte[] { 0x17, 0x0D });
         index = der.AsSpan(index + 2).IndexOf(new byte[] { 0x17, 0x0D }) + index + 2;
         der[index + 13] ^= 0x01;
-        var tampered = new CertificateLoader().AddData(der).LoadCertificateRevocationList();
+        var tampered = new CertificateFinder().AddData(der).LoadCertificateRevocationList();
 
         await Assert.That(tampered.VerifySignature(ca)).IsFalse();
     }
@@ -441,7 +441,7 @@ public class CertificateRevocationListTests
         }
         var der = BuildCrlWithExtensions(key, (Oids.IssuingDistributionPoint, true, idp.Encode()));
 
-        var crl = new CertificateLoader().AddData(der).LoadCertificateRevocationList();
+        var crl = new CertificateFinder().AddData(der).LoadCertificateRevocationList();
 
         await Assert.That(crl.DistributionPoint).IsNull();
         await Assert.That(crl.Extensions.Single().Oid?.Value).IsEqualTo(Oids.IssuingDistributionPoint);
@@ -459,7 +459,7 @@ public class CertificateRevocationListTests
         }
         var number = new AsnWriter(AsnEncodingRules.DER);
         number.WriteInteger(5);
-        var baseCrl = new CertificateLoader().AddData(BuildCrlWithExtensions(key,
+        var baseCrl = new CertificateFinder().AddData(BuildCrlWithExtensions(key,
             (Oids.CrlNumber, false, number.Encode()),
             (Oids.IssuingDistributionPoint, true, idp.Encode()))).LoadCertificateRevocationList();
 
@@ -485,7 +485,7 @@ public class CertificateRevocationListTests
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
 
-        var crl = new CertificateLoader().AddData(BuildCrlWithExtensions(key, (Oids.IssuingDistributionPoint, true, EncodeIssuingDistributionPoint("")))).LoadCertificateRevocationList();
+        var crl = new CertificateFinder().AddData(BuildCrlWithExtensions(key, (Oids.IssuingDistributionPoint, true, EncodeIssuingDistributionPoint("")))).LoadCertificateRevocationList();
 
         await Assert.That(crl.DistributionPoint!.Uris).IsEquivalentTo([""]);
     }
@@ -505,7 +505,7 @@ public class CertificateRevocationListTests
             freshest.WriteCharacterString(UniversalTagNumber.IA5String, "", new Asn1Tag(TagClass.ContextSpecific, 6));
         }
 
-        var crl = new CertificateLoader().AddData(BuildCrlWithExtensions(key,
+        var crl = new CertificateFinder().AddData(BuildCrlWithExtensions(key,
             (Oids.IssuingDistributionPoint, true, EncodeIssuingDistributionPoint("http://crl.test/a.crl")),
             (Oids.FreshestCrl, false, freshest.Encode()))).LoadCertificateRevocationList();
 
@@ -518,7 +518,7 @@ public class CertificateRevocationListTests
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         using var ca = CreateCa();
-        var loaded = new CertificateLoader().AddData(BuildCrlWithExtensions(key, (Oids.IssuingDistributionPoint, true, EncodeIssuingDistributionPoint("")))).LoadCertificateRevocationList();
+        var loaded = new CertificateFinder().AddData(BuildCrlWithExtensions(key, (Oids.IssuingDistributionPoint, true, EncodeIssuingDistributionPoint("")))).LoadCertificateRevocationList();
 
         var builder = new X509CrlBuilder()
             .SetIssuer(ca)
@@ -543,7 +543,7 @@ public class CertificateRevocationListTests
         }
         var der = BuildCrlWithExtensions(key, (Oids.IssuingDistributionPoint, true, idp.Encode()));
 
-        var crl = new CertificateLoader().AddData(der).LoadCertificateRevocationList();
+        var crl = new CertificateFinder().AddData(der).LoadCertificateRevocationList();
 
         await Assert.That(crl.DistributionPoint!.CrlIssuer!.Name).IsEqualTo("CN=Hand Made");
         await Assert.That(crl.DistributionPoint.Covers).IsEqualTo(CrlCoverage.AllCertificates);
@@ -574,7 +574,7 @@ public class CertificateRevocationListTests
             }
         }
 
-        var crl = new CertificateLoader().AddData(BuildCrl(key, entries.Encode(), [])).LoadCertificateRevocationList();
+        var crl = new CertificateFinder().AddData(BuildCrl(key, entries.Encode(), [])).LoadCertificateRevocationList();
 
         var read = crl.RevokedCertificates.ToList();
         await Assert.That(read.Count).IsEqualTo(2);
@@ -608,7 +608,7 @@ public class CertificateRevocationListTests
 
         var der = BuildCrl(key, entries.Encode(), []);
 
-        await Assert.That(() => new CertificateLoader().AddData(der).LoadCertificateRevocationList()).Throws<CryptographicException>();
+        await Assert.That(() => new CertificateFinder().AddData(der).LoadCertificateRevocationList()).Throws<CryptographicException>();
     }
 
 
@@ -640,8 +640,8 @@ public class CertificateRevocationListTests
         var notIndirect = new AsnWriter(AsnEncodingRules.DER);
         using (notIndirect.PushSequence()) { }
 
-        await Assert.That(() => new CertificateLoader().AddData(BuildCrl(key, entries.Encode(), [])).LoadCertificateRevocationList()).Throws<CryptographicException>();
-        await Assert.That(() => new CertificateLoader().AddData(BuildCrl(key, entries.Encode(), [(Oids.IssuingDistributionPoint, true, notIndirect.Encode())])).LoadCertificateRevocationList())
+        await Assert.That(() => new CertificateFinder().AddData(BuildCrl(key, entries.Encode(), [])).LoadCertificateRevocationList()).Throws<CryptographicException>();
+        await Assert.That(() => new CertificateFinder().AddData(BuildCrl(key, entries.Encode(), [(Oids.IssuingDistributionPoint, true, notIndirect.Encode())])).LoadCertificateRevocationList())
             .Throws<CryptographicException>();
     }
 
@@ -654,7 +654,7 @@ public class CertificateRevocationListTests
         //INTEGER 3 followed by NULL
         var der = BuildCrlWithExtensions(key, (Oids.CrlNumber, false, [0x02, 0x01, 0x03, 0x05, 0x00]));
 
-        await Assert.That(() => new CertificateLoader().AddData(der).LoadCertificateRevocationList()).Throws<CryptographicException>();
+        await Assert.That(() => new CertificateFinder().AddData(der).LoadCertificateRevocationList()).Throws<CryptographicException>();
     }
 
 
@@ -675,7 +675,7 @@ public class CertificateRevocationListTests
             (Oids.IssuingDistributionPoint, true, partitioned.Encode()),
             (Oids.IssuingDistributionPoint, true, empty.Encode()));
 
-        await Assert.That(() => new CertificateLoader().AddData(der).LoadCertificateRevocationList()).Throws<CryptographicException>();
+        await Assert.That(() => new CertificateFinder().AddData(der).LoadCertificateRevocationList()).Throws<CryptographicException>();
     }
 
 
@@ -691,7 +691,7 @@ public class CertificateRevocationListTests
             idp.WriteBoolean(false, new Asn1Tag(TagClass.ContextSpecific, 1));
         }
 
-        await Assert.That(() => new CertificateLoader().AddData(BuildCrlWithExtensions(key, (Oids.IssuingDistributionPoint, true, idp.Encode()))).LoadCertificateRevocationList())
+        await Assert.That(() => new CertificateFinder().AddData(BuildCrlWithExtensions(key, (Oids.IssuingDistributionPoint, true, idp.Encode()))).LoadCertificateRevocationList())
             .Throws<CryptographicException>();
     }
 
@@ -706,7 +706,7 @@ public class CertificateRevocationListTests
             idp.WriteBoolean(true, new Asn1Tag(TagClass.ContextSpecific, 2));
         }
 
-        var crl = new CertificateLoader().AddData(BuildCrlWithExtensions(key, (Oids.IssuingDistributionPoint, true, idp.Encode()))).LoadCertificateRevocationList();
+        var crl = new CertificateFinder().AddData(BuildCrlWithExtensions(key, (Oids.IssuingDistributionPoint, true, idp.Encode()))).LoadCertificateRevocationList();
 
         await Assert.That(crl.DistributionPoint).IsNull();
         await Assert.That(crl.Extensions.Count).IsEqualTo(1);
@@ -718,7 +718,7 @@ public class CertificateRevocationListTests
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
 
-        var crl = new CertificateLoader().AddData(BuildCrlWithExtensions(key)).LoadCertificateRevocationList();
+        var crl = new CertificateFinder().AddData(BuildCrlWithExtensions(key)).LoadCertificateRevocationList();
 
         await Assert.That(crl.CrlNumber).IsNull();
         await Assert.That(crl.BaseCrlNumber).IsNull();
