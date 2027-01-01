@@ -194,8 +194,8 @@ A capability gate that silently matches nothing is a defect: a skipped test must
 as passed.
 
 `TpmKeyTests` skip unless a TPM key is named. To run them on Linux, install `swtpm`, `tpm2-tools` and
-`tpm2-openssl`, `source .github/scripts/start-swtpm.sh`, and set `FLUENTCERT_REQUIRE_TPM=1`. CI does this in the
-`tpm` job.
+`tpm2-openssl`, `source .github/scripts/start-swtpm.sh`, and run them with `-f net10.0` and
+`FLUENTCERT_REQUIRE_TPM=1`, as the `tpm` CI job does. `pkill swtpm` before sourcing the script again.
 
 ## Post-quantum cryptography
 

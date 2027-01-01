@@ -610,8 +610,9 @@ public record CertificateBuilder
     /// also set.
     /// <see cref="X509KeyStorageFlags.EphemeralKeySet"/> keeps the key in memory, and
     /// <see cref="X509KeyStorageFlags.MachineKeySet"/> can fail in a process that is not elevated.
-    /// <para>Applying any flags exports the private key and loads it again, so do not set them for a key that
-    /// cannot be exported, such as one held in a TPM or HSM. <c>Create()</c> then throws.</para></remarks>
+    /// <para>Applying any flags exports the private key and loads it again, so do not set them when the
+    /// certified key cannot be exported, such as one held in a TPM or HSM. <c>Create()</c> then throws. The
+    /// issuer's key is not exported, so flags work on a certificate issued by a CA whose key is held there.</para></remarks>
     /// <param name="value">The key storage flags.</param>
     /// <returns>A new instance of <see cref="CertificateBuilder"/> with the specified flags.</returns>
     public CertificateBuilder SetKeyStorageFlags(X509KeyStorageFlags value)
@@ -847,8 +848,8 @@ public record CertificateBuilder
                         return CertTools.ReloadWithFlags(cert, keyStorageFlags);
                     } catch (CryptographicException e) {
                         throw new CryptographicException(
-                            $"Could not apply the flags from {nameof(SetKeyStorageFlags)}. Applying them exports the private key " +
-                            "and loads it again, which fails for a key that cannot be exported, such as one held in a TPM or HSM.", e);
+                            $"Could not apply the flags from {nameof(SetKeyStorageFlags)}: {e.Message} Applying them exports the private " +
+                            "key and loads it again. One cause is a key that cannot be exported, such as one held in a TPM or HSM.", e);
                     }
                 }
             } else {

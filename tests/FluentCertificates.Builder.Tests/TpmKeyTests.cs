@@ -57,6 +57,26 @@ public class TpmKeyTests
     [Test]
     [Arguments(TpmKeyType.Rsa)]
     [Arguments(TpmKeyType.ECDsa)]
+    public async Task Create_KeyStorageFlagsOnALeafFromATpmHeldCA_AreApplied(TpmKeyType type)
+    {
+        using var key = OpenTpmKey(type);
+        using var ca = CreateCA(key, type);
+
+        using var leaf = new CertificateBuilder()
+            .SetSubject("CN=TPM Issued Leaf With Flags")
+            .SetNotAfter(DateTimeOffset.UtcNow.AddHours(1))
+            .SetHashAlgorithm(GetHashAlgorithmFor(type))
+            .SetIssuer(ca)
+            .SetKeyStorageFlags(X509KeyStorageFlags.Exportable)
+            .Create();
+
+        await Assert.That(leaf.HasPrivateKey).IsTrue();
+    }
+
+
+    [Test]
+    [Arguments(TpmKeyType.Rsa)]
+    [Arguments(TpmKeyType.ECDsa)]
     public async Task CreateCertificateSigningRequest_WithATpmKey_IsSignedByIt(TpmKeyType type)
     {
         using var key = OpenTpmKey(type);
