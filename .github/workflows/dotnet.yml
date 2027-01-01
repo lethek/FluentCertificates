@@ -54,6 +54,33 @@ jobs:
         FLUENTCERT_REQUIRE_PQC: '1'
       run: dotnet test -f net10.0 -c ${{ env.buildConfiguration }}
 
+  # TpmKeyTests skip without a TPM, so this job gives them a software one. FLUENTCERT_REQUIRE_TPM stops them
+  # skipping, so losing the TPM fails the job instead of leaving it green.
+  tpm:
+    runs-on: ubuntu-26.04
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: 10.x
+
+    - name: Install the software TPM and OpenSSL provider
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y swtpm tpm2-tools tpm2-openssl
+
+    - name: Start the software TPM
+      run: source .github/scripts/start-swtpm.sh
+
+    - name: Test (TPM-held keys)
+      env:
+        FLUENTCERT_REQUIRE_TPM: '1'
+      run: dotnet test -f net10.0 -c ${{ env.buildConfiguration }} --project tests/FluentCertificates.Builder.Tests/FluentCertificates.Builder.Tests.csproj -- --treenode-filter "/*/*/TpmKeyTests/*"
+
   build:
     runs-on: ubuntu-latest
 
