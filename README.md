@@ -519,8 +519,9 @@ certificate that cannot verify.
 ### Advanced: signing with a key held in a TPM
 
 A TPM key that .NET exposes as `RSA` or `ECDsa` goes straight into `SetKeyPair`, or arrives with the
-certificate passed to `SetIssuer`. Do not call `SetKeyStorageFlags`: applying flags exports the private key,
-which a TPM does not allow, so `Create()` throws.
+certificate passed to `SetIssuer`. Do not call `SetKeyStorageFlags` when the key being certified is in the TPM:
+applying flags exports that key, which a TPM does not allow, so `Create()` throws. A leaf with an ordinary key,
+issued by a TPM-held CA, takes flags as usual.
 
 #### Linux
 
