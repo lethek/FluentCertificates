@@ -164,7 +164,158 @@ public class X500NameBuilderRfc4514Tests
 
 
     [Test]
-    [Arguments("CN=a, O=b")]
+    [Arguments("S", "2.5.4.8")]
+    [Arguments("SERIALNUMBER", "2.5.4.5")]
+    [Arguments("E", "1.2.840.113549.1.9.1")]
+    [Arguments("G", "2.5.4.42")]
+    [Arguments("I", "2.5.4.43")]
+    [Arguments("SN", "2.5.4.4")]
+    [Arguments("T", "2.5.4.12")]
+    [Arguments("userId", "0.9.2342.19200300.100.1.1")]
+    [Arguments("dnQualifier", "2.5.4.46")]
+    [Arguments("PostalCode", "2.5.4.17")]
+    [Arguments("Phone", "2.5.4.20")]
+    [Arguments("organizationIdentifier", "2.5.4.97")]
+    [Arguments("businessCategory", "2.5.4.15")]
+    [Arguments("jurisdictionLocalityName", "1.3.6.1.4.1.311.60.2.1.1")]
+    [Arguments("OID.1.2.3.4", "1.2.3.4")]
+    public async Task Parse_AKeywordDotNetWrites_NamesItsAttributeType(string keyword, string oid)
+    {
+        var builder = new X500NameBuilder($"{keyword}=12");
+
+        await Assert.That(builder.RelativeDistinguishedNames[0].Single().OID.Value).IsEqualTo(oid);
+    }
+
+
+    [Test]
+    [Arguments("CN=\"Smith, John\"", "Smith, John")]
+    [Arguments("CN=\"a\"\"b\"", "a\"b")]
+    [Arguments("CN=\" a \"", " a ")]
+    [Arguments("CN=\"a\\b\"", "a\\b")]
+    [Arguments("CN=\"\"", "")]
+    [Arguments("CN=\"a+b\" + OU=c", "a+b")]
+    public async Task Parse_AQuotedValue_ReadsItAsDotNetWritesIt(string name, string value)
+    {
+        await Assert.That(new X500NameBuilder(name).GetCommonName()).IsEqualTo(value);
+    }
+
+
+    [Test]
+    [Arguments("2.5.4.3")]
+    [Arguments("2.5.4.4")]
+    [Arguments("2.5.4.5")]
+    [Arguments("2.5.4.7")]
+    [Arguments("2.5.4.8")]
+    [Arguments("2.5.4.9")]
+    [Arguments("2.5.4.10")]
+    [Arguments("2.5.4.11")]
+    [Arguments("2.5.4.12")]
+    [Arguments("2.5.4.13")]
+    [Arguments("2.5.4.15")]
+    [Arguments("2.5.4.16")]
+    [Arguments("2.5.4.17")]
+    [Arguments("2.5.4.18")]
+    [Arguments("2.5.4.19")]
+    [Arguments("2.5.4.20")]
+    [Arguments("2.5.4.21")]
+    [Arguments("2.5.4.23")]
+    [Arguments("2.5.4.24")]
+    [Arguments("2.5.4.25")]
+    [Arguments("2.5.4.27")]
+    [Arguments("2.5.4.41")]
+    [Arguments("2.5.4.42")]
+    [Arguments("2.5.4.43")]
+    [Arguments("2.5.4.44")]
+    [Arguments("2.5.4.45")]
+    [Arguments("2.5.4.46")]
+    [Arguments("2.5.4.51")]
+    [Arguments("2.5.4.65")]
+    [Arguments("2.5.4.72")]
+    [Arguments("2.5.4.97")]
+    [Arguments("0.9.2342.19200300.100.1.1")]
+    [Arguments("0.9.2342.19200300.100.1.3")]
+    [Arguments("0.9.2342.19200300.100.1.25")]
+    [Arguments("1.2.840.113549.1.9.1")]
+    [Arguments("1.2.840.113549.1.9.2")]
+    [Arguments("1.2.840.113549.1.9.8")]
+    [Arguments("1.3.6.1.4.1.311.60.2.1.1")]
+    [Arguments("1.3.6.1.4.1.311.60.2.1.2")]
+    [Arguments("1.3.6.1.4.1.311.60.2.1.3")]
+    [Arguments("1.2.3.4")]
+    public async Task Parse_TheSubjectDotNetPrints_ReadsAnEquivalentName(string oid)
+    {
+        using var cert = new CertificateBuilder()
+            .SetSubject(new X500NameBuilder().Add(oid, "12").AddRelativeDistinguishedName(
+                new X500Attribute(Oids.CommonNameOid, UniversalTagNumber.UTF8String, "Smith, \"J\""),
+                new X500Attribute(Oids.OrganizationalUnitOid, UniversalTagNumber.UTF8String, "b")))
+            .Create();
+
+        var builder = new X500NameBuilder(cert.Subject);
+
+        await Assert.That(builder.EquivalentTo(cert.SubjectName)).IsTrue();
+        await Assert.That(builder.ToString()).IsEqualTo(cert.Subject);
+    }
+
+
+    //.NET leaves a backslash as it is, so these are also what it prints for a value ending in one
+    [Test]
+    [Arguments(@"CN=a\, O=b")]
+    [Arguments(@"CN=a\ + OU=b")]
+    public async Task Parse_AnEscapeThatDotNetAlsoPrintsWithAnotherMeaning_ThrowsFormatException(string name)
+    {
+        await Assert.That(() => new X500NameBuilder(name)).Throws<FormatException>();
+    }
+
+
+    [Test]
+    [Arguments("a, b", @"CN=a\,\20b")]
+    [Arguments("a,  b", @"CN=a\,\20 b")]
+    public async Task ToRfc4514String_ASpaceAfterAComma_IsWrittenSoItReadsBack(string value, string expected)
+    {
+        var builder = new X500NameBuilder().SetCommonName(value);
+
+        await Assert.That(builder.ToRfc4514String()).IsEqualTo(expected);
+        await Assert.That(new X500NameBuilder(expected).GetCommonName()).IsEqualTo(value);
+    }
+
+
+    [Test]
+    public async Task ToString_WritesWhatDotNetPrints()
+    {
+        var builder = new X500NameBuilder().SetCommonName("Example").SetState("Queensland");
+
+        await Assert.That(builder.ToString()).IsEqualTo(builder.Create().Name);
+    }
+
+
+    [Test]
+    public async Task ToRfc4514String_OfAnOidTypedValue_ReadsBackWithTheSameEncoding()
+    {
+        var builder = new X500NameBuilder().SetSerialNumber("123").SetGivenName("Given");
+
+        await Assert.That(new X500NameBuilder(builder.ToRfc4514String())).IsEqualTo(builder);
+    }
+
+
+    [Test]
+    [Arguments("CN=a, O=b", "CN=a,O=b")]
+    [Arguments("CN=a,   O=b", "CN=a,O=b")]
+    [Arguments("CN=a+ OU=b, O=c", "CN=a+OU=b,O=c")]
+    [Arguments(@"CN=a, O=\ b", @"CN=a,O=\ b")]
+    [Arguments("CN=a + OU=b, O=c", "CN=a+OU=b,O=c")]
+    [Arguments("CN=a  +OU=b", "CN=a+OU=b")]
+    [Arguments(@"CN=a\  + OU=b", @"CN=a\ +OU=b")]
+    [Arguments("CN=#0C0161 + OU=b", "CN=a+OU=b")]
+    public async Task Parse_SpacesAfterASeparator_AreIgnored(string name, string unspaced)
+    {
+        await Assert.That(new X500NameBuilder(name)).IsEqualTo(new X500NameBuilder(unspaced));
+    }
+
+
+    [Test]
+    [Arguments("CN=a , O=b")]
+    [Arguments("CN=a, ")]
+    [Arguments("CN=a,\tO=b")]
     [Arguments("CN=a,O=b,")]
     [Arguments(",CN=a")]
     [Arguments("CN=a,,O=b")]
@@ -172,7 +323,11 @@ public class X500NameBuilderRfc4514Tests
     [Arguments("CN=a++OU=b")]
     [Arguments("+CN=a")]
     [Arguments("CN=a;O=b")]
-    [Arguments("CN=\"a\"")]
+    [Arguments("CN=\"a")]
+    [Arguments("CN=\"a\"b")]
+    [Arguments("CN=\"a\" ,O=b")]
+    [Arguments("OID.=a")]
+    [Arguments("OID.CN=a")]
     [Arguments(" CN=a")]
     [Arguments("CN =a")]
     [Arguments("CN= a")]
@@ -264,19 +419,19 @@ public class X500NameBuilderRfc4514Tests
 
 
     [Test]
-    public async Task ToString_ListsRdnsMostSpecificFirstWithoutSpaces()
+    public async Task ToRfc4514String_ListsRdnsMostSpecificFirstWithoutSpaces()
     {
         var builder = new X500NameBuilder().SetCommonName("Example").SetOrganization("Acme").SetCountry("AU");
 
-        await Assert.That(builder.ToString()).IsEqualTo("CN=Example,O=Acme,C=AU");
+        await Assert.That(builder.ToRfc4514String()).IsEqualTo("CN=Example,O=Acme,C=AU");
     }
 
 
     [Test]
-    public async Task ToString_JoinsAMultiValuedRdnWithPlus()
+    public async Task ToRfc4514String_JoinsAMultiValuedRdnWithPlus()
     {
         //DER sorts a SET OF by encoding, and OU's shorter encoding comes before CN's longer one
-        await Assert.That(new X500NameBuilder(MultiValuedName()).ToString()).IsEqualTo("OU=Sales+CN=Multi Valued,O=Acme");
+        await Assert.That(new X500NameBuilder(MultiValuedName()).ToRfc4514String()).IsEqualTo("OU=Sales+CN=Multi Valued,O=Acme");
     }
 
 
@@ -289,25 +444,25 @@ public class X500NameBuilderRfc4514Tests
     [Arguments("café", "café")]
     [Arguments("nul\0here", @"nul\00here")]
     [Arguments("", "")]
-    public async Task ToString_EscapesOnlyWhatRfc4514Requires(string value, string expected)
+    public async Task ToRfc4514String_EscapesOnlyWhatRfc4514Requires(string value, string expected)
     {
-        await Assert.That(new X500NameBuilder().SetCommonName(value).ToString()).IsEqualTo($"CN={expected}");
+        await Assert.That(new X500NameBuilder().SetCommonName(value).ToRfc4514String()).IsEqualTo($"CN={expected}");
     }
 
 
     [Test]
-    public async Task ToString_NamesAnAttributeWithoutAKeywordByItsOid()
+    public async Task ToRfc4514String_NamesAnAttributeWithoutAKeywordByItsOid()
     {
         var builder = new X500NameBuilder().SetSerialNumber("123").SetGivenName("Given");
 
-        await Assert.That(builder.ToString()).IsEqualTo($"{Oids.SerialNumber}=123,{Oids.GivenName}=Given");
+        await Assert.That(builder.ToRfc4514String()).IsEqualTo($"{Oids.SerialNumber}=#1303313233,{Oids.GivenName}=#0C05476976656E");
     }
 
 
     [Test]
-    public async Task ToString_WritesARawValueAsHex()
+    public async Task ToRfc4514String_WritesARawValueAsHex()
     {
-        await Assert.That(new X500NameBuilder("1.2.3.4=#02020102").ToString()).IsEqualTo("1.2.3.4=#02020102");
+        await Assert.That(new X500NameBuilder("1.2.3.4=#02020102").ToRfc4514String()).IsEqualTo("1.2.3.4=#02020102");
     }
 
 
@@ -318,9 +473,9 @@ public class X500NameBuilderRfc4514Tests
     [Arguments("1.2.3.4=#02020102,CN=x")]
     [Arguments("DC=app,DC=fake")]
     [Arguments("")]
-    public async Task ToString_OfAParsedString_ReturnsTheString(string name)
+    public async Task ToRfc4514String_OfAParsedString_ReturnsTheString(string name)
     {
-        await Assert.That(new X500NameBuilder(name).ToString()).IsEqualTo(name);
+        await Assert.That(new X500NameBuilder(name).ToRfc4514String()).IsEqualTo(name);
     }
 
 
@@ -475,7 +630,7 @@ public class X500NameBuilderRfc4514Tests
     {
         var builder = new X500NameBuilder("CN=Multi Valued+OU=Sales,O=Acme").Remove(Oids.CommonNameOid);
 
-        await Assert.That(builder.ToString()).IsEqualTo("OU=Sales,O=Acme");
+        await Assert.That(builder.ToRfc4514String()).IsEqualTo("OU=Sales,O=Acme");
     }
 
 
@@ -508,8 +663,9 @@ public class X500NameBuilderRfc4514Tests
         await Assert.That(builder.Equals("O=Acme,CN=Multi Valued")).IsFalse();
         await Assert.That(builder.EquivalentTo("O=Acme,CN=Multi Valued")).IsFalse();
         await Assert.That(builder.EquivalentTo("O=Acme,CN=Multi Valued", X500NameComparer.ValuesAnyOrder)).IsTrue();
-        await Assert.That(builder.Equals("CN=a, O=b")).IsFalse();
-        await Assert.That(builder.EquivalentTo("CN=a, O=b")).IsFalse();
+        await Assert.That(builder.Equals("CN=Multi Valued, O=Acme")).IsTrue();
+        await Assert.That(builder.Equals("CN=a;O=b")).IsFalse();
+        await Assert.That(builder.EquivalentTo("CN=a;O=b")).IsFalse();
         await Assert.That(builder.EquivalentTo((string?)null)).IsFalse();
     }
 

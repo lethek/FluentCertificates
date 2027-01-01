@@ -40,12 +40,17 @@ public record X500NameBuilder
     /// <summary>
     /// Initializes a new instance of the <see cref="X500NameBuilder"/> class from a distinguished name string.
     /// </summary>
-    /// <param name="name">The distinguished name in the string form defined by RFC 4514, such as <c>CN=Example+OU=Sales,O=Acme</c>.</param>
+    /// <param name="name">The distinguished name in the string form defined by RFC 4514, such as <c>CN=Example+OU=Sales,O=Acme</c>,
+    /// or as .NET writes it in <c>X509Certificate2.Subject</c>.</param>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
-    /// <exception cref="FormatException"><paramref name="name"/> does not strictly conform to RFC 4514.</exception>
+    /// <exception cref="FormatException"><paramref name="name"/> is in neither form.</exception>
     /// <remarks>
-    /// The same string builds the same name on every platform. No spaces are allowed around the separators. Only the keywords CN, L, ST, O, OU, C, STREET,
-    /// DC and UID are recognised; write any other attribute type as a dotted OID. Values are encoded as UTF8String,
+    /// The same string builds the same name on every platform. Beyond RFC 4514, spaces are allowed after a separator
+    /// and around a <c>+</c>, a value may be quoted with <c>""</c> standing for a quote mark, and a type may be
+    /// written as <c>OID.1.2.3.4</c> or by the keyword .NET uses for a common name attribute, such as <c>S</c>, <c>E</c> or <c>SERIALNUMBER</c>.
+    /// .NET has names for other attribute types too, which are refused. Two forms of value are not read back either: a backslash outside quotes is an escape here, though .NET writes it as itself, and the <c>#</c> form of
+    /// an octet string holds only its content. Any other attribute type is a dotted OID.
+    /// Values are encoded as UTF8String,
     /// except for the attributes whose standard fixes another string type: a country, serial number, DN qualifier,
     /// telephone number and destination indicator are PrintableStrings, an X.121 address and an international ISDN number
     /// are NumericStrings, and a domain component and email address are IA5Strings. A value written as <c>#</c> and hex digits is a BER
@@ -596,43 +601,91 @@ public record X500NameBuilder
 
 
     /// <summary>
-    /// Returns the distinguished name as a string.
+    /// Returns the distinguished name as .NET writes it, which is what <c>X509Certificate2.Subject</c> shows.
     /// </summary>
-    /// <returns>The distinguished name as a string for display.</returns>
-    /// <remarks>The string follows RFC 4514: relative names are listed most specific first with no spaces, a
-    /// multi-valued one joins its attributes with <c>+</c>, and any attribute type without an RFC 4514 keyword is
-    /// written as an OID. It is meant for display, so conformance is not guaranteed: the value of an attribute
-    /// written as an OID is shown as text rather than the <c>#</c> and hex form RFC 4514 section 2.4 specifies.
-    /// <see cref="X500NameBuilder(string)"/> reads the result back to an equivalent name, though not always one
-    /// with the same string types, so compare with <see cref="EquivalentTo(string,IEqualityComparer{X500DistinguishedName})"/>
-    /// rather than <see cref="Equals(string)"/>. To encode a name, use <see cref="Create"/>.</remarks>
+    /// <returns>The <c>Name</c> of <see cref="Create"/>.</returns>
+    /// <remarks>The form differs between platforms, and is meant for display and for matching what .NET
+    /// prints. Use <see cref="ToRfc4514String"/> for the same text everywhere.</remarks>
     public override string ToString()
+        => Create().Name;
+
+
+    /// <summary>
+    /// Returns the distinguished name in the string form defined by RFC 4514.
+    /// </summary>
+    /// <returns>The same string on every platform.</returns>
+    /// <remarks>Relative names are listed most specific first with no spaces, a multi-valued one joins its
+    /// attributes with <c>+</c>, and an attribute type without an RFC 4514 keyword is written as an OID with
+    /// its value in the <c>#</c> and hex form. <see cref="X500NameBuilder(string)"/> reads the result back to
+    /// an equivalent name, though not always one with the same string types.</remarks>
+    public string ToRfc4514String()
         => Rfc4514.Format(RelativeDistinguishedNames);
 
 
     /// <summary>
-    /// Determines whether the current builder encodes to exactly the specified <see cref="X500DistinguishedName"/>.
+    /// Determines whether the current builder describes the specified <see cref="X500DistinguishedName"/>.
     /// </summary>
     /// <param name="other">The distinguished name to compare.</param>
     /// <returns>True if equal; otherwise, false.</returns>
-    /// <remarks>Compares the encoded bytes, as <see cref="X500NameComparer.Exact"/> does, so a name spelled
-    /// with a different ASN.1 string type is a different name. Use <see cref="EquivalentTo(X500DistinguishedName,IEqualityComparer{X500DistinguishedName})"/>
-    /// to compare by anything looser.</remarks>
+    /// <remarks>Compares values, as <see cref="X500NameComparer.Values"/> does, so the ASN.1 string type does not
+    /// count and the order of the relative names does. The <c>==</c> operator does the same. Use
+    /// <see cref="EquivalentTo(X500DistinguishedName,IEqualityComparer{X500DistinguishedName})"/> to compare by
+    /// another rule, such as <see cref="X500NameComparer.Exact"/>.</remarks>
     public bool Equals(X500DistinguishedName? other)
-        => other != null && X500NameComparer.Exact.Equals(Create(), other);
+        => other is not null && X500NameComparer.Values.Equals(Create(), other);
 
 
     /// <summary>
-    /// Determines whether the current builder encodes to exactly the specified distinguished name string.
+    /// Determines whether the current builder describes the name written in the specified string.
     /// </summary>
     /// <param name="other">The distinguished name string to compare.</param>
     /// <returns>True if equal; otherwise, false.</returns>
-    /// <remarks>Parses <paramref name="other"/> as <see cref="X500NameBuilder(string)"/> does, then compares
-    /// the encoded bytes, as <see cref="X500NameComparer.Exact"/> does. A string that does not strictly conform to
-    /// RFC 4514 equals no name. A builder read from an <see cref="X500DistinguishedName"/> keeps the string
-    /// types that name used, so it can differ here from the same text parsed.</remarks>
+    /// <remarks>Parses <paramref name="other"/> as <see cref="X500NameBuilder(string)"/> does, then compares as
+    /// <see cref="Equals(X500DistinguishedName)"/> does. A string the constructor refuses equals no name. The
+    /// <c>==</c> operator does the same. Once a builder is compared this way, test it for null with
+    /// <c>is null</c>, since <c>== null</c> is ambiguous.</remarks>
     public bool Equals(string? other)
-        => GetNameFromString(other) is { } name && X500NameComparer.Exact.Equals(Create(), name);
+        => GetNameFromString(other) is { } name && Equals(name);
+
+
+    /// <summary>Whether the two are the same name, as <c>Equals</c> decides it, or are both null.</summary>
+    public static bool operator ==(X500NameBuilder? left, string? right)
+        => left is null ? right is null : left.Equals(right);
+
+
+    /// <summary>The negation of <c>==</c>.</summary>
+    public static bool operator !=(X500NameBuilder? left, string? right)
+        => !(left == right);
+
+
+    /// <summary>Whether the two are the same name, as <c>Equals</c> decides it, or are both null.</summary>
+    public static bool operator ==(string? left, X500NameBuilder? right)
+        => right is null ? left is null : right.Equals(left);
+
+
+    /// <summary>The negation of <c>==</c>.</summary>
+    public static bool operator !=(string? left, X500NameBuilder? right)
+        => !(left == right);
+
+
+    /// <summary>Whether the two are the same name, as <c>Equals</c> decides it, or are both null.</summary>
+    public static bool operator ==(X500NameBuilder? left, X500DistinguishedName? right)
+        => left is null ? right is null : left.Equals(right);
+
+
+    /// <summary>The negation of <c>==</c>.</summary>
+    public static bool operator !=(X500NameBuilder? left, X500DistinguishedName? right)
+        => !(left == right);
+
+
+    /// <summary>Whether the two are the same name, as <c>Equals</c> decides it, or are both null.</summary>
+    public static bool operator ==(X500DistinguishedName? left, X500NameBuilder? right)
+        => right is null ? left is null : right.Equals(left);
+
+
+    /// <summary>The negation of <c>==</c>.</summary>
+    public static bool operator !=(X500DistinguishedName? left, X500NameBuilder? right)
+        => !(left == right);
 
 
     /// <summary>Determines whether another builder holds the same relative distinguished names, in the same
@@ -640,7 +693,7 @@ public record X500NameBuilder
     /// <param name="other">The other builder to compare.</param>
     /// <returns>True if equal; otherwise, false.</returns>
     /// <remarks>This is the record's value equality, so <see cref="ImmutableList{T}"/>'s reference equality
-    /// does not stand in for it. It is order- and encoding-sensitive, matching <see cref="Equals(X500DistinguishedName)"/>;
+    /// does not stand in for it. It is order- and encoding-sensitive, unlike <see cref="Equals(X500DistinguishedName)"/>;
     /// use <see cref="EquivalentTo(X500NameBuilder,X500NameComparer)"/> with
     /// <see cref="X500NameComparer.ValuesAnyOrder"/> for a comparison that disregards order.</remarks>
     public virtual bool Equals(X500NameBuilder? other)
@@ -705,7 +758,7 @@ public record X500NameBuilder
     /// <see cref="X500NameComparer.Folded"/> or <see cref="X500NameComparer.FoldedAnyOrder"/>. Null means
     /// <see cref="X500NameComparer.Values"/>.</param>
     /// <returns>True if equivalent; otherwise, false.</returns>
-    /// <remarks>A string that does not strictly conform to RFC 4514 is equivalent to no name.</remarks>
+    /// <remarks>A string the constructor refuses is equivalent to no name.</remarks>
     public bool EquivalentTo(string? other, X500NameComparer? comparer = null)
         => GetNameFromString(other) is { } name && EquivalentTo(name, comparer);
 
@@ -716,7 +769,7 @@ public record X500NameBuilder
     /// <param name="other">The distinguished name string to compare.</param>
     /// <param name="comparer">How to compare the two names. The ready-made rules are on <see cref="X500NameComparer"/>.</param>
     /// <returns>True if equivalent; otherwise, false.</returns>
-    /// <remarks>A string that does not strictly conform to RFC 4514 is equivalent to no name.</remarks>
+    /// <remarks>A string the constructor refuses is equivalent to no name.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="comparer"/> is null.</exception>
     public bool EquivalentTo(string? other, IEqualityComparer<X500DistinguishedName> comparer)
     {

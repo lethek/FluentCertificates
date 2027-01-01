@@ -216,7 +216,7 @@ the others, and every method has a plural form that takes several values.
 |`AddUri`, `AddUris`|A `uniformResourceIdentifier`. It must be an absolute `Uri`.|
 |`AddUserPrincipalName`, `AddUserPrincipalNames`|A Microsoft UPN, `user@domain`, as an `otherName`. Smart-card logon uses this.|
 |`AddOtherName`, `AddOtherNames`|Any other `otherName`, from an `Oid` and a single DER-encoded value.|
-|`AddDirectoryName`, `AddDirectoryNames`|A `directoryName`, from an `X500DistinguishedName`, an `X500NameBuilder`, an RFC 4514 string or a delegate over an `X500NameBuilder`.|
+|`AddDirectoryName`, `AddDirectoryNames`|A `directoryName`, from an `X500DistinguishedName`, an `X500NameBuilder`, a string `X500NameBuilder` reads or a delegate over an `X500NameBuilder`.|
 |`AddRegisteredId`, `AddRegisteredIds`|A `registeredID`, from an `Oid`.|
 
 ```csharp
@@ -1483,6 +1483,16 @@ var alsoMisspelled = new CertificateLoader()
 Both default to `X500NameComparer.Values`, which disregards how the characters were encoded but nothing
 else, and answers the same on every runtime.
 
+Both also take the name as a string, read as [`X500NameBuilder`](#x500namebuilder-examples) reads one:
+
+```csharp
+var matches = new CertificateLoader()
+    .AddCommonStores()
+    .FindCertificates()
+    .WhereSubjectMatches("CN=example.com, O=Example Pty Ltd")
+    .ToList();
+```
+
 #### Find a certificate whose private key can actually sign
 
 `HasPrivateKey` only reports that the certificate carries metadata naming a key. Picking an issuer on
@@ -1604,8 +1614,11 @@ var subject = new X500NameBuilder()
     .SetState("Victoria")
     .SetLocality("Melbourne");
 
-//Renders as a display string in the RFC 4514 style, most specific first, with no spaces
+//Renders as .NET does in X509Certificate2.Subject, which differs between platforms
 Console.WriteLine(subject.ToString());
+
+//Renders as RFC 4514, most specific first and the same on every platform
+Console.WriteLine(subject.ToRfc4514String());
 
 //Converts to X500DistinguishedName explicitly or implicitly
 var dn = subject.Create();
@@ -1643,12 +1656,21 @@ var fromDn = new X500NameBuilder(cert.SubjectName);
 var renamed = fromString.SetCommonName("other.example.com");
 ```
 
-A string is read as strict [RFC 4514](https://www.rfc-editor.org/rfc/rfc4514), the same way on every
-platform: no spaces around the separators, no quoted values and no `;` separator. Only the keywords
-`CN`, `L`, `ST`, `O`, `OU`, `C`, `STREET`, `DC` and `UID` are recognised, so write any other attribute
-type as an OID. A string that does not conform throws `FormatException`. Values are encoded as
-`UTF8String`, except the attributes whose standard fixes another type: a country, serial number, DN qualifier, telephone number and destination indicator are `PrintableString`s, an X.121 address and international ISDN number are `NumericString`s, and a domain component and email address are `IA5String`s. A value written as `#` and hex digits is
-a BER encoding, which is rewritten as DER and kept as raw bytes, or read as a string when it is one.
+A string is read as [RFC 4514](https://www.rfc-editor.org/rfc/rfc4514) or as .NET writes a name in
+`X509Certificate2.Subject`, the same way on every platform. Spaces are allowed after `,` and around `+`, but
+not before `,` or around `=`, and there is no `;` separator. A value may be quoted, with `""` standing for a
+quote mark. The keywords are those of RFC 4514 and those .NET writes for common name attributes, such as `S`, `E` and
+`SERIALNUMBER`. .NET has names for many more attribute types, which are not read; write those as an OID. A string that does not conform throws `FormatException`.
+
+A backslash outside quotes is read as an escape, but .NET writes one as an ordinary character, so a `Subject`
+holding a backslash may fail to read or read as a different name. Compare `SubjectName` for those. The `#` form
+of an octet string holds only its content.
+
+Values are encoded as `UTF8String`, except the attributes whose standard fixes another type: a country, serial
+number, DN qualifier, telephone number and destination indicator are `PrintableString`s, an X.121 address and
+international ISDN number are `NumericString`s, and a domain component and email address are `IA5String`s.
+A value written as `#` and hex digits is a BER encoding, which is rewritten as DER and kept as raw bytes, or
+read as a string when it is one.
 
 ### Multi-valued relative names
 
@@ -1729,19 +1751,29 @@ a.EquivalentTo("CN=example.com,C=AU");                  //true
 The order is the one you gave. `Set` replaces an attribute where it stands, so setting a value again does
 not reorder the name; a value that was not there yet is added at the end.
 
-`Equals` is a different question: it compares the **encoded bytes**, as `X500NameComparer.Exact` does.
-Two names that render as the same string can still differ, because the ASN.1 string type is part of the
-encoding. The setters and the string parser choose a string type the same way, so they agree. A string
-type you ask for, or one a name read from an `X500DistinguishedName` already carries, can differ:
+`Equals`, `==` and `!=` compare a builder with a string or an `X500DistinguishedName` by the `Values` rule:
+
+```csharp
+var name = new X500NameBuilder("CN=example.com,C=AU");
+
+var matches = cert.Subject == name;
+var matchesName = cert.SubjectName == name;
+```
+
+A builder then has to be tested for null with `is null`, since `== null` is ambiguous.
+
+Between two builders, `Equals` and `==` are stricter: the ASN.1 string type of each value counts. The setters
+and the string parser choose a string type the same way, so they agree. A string type you ask for, or one a
+name read from an `X500DistinguishedName` already carries, can differ:
 
 ```csharp
 var built = new X500NameBuilder().Add(Oids.GivenNameOid, UniversalTagNumber.PrintableString, "Sam");
 
-built.Equals("2.5.4.42=Sam");                           //false: PrintableString vs UTF8String
-built.EquivalentTo("2.5.4.42=Sam");                     //true
+built.Equals(new X500NameBuilder("2.5.4.42=Sam"));      //false: PrintableString vs UTF8String
+built.Equals("2.5.4.42=Sam");                           //true
 ```
 
-Reach for `EquivalentTo` unless you specifically need byte-for-byte identity.
+Use `EquivalentTo` to choose the comparer.
 
 ### Method summary
 
@@ -1756,7 +1788,8 @@ Reach for `EquivalentTo` unless you specifically need byte-for-byte identity.
 |`GetCommonName`, `GetCountry`, ... `GetOrganizationalUnits`, `GetDomainComponents`|Read attribute values back.|
 |`Create()`|Build the `X500DistinguishedName`. Also available as an implicit conversion.|
 |`EquivalentTo(other, comparer = null)`|Compare against another builder, an `X500DistinguishedName` or a string, under an `X500NameComparer` member, or under any `IEqualityComparer<X500DistinguishedName>` passed explicitly. Defaults to `X500NameComparer.Values`.|
-|`Equals(other)`|Compare encoded bytes against an `X500DistinguishedName` or a string.|
+|`Equals(other)`, `==`, `!=`|Compare values against an `X500DistinguishedName` or a string.|
+|`ToRfc4514String()`|The name as RFC 4514, the same on every platform.|
 |`RelativeDistinguishedNames`|The relative names as an `ImmutableList<X500AttributeSet>`, each holding one or more `X500Attribute`s.|
 
 ---

@@ -7,7 +7,7 @@ namespace FluentCertificates.Internals;
 /// The ASN.1 string type an attribute is written as when the caller does not choose one.
 /// </summary>
 /// <remarks>
-/// Both the <see cref="X500NameBuilder"/> methods and the RFC 4514 parser read this, so a name comes out as the
+/// Both the <c>X500NameBuilder</c> methods and the RFC 4514 parser read this, so a name comes out as the
 /// same bytes whichever way it was put together.
 /// </remarks>
 internal static class AttributeEncodings

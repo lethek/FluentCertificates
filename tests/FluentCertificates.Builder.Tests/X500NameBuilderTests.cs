@@ -16,7 +16,7 @@ public class X500NameBuilderTests
     {
         var builder = new X500NameBuilder();
         await Assert.That(builder.RelativeDistinguishedNames).IsEmpty();
-        await Assert.That(builder.ToString()).IsEmpty();
+        await Assert.That(builder.ToRfc4514String()).IsEmpty();
     }
 
 
@@ -24,7 +24,7 @@ public class X500NameBuilderTests
     public async Task Create_Builder_FromString()
     {
         const string expected = "DC=app,DC=fake";
-        await Assert.That(new X500NameBuilder(expected).ToString()).IsEqualTo(expected);
+        await Assert.That(new X500NameBuilder(expected).ToRfc4514String()).IsEqualTo(expected);
     }
 
 
@@ -32,7 +32,7 @@ public class X500NameBuilderTests
     public async Task Create_Builder_FromX509Name()
     {
         const string expected = "DC=app,DC=fake";
-        await Assert.That(new X500NameBuilder(new X509Name(expected).ConvertToDotNet()).ToString()).IsEqualTo(expected);
+        await Assert.That(new X500NameBuilder(new X509Name(expected).ConvertToDotNet()).ToRfc4514String()).IsEqualTo(expected);
     }
 
 
@@ -40,7 +40,7 @@ public class X500NameBuilderTests
     public async Task Create_Builder_FromX500DistinguishedName()
     {
         const string expected = "DC=app,DC=fake";
-        await Assert.That(new X500NameBuilder(new X500DistinguishedName(expected)).ToString()).IsEqualTo(expected);
+        await Assert.That(new X500NameBuilder(new X500DistinguishedName(expected)).ToRfc4514String()).IsEqualTo(expected);
     }
 
 
@@ -109,7 +109,7 @@ public class X500NameBuilderTests
 
         var actual = (string)new X500NameBuilder().SetDomainComponents("app", "fake");
 
-        await Assert.That(actual).IsEqualTo(expected);
+        await Assert.That(actual).IsEqualTo("DC=app, DC=fake");
     }
 
 
@@ -254,19 +254,50 @@ public class X500NameBuilderTests
     }
 
 
-    /// <summary>
-    /// Equals compares the encoded bytes, and the ASN.1 string type is part of them: a given name the caller
-    /// asks to be a PrintableString differs from the UTF8String that parsing a string yields. EquivalentTo is
-    /// the question that disregards this.
-    /// </summary>
+    /// <summary>Equality with a name or a string compares values, so the ASN.1 string type does not count.</summary>
     [Test]
-    public async Task Equals_SameCharactersDifferentStringType_ReturnsFalse()
+    public async Task Equals_SameCharactersDifferentStringType_ReturnsTrue()
     {
         var builder = new X500NameBuilder().Add(Oids.GivenNameOid, UniversalTagNumber.PrintableString, "Example");
+        var other = new X500NameBuilder($"{Oids.GivenName}=Example");
 
-        await Assert.That(builder.Equals($"{Oids.GivenName}=Example")).IsFalse();
-        await Assert.That(builder.Equals(new X500NameBuilder($"{Oids.GivenName}=Example").Create())).IsFalse();
-        await Assert.That(builder.EquivalentTo($"{Oids.GivenName}=Example")).IsTrue();
+        await Assert.That(builder.Equals($"{Oids.GivenName}=Example")).IsTrue();
+        await Assert.That(builder.Equals(other.Create())).IsTrue();
+        await Assert.That(builder.Equals(other)).IsFalse();
+    }
+
+
+    [Test]
+    public async Task EqualityOperators_AgainstAStringOrADistinguishedName_CompareValuesInEitherOrder()
+    {
+        var builder = new X500NameBuilder("CN=Example,S=Queensland");
+        using var cert = new CertificateBuilder().SetSubject(builder).Create();
+        var other = new X500NameBuilder("CN=Other");
+
+        await Assert.That(cert.Subject == builder).IsTrue();
+        await Assert.That(builder == cert.Subject).IsTrue();
+        await Assert.That(cert.SubjectName == builder).IsTrue();
+        await Assert.That(builder == cert.SubjectName).IsTrue();
+        await Assert.That(cert.Subject != builder).IsFalse();
+        await Assert.That(builder != cert.SubjectName).IsFalse();
+        await Assert.That(cert.Subject == other).IsFalse();
+        await Assert.That(other != cert.Subject).IsTrue();
+        await Assert.That(other == cert.SubjectName).IsFalse();
+        await Assert.That(cert.SubjectName != other).IsTrue();
+    }
+
+
+    [Test]
+    public async Task EqualityOperators_WithNull_AreEqualOnlyWhenBothSidesAre()
+    {
+        X500NameBuilder? none = null;
+        var builder = new X500NameBuilder();
+
+        await Assert.That(none == (string?)null).IsTrue();
+        await Assert.That((X500DistinguishedName?)null == none).IsTrue();
+        await Assert.That(builder == (string?)null).IsFalse();
+        await Assert.That((string?)null == builder).IsFalse();
+        await Assert.That(builder == (X500DistinguishedName?)null).IsFalse();
     }
 
 
@@ -327,7 +358,7 @@ public class X500NameBuilderTests
 
         var result = builder.SetCommonName("z");
 
-        await Assert.That(result.ToString()).IsEqualTo("CN=z,O=y,C=AU");
+        await Assert.That(result.ToRfc4514String()).IsEqualTo("CN=z,O=y,C=AU");
         await Assert.That(result.EquivalentTo("CN=z,O=y,C=AU")).IsTrue();
     }
 
@@ -337,7 +368,7 @@ public class X500NameBuilderTests
     {
         var result = new X500NameBuilder().SetCommonName("x").SetOrganization("y").SetCountry("AU");
 
-        await Assert.That(result.ToString()).IsEqualTo("CN=x,O=y,C=AU");
+        await Assert.That(result.ToRfc4514String()).IsEqualTo("CN=x,O=y,C=AU");
     }
 
 
@@ -351,7 +382,7 @@ public class X500NameBuilderTests
 
         var result = builder.SetOrganizationalUnits("c", "d", "e");
 
-        await Assert.That(result.ToString()).IsEqualTo("CN=x,OU=c,OU=d,OU=e,C=AU");
+        await Assert.That(result.ToRfc4514String()).IsEqualTo("CN=x,OU=c,OU=d,OU=e,C=AU");
     }
 
 
@@ -360,7 +391,7 @@ public class X500NameBuilderTests
     {
         var builder = new X500NameBuilder().SetCommonName("x").SetOrganization("y").SetCountry("AU");
 
-        await Assert.That(builder.Set(Oids.OrganizationOid).ToString()).IsEqualTo("CN=x,C=AU");
+        await Assert.That(builder.Set(Oids.OrganizationOid).ToRfc4514String()).IsEqualTo("CN=x,C=AU");
     }
 
 
@@ -371,7 +402,7 @@ public class X500NameBuilderTests
 
         var result = builder.SetCommonName("z");
 
-        await Assert.That(result.ToString()).IsEqualTo("OU=a,CN=z,O=y");
+        await Assert.That(result.ToRfc4514String()).IsEqualTo("OU=a,CN=z,O=y");
     }
 
 

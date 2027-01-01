@@ -13,6 +13,20 @@ release rather than record it as it happened.
 
 ## [Unreleased]
 
+### Added
+
+- `X500NameBuilder.ToRfc4514String`.
+- `==` and `!=` between `X500NameBuilder` and a `string` or `X500DistinguishedName`.
+- `CertificateQuery.WhereSubjectMatches` and `WhereIssuerMatches` overloads taking a distinguished name string.
+
+### Changed
+
+- The distinguished name string parser also reads what .NET writes in `X509Certificate2.Subject`.
+- **Breaking:** `X500NameBuilder.ToString` and the `string` conversion return `X500DistinguishedName.Name` in place of an RFC 4514 style string.
+- **Breaking:** `X500NameBuilder.Equals(string)` and `Equals(X500DistinguishedName)` compare values rather than encoded bytes.
+- **Breaking:** `== null` and `!= null` on an `X500NameBuilder` are ambiguous and no longer compile.
+- **Breaking:** `X500Attribute` and `X500AttributeSet` move from the `FluentCertificates.Builder` package to the `FluentCertificates.Common` package.
+
 ## [0.29.0] - 2027-01-01
 
 ### Added
