@@ -24,6 +24,10 @@ public sealed partial record CertificateLoader
     /// the key stays in memory.
     /// </para>
     /// <para>
+    /// On Windows under .NET 8, where a PFX holds several private keys, TLS refuses all but the first of them unless
+    /// <see cref="X509KeyStorageFlags.PersistKeySet"/> is set.
+    /// </para>
+    /// <para>
     /// <see cref="X509KeyStorageFlags.EphemeralKeySet"/> keeps the key in memory, and
     /// <see cref="X509KeyStorageFlags.PersistKeySet"/> leaves it in the key store after the certificate is disposed.
     /// <see cref="X509KeyStorageFlags.PersistKeySet"/> applies to every key in a PFX, including those of certificates

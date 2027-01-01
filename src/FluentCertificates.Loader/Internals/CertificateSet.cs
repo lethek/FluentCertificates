@@ -259,8 +259,14 @@ internal sealed class CertificateSet : IDisposable
         if (key.Candidate.Family is not (KeyAlgorithmFamily.ECDsa or KeyAlgorithmFamily.ECDiffieHellman)) {
             return null;
         }
-        using var ecdsa = cert.GetECDsaPublicKey();
-        return ecdsa is null ? KeyAlgorithmFamily.ECDiffieHellman : KeyAlgorithmFamily.ECDsa;
+        try {
+            using var ecdsa = cert.GetECDsaPublicKey();
+            return ecdsa is null ? KeyAlgorithmFamily.ECDiffieHellman : KeyAlgorithmFamily.ECDsa;
+
+        } catch (CryptographicException) {
+            //Windows cannot read a compressed point, which it only tries to do where the key usage allows ECDSA
+            return KeyAlgorithmFamily.ECDsa;
+        }
     }
 
 

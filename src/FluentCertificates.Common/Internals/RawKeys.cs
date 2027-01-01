@@ -47,10 +47,15 @@ internal static class RawKeys
                     $"Expected an uncompressed point for {algorithm.Name}, which is {1 + 2 * size} bytes starting with 0x04.");
             }
             //The platform refuses a point that is not on the curve
-            key.ImportParameters(new ECParameters {
-                Curve = curve,
-                Q = new ECPoint { X = data.Slice(1, size).ToArray(), Y = data.Slice(1 + size).ToArray() }
-            });
+            try {
+                key.ImportParameters(new ECParameters {
+                    Curve = curve,
+                    Q = new ECPoint { X = data.Slice(1, size).ToArray(), Y = data.Slice(1 + size).ToArray() }
+                });
+            } catch (PlatformNotSupportedException ex) {
+                //Windows says this of such a point. The curve itself was accepted above.
+                throw new CryptographicException($"The point is not on the curve {algorithm.Name}.", ex);
+            }
             return new CertificateKey(key);
 
         } catch {

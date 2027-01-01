@@ -35,7 +35,7 @@ release rather than record it as it happened.
 - **Breaking:** `CertificateFinder` attaches a private key found in any file or directory to its certificate from any source.
 - **Breaking:** `CertificateBuilder.KeyStorageFlags` is nullable, and an explicit `DefaultKeySet` is applied in place of being ignored.
 - **Breaking:** `CertificateKey`, `KeyAlgorithm`, `KeyAlgorithmFamily`, `SignatureAlgorithm`, `CertificateSigningRequest`, `CertificateRevocationList`, `RevokedCertificate`, `CrlDistributionPoint` and `CrlCoverage` move to the `FluentCertificates.Common` package.
-
+- Bumped `TestableIO.System.IO.Abstractions` to 23.1.1.
 ### Deprecated
 
 - `CertificateFinder` and the `FluentCertificates.Finder` package, replaced by `CertificateLoader`.
@@ -48,6 +48,9 @@ release rather than record it as it happened.
 ### Fixed
 
 - A cancelled asynchronous search of an empty or missing directory with `CertificateFinder` throws `OperationCanceledException`.
+- On Windows under .NET 8, the first certificate with a private key read from a PFX can be used for TLS.
+- On Windows, `CertificateKey.CopyToCertificate` accepts a certificate whose elliptic-curve point is compressed.
+- On Windows, signatures can be verified against an issuer whose elliptic-curve point is compressed.
 - The exception from `CertificateBuilder.Create` names `SetKeyStorageFlags` when the flags cannot be applied, such as to a TPM-held key.
 
 ### Security

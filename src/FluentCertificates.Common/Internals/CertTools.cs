@@ -48,6 +48,20 @@ internal static class CertTools
 #else
         var collection = new X509Certificate2Collection();
         collection.Import(data, password, keyStorageFlags);
+
+        //On Windows, TLS refuses a key that .NET 8 imported as part of a collection without PersistKeySet. Loading the
+        //one certificate does not have the fault, and gives the first with a private key, which replaces its copy here.
+        if (OperatingSystem.IsWindows() && !keyStorageFlags.HasFlag(X509KeyStorageFlags.PersistKeySet)
+            && collection.Any(x => x.HasPrivateKey)) {
+            var single = new X509Certificate2(data, password, keyStorageFlags);
+            var index = collection.ToList().FindIndex(x => x.HasPrivateKey && x.Thumbprint == single.Thumbprint);
+            if (index < 0) {
+                single.Dispose();
+            } else {
+                collection[index].Dispose();
+                collection[index] = single;
+            }
+        }
         return collection;
 #endif
     }
@@ -83,6 +97,48 @@ internal static class CertTools
         } finally {
             CryptographicOperations.ZeroMemory(pkcs12);
         }
+    }
+
+
+    /// <summary>Copies a certificate with an elliptic-curve private key attached.</summary>
+    /// <remarks>
+    /// Windows cannot read a public key whose point is compressed, so it cannot attach a key to such a certificate.
+    /// The two are put in a PKCS#12 instead, which it pairs without reading the point.
+    /// </remarks>
+    internal static X509Certificate2 CopyWithEcPrivateKey<T>(X509Certificate2 cert, T key, Func<T, X509Certificate2> attach)
+        where T : ECAlgorithm
+    {
+        try {
+            return attach(key);
+        } catch (CryptographicException) when (OperatingSystem.IsWindows() && IsCompressedPointOf(cert, key)) {
+            return PairInPkcs12(cert, key);
+        }
+    }
+
+
+    private static bool IsCompressedPointOf(X509Certificate2 cert, ECAlgorithm key)
+    {
+        var point = cert.GetPublicKey();
+        var q = key.ExportParameters(false).Q;
+        return point is [2 or 3, ..]
+            && point[0] == (2 | (q.Y![^1] & 1))
+            && point.AsSpan(1).SequenceEqual(q.X);
+    }
+
+
+    private static X509Certificate2 PairInPkcs12(X509Certificate2 cert, AsymmetricAlgorithm key)
+    {
+        //The password only has to match between writing and reading, as the bytes never leave this method
+        const string password = "transient";
+        var id = new Pkcs9LocalKeyId([1]);
+        var contents = new Pkcs12SafeContents();
+        contents.AddCertificate(cert).Attributes.Add(id);
+        contents.AddShroudedKey(key, password, new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 1))
+            .Attributes.Add(id);
+        var builder = new Pkcs12Builder();
+        builder.AddSafeContentsUnencrypted(contents);
+        builder.SealWithMac(password, HashAlgorithmName.SHA256, 1);
+        return LoadPkcs12(builder.Encode(), password, X509KeyStorageFlags.EphemeralKeySet | X509KeyStorageFlags.Exportable);
     }
 
 

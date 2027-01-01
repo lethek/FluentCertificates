@@ -41,7 +41,7 @@ internal static class SignatureVerifier
                 return key != null && key.VerifyData(tbs, sig, algorithm.HashAlgorithm!.Value, algorithm.RSASignaturePadding!);
             }
             case KeyAlgorithmFamily.ECDsa: {
-                using var key = issuer.GetECDsaPublicKey();
+                using var key = KeyImporter.GetECDsaPublicKey(issuer);
                 return key != null && key.VerifyData(tbs, sig, algorithm.HashAlgorithm!.Value, DSASignatureFormat.Rfc3279DerSequence);
             }
 #if NET10_0_OR_GREATER

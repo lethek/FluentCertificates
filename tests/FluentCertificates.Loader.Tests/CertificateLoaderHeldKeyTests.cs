@@ -167,7 +167,7 @@ public class CertificateLoaderHeldKeyTests
     [UnsupportedOSPlatform("macos")]
     public async Task APrivateKey_AttachesToAStoreCertificate_LeavingTheStoreAsItWas(string keySource)
     {
-        var name = $"FluentCertificatesHeldKey{keySource}";
+        var name = $"FluentCertificatesHeldKey{keySource}{Environment.Version.Major}";
         using var cert = CreateCertificate("stored");
         using var bare = WithoutKey(cert);
         using var key = new CertificateKey(cert.GetECDsaPrivateKey()!);

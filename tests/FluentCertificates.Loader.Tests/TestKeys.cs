@@ -57,7 +57,8 @@ internal static class TestKeys
         => family switch {
             KeyAlgorithmFamily.Rsa => RSA.Create(2048),
 #pragma warning disable CS0618 // DSA is obsolete, but CertificateKey still wraps it
-            KeyAlgorithmFamily.Dsa => DSA.Create(2048),
+            //Windows attaches no DSA key over 1024 bits to a certificate
+            KeyAlgorithmFamily.Dsa => DSA.Create(OperatingSystem.IsWindows() ? 1024 : 2048),
 #pragma warning restore CS0618
             KeyAlgorithmFamily.ECDsa => ECDsa.Create(ECCurve.NamedCurves.nistP384),
             KeyAlgorithmFamily.ECDiffieHellman => ECDiffieHellman.Create(ECCurve.NamedCurves.nistP384),

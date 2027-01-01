@@ -242,7 +242,7 @@ public class CertificateLoaderDirectoryTests
             .LoadCertificateWithPrivateKey();
 
         await Assert.That(cert.HasPrivateKey).IsTrue();
-        await Assert.That(failures).IsEquivalentTo(["/certs/key.der"]);
+        await Assert.That(failures).IsEquivalentTo([TestPaths.GetFullPath("/certs/key.der")]);
     }
 
 
@@ -263,7 +263,7 @@ public class CertificateLoaderDirectoryTests
             .LoadCertificate();
 
         await Assert.That(cert.Thumbprint).IsEqualTo(good.Thumbprint);
-        await Assert.That(failures.Select(x => x.Path)).IsEquivalentTo(["/certs/bad.pem"]);
+        await Assert.That(failures.Select(x => x.Path)).IsEquivalentTo([TestPaths.GetFullPath("/certs/bad.pem")]);
         await Assert.That(failures[0].Error).IsTypeOf<NotSupportedException>();
     }
 
@@ -293,7 +293,7 @@ public class CertificateLoaderDirectoryTests
         await Assert.That(all.Count).IsEqualTo(1);
         await Assert.That(all[0].HasPrivateKey).IsFalse();
         all[0].Dispose();
-        await Assert.That(failures).IsEquivalentTo(["/certs/privkey.pem", "/certs/privkey.pem"]);
+        await Assert.That(failures).IsEquivalentTo([TestPaths.GetFullPath("/certs/privkey.pem"), TestPaths.GetFullPath("/certs/privkey.pem")]);
         await Assert.That(() => loader.LoadCertificateWithPrivateKey()).Throws<CryptographicException>();
     }
 
@@ -367,7 +367,7 @@ public class CertificateLoaderDirectoryTests
         using var loaded = loader.LoadKey();
         using var privateKey = loader.LoadPrivateKey();
         var csr = loader.LoadCertificateSigningRequest();
-        await Assert.That(failures).IsEquivalentTo(["/keys/request.der", "/keys/request.der"]);
+        await Assert.That(failures).IsEquivalentTo([TestPaths.GetFullPath("/keys/request.der"), TestPaths.GetFullPath("/keys/request.der")]);
         failures.Clear();
         var crl = loader.LoadCertificateRevocationList();
 
@@ -376,7 +376,7 @@ public class CertificateLoaderDirectoryTests
         await Assert.That(csr.CertificateRequest.SubjectName.Name).IsEqualTo("CN=Request");
         await Assert.That(crl.Issuer.Name).IsEqualTo("CN=Issuer");
         //The request is not what a revocation list load wants, so its file is one holding no certificate
-        await Assert.That(failures).IsEquivalentTo(["/keys/request.der"]);
+        await Assert.That(failures).IsEquivalentTo([TestPaths.GetFullPath("/keys/request.der")]);
     }
 
 
@@ -407,9 +407,11 @@ public class CertificateLoaderDirectoryTests
         });
 
         load.Run(loader);
+        //A directory's file is named by its full path, and a named file as it was given
+        var inDirectory = message.Replace("/certs/bad.pem", TestPaths.GetFullPath("/certs/bad.pem"));
 
-        await Assert.That(failures.Select(x => x.Path)).IsEquivalentTo(["/certs/bad.pem"]);
-        await Assert.That(failures[0].Error.Message).IsEqualTo(message);
+        await Assert.That(failures.Select(x => x.Path)).IsEquivalentTo([TestPaths.GetFullPath("/certs/bad.pem")]);
+        await Assert.That(failures[0].Error.Message).IsEqualTo(inDirectory);
         await Assert.That(() => load.Run(new CertificateLoader(files).AddFile("/certs/bad.pem")))
             .Throws<CryptographicException>()
             .WithMessage(message);
@@ -463,8 +465,8 @@ public class CertificateLoaderDirectoryTests
             .LoadCertificateSigningRequest();
 
         await Assert.That(csr.RawData.ToArray()).IsEquivalentTo(request.RawData);
-        await Assert.That(failures.Select(x => x.Path)).IsEquivalentTo(["/certs/bad.der"]);
-        await Assert.That(failures[0].Error.Message).StartsWith("Could not read the certificate signing request in /certs/bad.der: ");
+        await Assert.That(failures.Select(x => x.Path)).IsEquivalentTo([TestPaths.GetFullPath("/certs/bad.der")]);
+        await Assert.That(failures[0].Error.Message).StartsWith($"Could not read the certificate signing request in {TestPaths.GetFullPath("/certs/bad.der")}: ");
     }
 
 
@@ -504,7 +506,7 @@ public class CertificateLoaderDirectoryTests
             .LoadPrivateKey();
 
         await Assert.That(loaded.ExportSubjectPublicKeyInfo()).IsEquivalentTo(key.ExportSubjectPublicKeyInfo());
-        await Assert.That(failures).IsEquivalentTo(["/certs/bad.pem"]);
+        await Assert.That(failures).IsEquivalentTo([TestPaths.GetFullPath("/certs/bad.pem")]);
     }
 
 
@@ -523,7 +525,7 @@ public class CertificateLoaderDirectoryTests
 
         using var cert = loader.LoadCertificate();
 
-        await Assert.That(failures.Select(x => x.Path)).IsEquivalentTo(["/certs/locked.pem"]);
+        await Assert.That(failures.Select(x => x.Path)).IsEquivalentTo([TestPaths.GetFullPath("/certs/locked.pem")]);
         await Assert.That(failures[0].Error).IsTypeOf<IOException>();
         await Assert.That(() => new CertificateLoader(files).AddFile("/certs/locked.pem").LoadCertificate())
             .Throws<IOException>();
@@ -597,9 +599,9 @@ public class CertificateLoaderDirectoryTests
         using var cert = loader.LoadCertificate();
 
         await Assert.That(cert.Thumbprint).IsEqualTo(good.Thumbprint);
-        await Assert.That(failures.Select(x => x.Path)).IsEquivalentTo([path]);
+        await Assert.That(failures.Select(x => x.Path)).IsEquivalentTo([TestPaths.GetFullPath(path)]);
         await Assert.That(failures[0].Error).IsTypeOf<CryptographicException>();
-        await Assert.That(failures[0].Error.Message).Matches("^" + Regex.Escape(message).Replace("\\*", ".*") + "$");
+        await Assert.That(failures[0].Error.Message).Matches("^" + Regex.Escape(message.Replace(path, TestPaths.GetFullPath(path))).Replace("\\*", ".*") + "$");
     }
 
 

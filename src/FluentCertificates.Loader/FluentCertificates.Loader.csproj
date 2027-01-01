@@ -15,7 +15,7 @@
     <Copyright>Copyright © Michael Monsour 2026</Copyright>
     <Description>FluentCertificates.Loader is part of the FluentCertificates package. This library uses the Immutable Fluent Builder pattern for easily loading and finding certificates in files, PEM text, bytes, directories, X509Stores, certificates you already hold and custom sources, and for loading keys, certificate signing requests and certificate revocation lists.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageTags>certificate;certs;fluent;x509;pfx;pem;cert;crt;CA</PackageTags>
+    <PackageTags>certificate;certs;fluent;x509;pfx;pem;cert;crt;CA;CSR;CRL;PQC</PackageTags>
     <PackageProjectUrl>https://github.com/lethek/FluentCertificates</PackageProjectUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
@@ -53,8 +53,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="TestableIO.System.IO.Abstractions" Version="23.1.0" />
-    <PackageReference Include="TestableIO.System.IO.Abstractions.Wrappers" Version="23.1.0" />
+    <PackageReference Include="TestableIO.System.IO.Abstractions" Version="23.1.1" />
+    <PackageReference Include="TestableIO.System.IO.Abstractions.Wrappers" Version="23.1.1" />
   </ItemGroup>
 
 </Project>

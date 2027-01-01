@@ -155,8 +155,8 @@ public class CertificateLoaderSearchKeyTests
         }
         await Assert.That(reads).IsEquivalentTo([
             "CN=Held after ",
-            "CN=First after /certs/a.pem /certs/b.pem last.pem /certs/a.pem",
-            "CN=Second after /certs/b.pem",
+            $"CN=First after {TestPaths.GetFullPath("/certs/a.pem")} {TestPaths.GetFullPath("/certs/b.pem")} last.pem {TestPaths.GetFullPath("/certs/a.pem")}",
+            $"CN=Second after {TestPaths.GetFullPath("/certs/b.pem")}",
             "CN=Second after "
         ], CollectionOrdering.Matching);
     }
@@ -248,7 +248,7 @@ public class CertificateLoaderSearchKeyTests
 
         var all = Describe(query);
         await Assert.That(all).IsEquivalentTo([(good.Thumbprint, false), (unattachable.Thumbprint, false)]);
-        await Assert.That(failures).IsEquivalentTo(["/certs/privkey.pem"]);
+        await Assert.That(failures).IsEquivalentTo([TestPaths.GetFullPath("/certs/privkey.pem")]);
     }
 
 
@@ -338,7 +338,7 @@ public class CertificateLoaderSearchKeyTests
 
         await Assert.That(found).IsEquivalentTo([(good.Thumbprint, false)]);
         await Assert.That(loaded.HasPrivateKey).IsFalse();
-        await Assert.That(searched.Select(x => x.Path)).IsEquivalentTo(["/certs/bad.pem"]);
+        await Assert.That(searched.Select(x => x.Path)).IsEquivalentTo([TestPaths.GetFullPath("/certs/bad.pem")]);
         await Assert.That(searched).IsEquivalentTo(failures);
     }
 
@@ -359,7 +359,7 @@ public class CertificateLoaderSearchKeyTests
             .FindCertificates());
 
         await Assert.That(found).IsEquivalentTo([(original.Thumbprint, true)]);
-        await Assert.That(failures).IsEquivalentTo(["/certs/key.der"]);
+        await Assert.That(failures).IsEquivalentTo([TestPaths.GetFullPath("/certs/key.der")]);
     }
 
 
@@ -438,7 +438,7 @@ public class CertificateLoaderSearchKeyTests
         await Assert.That(loaded.HasPrivateKey).IsFalse();
         await Assert.That(found).IsEquivalentTo([(original.Thumbprint, false)]);
         await Assert.That(foundAsync).IsEquivalentTo([(original.Thumbprint, false)]);
-        await Assert.That(reported).IsEquivalentTo(["/private/bad.pfx"]);
+        await Assert.That(reported).IsEquivalentTo([TestPaths.GetFullPath("/private/bad.pfx")]);
     }
 
 

@@ -299,8 +299,13 @@ public class CertificateLoaderCertificateSourceTests
     [UnsupportedOSPlatform("macos")]
     public async Task LoadMethods_OverAStore_ReturnItsCertificatesWithTheirKeys()
     {
-        const string name = "FluentCertificatesLoadTests";
-        using var cert = CreateSelfSignedCertificate("stored");
+        //One store for each framework, as their test runs share the user's stores and run at once
+        var name = $"FluentCertificatesLoadTests{Environment.Version.Major}";
+        using var ephemeral = CreateSelfSignedCertificate("stored");
+        //A Windows store keeps no key which is held only in memory
+        using var cert = OperatingSystem.IsWindows()
+            ? Internals.CertTools.ReloadWithFlags(ephemeral, X509KeyStorageFlags.DefaultKeySet)
+            : new X509Certificate2(ephemeral);
         using var store = new X509Store(name, StoreLocation.CurrentUser);
         store.Open(OpenFlags.ReadWrite);
         store.Add(cert);
