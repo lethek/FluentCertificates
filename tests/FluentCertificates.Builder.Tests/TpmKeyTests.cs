@@ -27,7 +27,7 @@ public class TpmKeyTests
     {
         using var key = OpenTpmKey(type);
 
-        using var cert = CreateCA(key, type);
+        using var cert = CreateCA(key);
 
         await Assert.That(cert.HasPrivateKey).IsTrue();
         await Assert.That(cert.PublicKey.ExportSubjectPublicKeyInfo().SequenceEqual(key.ExportSubjectPublicKeyInfo())).IsTrue();
@@ -41,12 +41,11 @@ public class TpmKeyTests
     public async Task Create_IssuedByATpmHeldCA_VerifiesAgainstIt(TpmKeyType type)
     {
         using var key = OpenTpmKey(type);
-        using var ca = CreateCA(key, type);
+        using var ca = CreateCA(key);
 
         using var leaf = new CertificateBuilder()
             .SetSubject("CN=TPM Issued Leaf")
             .SetNotAfter(DateTimeOffset.UtcNow.AddHours(1))
-            .SetHashAlgorithm(GetHashAlgorithmFor(type))
             .SetIssuer(ca)
             .Create();
 
@@ -60,12 +59,11 @@ public class TpmKeyTests
     public async Task Create_KeyStorageFlagsOnALeafFromATpmHeldCA_AreApplied(TpmKeyType type)
     {
         using var key = OpenTpmKey(type);
-        using var ca = CreateCA(key, type);
+        using var ca = CreateCA(key);
 
         using var leaf = new CertificateBuilder()
             .SetSubject("CN=TPM Issued Leaf With Flags")
             .SetNotAfter(DateTimeOffset.UtcNow.AddHours(1))
-            .SetHashAlgorithm(GetHashAlgorithmFor(type))
             .SetIssuer(ca)
             .SetKeyStorageFlags(X509KeyStorageFlags.Exportable)
             .Create();
@@ -84,11 +82,10 @@ public class TpmKeyTests
         var csr = new CertificateBuilder()
             .SetSubject("CN=TPM Request")
             .SetKeyPair(key)
-            .SetHashAlgorithm(GetHashAlgorithmFor(type))
             .CreateCertificateSigningRequest();
 
         //Loading checks the request's signature against the public key inside it
-        var loaded = CertificateRequest.LoadSigningRequest(csr.CertificateRequest.CreateSigningRequest(csr.SignatureGenerator!), GetHashAlgorithmFor(type),
+        var loaded = CertificateRequest.LoadSigningRequest(csr.CertificateRequest.CreateSigningRequest(csr.SignatureGenerator!), HashAlgorithmName.SHA384,
             signerSignaturePadding: RSASignaturePadding.Pkcs1);
 
         await Assert.That(loaded.PublicKey.ExportSubjectPublicKeyInfo().SequenceEqual(key.ExportSubjectPublicKeyInfo())).IsTrue();
@@ -101,11 +98,10 @@ public class TpmKeyTests
     public async Task CreateCrl_IssuedByATpmHeldCA_VerifiesAgainstIt(TpmKeyType type)
     {
         using var key = OpenTpmKey(type);
-        using var ca = CreateCA(key, type);
+        using var ca = CreateCA(key);
 
         var crl = new X509CrlBuilder()
             .SetIssuer(ca)
-            .SetHashAlgorithm(GetHashAlgorithmFor(type))
             .SetCrlNumber(1)
             .SetNextUpdate(DateTimeOffset.UtcNow.AddDays(1))
             .Create();
@@ -123,7 +119,6 @@ public class TpmKeyTests
         var builder = new CertificateBuilder()
             .SetSubject("CN=TPM Storage Flags")
             .SetKeyPair(key)
-            .SetHashAlgorithm(GetHashAlgorithmFor(type))
             .SetKeyStorageFlags(X509KeyStorageFlags.Exportable);
 
         await Assert.That(() => builder.Create())
@@ -132,19 +127,13 @@ public class TpmKeyTests
     }
 
 
-    private static X509Certificate2 CreateCA(AsymmetricAlgorithm key, TpmKeyType type)
+    private static X509Certificate2 CreateCA(AsymmetricAlgorithm key)
         => new CertificateBuilder()
             .SetUsage(CertificateUsage.CA)
             .SetSubject("CN=TPM CA")
             .SetNotAfter(DateTimeOffset.UtcNow.AddDays(1))
             .SetKeyPair(key)
-            .SetHashAlgorithm(GetHashAlgorithmFor(type))
             .Create();
-
-
-    //tpm2-openssl signs a bare digest as SHA-256, and .NET hands ECDSA nothing but the digest
-    private static HashAlgorithmName GetHashAlgorithmFor(TpmKeyType type)
-        => type == TpmKeyType.ECDsa ? HashAlgorithmName.SHA256 : HashAlgorithmName.SHA384;
 
 
     private static AsymmetricAlgorithm OpenTpmKey(TpmKeyType type)

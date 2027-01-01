@@ -530,7 +530,7 @@ This needs .NET 9 or later and the `tpm2-openssl` and `tpm2-tools` packages, and
 
 ```bash
 tpm2_createprimary -C o -c primary.ctx
-tpm2_create -C primary.ctx -G ecc256 -u key.pub -r key.priv
+tpm2_create -C primary.ctx -G ecc256:ecdsa-sha384 -u key.pub -r key.priv
 tpm2_load -C primary.ctx -u key.pub -r key.priv -c key.ctx
 tpm2_evictcontrol -C o -c key.ctx 0x81000001
 ```
@@ -544,7 +544,6 @@ using var tpmCa = new CertificateBuilder()
     .SetUsage(CertificateUsage.CA)
     .SetSubject(b => b.SetCommonName("Example TPM-backed root CA"))
     .SetKeyPair(tpmKey)
-    .SetHashAlgorithm(HashAlgorithmName.SHA256)
     .Create();
 
 //The issuer's key stays in the TPM; the leaf gets an ordinary generated key
@@ -552,14 +551,13 @@ using var leaf = new CertificateBuilder()
     .SetUsage(CertificateUsage.Server)
     .SetSubject(b => b.SetCommonName("*.fake.domain"))
     .SetIssuer(tpmCa)
-    .SetHashAlgorithm(HashAlgorithmName.SHA256)
     .Create();
 ```
 
-An ECDSA key must sign with SHA-256, whatever its curve, because `tpm2-openssl` treats the digest .NET
-gives it as SHA-256. Any other hash, including the builder's default of SHA-384, fails. RSA keys
-(`-G rsa2048`, opened with `RSAOpenSsl`) are not limited this way. `X509CrlBuilder` has the same default
-and the same limit.
+An ECDSA key signs only with the hash it was created with. `ecdsa-sha384` matches the default of
+`CertificateBuilder` and `X509CrlBuilder`. A key created without one signs only SHA-256, so call
+`SetHashAlgorithm(HashAlgorithmName.SHA256)`. RSA keys (`-G rsa2048`, opened with `RSAOpenSsl`) are not
+limited this way.
 
 #### Windows
 
