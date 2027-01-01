@@ -516,6 +516,68 @@ Nothing checks that the generator matches the public key you supplied; that pair
 right. What is checked is that you supply both when self-signing, since either one alone produces a
 certificate that cannot verify.
 
+### Advanced: signing with a key held in a TPM
+
+A TPM key that .NET exposes as `RSA` or `ECDsa` goes straight into `SetKeyPair`, or arrives with the
+certificate passed to `SetIssuer`. Do not call `SetKeyStorageFlags`: applying flags exports the private key,
+which a TPM does not allow, so `Create()` throws.
+
+#### Linux
+
+This needs .NET 9 or later and the `tpm2-openssl` and `tpm2-tools` packages, and your user needs access to
+`/dev/tpmrm0`. Create a signing key and make it persistent:
+
+```bash
+tpm2_createprimary -C o -c primary.ctx
+tpm2_create -C primary.ctx -G ecc256 -u key.pub -r key.priv
+tpm2_load -C primary.ctx -u key.pub -r key.priv -c key.ctx
+tpm2_evictcontrol -C o -c key.ctx 0x81000001
+```
+
+```csharp
+//A persistent key in the TPM, opened through OpenSSL's tpm2 provider
+using var handle = SafeEvpPKeyHandle.OpenKeyFromProvider("tpm2", "handle:0x81000001");
+using var tpmKey = new ECDsaOpenSsl(handle);
+
+using var tpmCa = new CertificateBuilder()
+    .SetUsage(CertificateUsage.CA)
+    .SetSubject(b => b.SetCommonName("Example TPM-backed root CA"))
+    .SetKeyPair(tpmKey)
+    .SetHashAlgorithm(HashAlgorithmName.SHA256)
+    .Create();
+
+//The issuer's key stays in the TPM; the leaf gets an ordinary generated key
+using var leaf = new CertificateBuilder()
+    .SetUsage(CertificateUsage.Server)
+    .SetSubject(b => b.SetCommonName("*.fake.domain"))
+    .SetIssuer(tpmCa)
+    .SetHashAlgorithm(HashAlgorithmName.SHA256)
+    .Create();
+```
+
+An ECDSA key must sign with SHA-256, whatever its curve, because `tpm2-openssl` treats the digest .NET
+gives it as SHA-256. Any other hash, including the builder's default of SHA-384, fails. RSA keys
+(`-G rsa2048`, opened with `RSAOpenSsl`) are not limited this way. `X509CrlBuilder` has the same default
+and the same limit.
+
+#### Windows
+
+Create the key in the Microsoft Platform Crypto Provider, which keeps it in the TPM:
+
+```csharp
+//Creates the key once; later runs open it with CngKey.Open("example-ca", CngProvider.MicrosoftPlatformCryptoProvider)
+using var cngKey = CngKey.Create(CngAlgorithm.ECDsaP256, "example-ca",
+    new CngKeyCreationParameters { Provider = CngProvider.MicrosoftPlatformCryptoProvider });
+using var windowsTpmKey = new ECDsaCng(cngKey);
+
+using var windowsTpmCa = new CertificateBuilder()
+    .SetUsage(CertificateUsage.CA)
+    .SetSubject(b => b.SetCommonName("Example TPM-backed root CA"))
+    .SetKeyPair(windowsTpmKey)
+    .SetHashAlgorithm(HashAlgorithmName.SHA256)
+    .Create();
+```
+
 ### Advanced: certificate with customized extensions
 
 ```csharp

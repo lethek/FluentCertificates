@@ -48,6 +48,7 @@ release rather than record it as it happened.
 ### Fixed
 
 - A cancelled asynchronous search of an empty or missing directory with `CertificateFinder` throws `OperationCanceledException`.
+- The exception from `CertificateBuilder.Create` names `SetKeyStorageFlags` when the flags cannot be applied, such as to a TPM-held key.
 
 ### Security
 

@@ -193,6 +193,10 @@ Gotchas:
 A capability gate that silently matches nothing is a defect: a skipped test must report as skipped, never
 as passed.
 
+`TpmKeyTests` skip unless a TPM key is named. To run them on Linux, install `swtpm`, `tpm2-tools` and
+`tpm2-openssl`, `source .github/scripts/start-swtpm.sh`, and set `FLUENTCERT_REQUIRE_TPM=1`. CI does this in the
+`tpm` job.
+
 ## Post-quantum cryptography
 
 The PQC surface is `[Experimental("FLUENTCERT001")]`, declared separately from Microsoft's `SYSLIB5006`

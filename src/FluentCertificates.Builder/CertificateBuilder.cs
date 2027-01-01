@@ -609,7 +609,9 @@ public record CertificateBuilder
     /// key is removed when the certificate is disposed, unless <see cref="X509KeyStorageFlags.PersistKeySet"/> is
     /// also set.
     /// <see cref="X509KeyStorageFlags.EphemeralKeySet"/> keeps the key in memory, and
-    /// <see cref="X509KeyStorageFlags.MachineKeySet"/> can fail in a process that is not elevated.</remarks>
+    /// <see cref="X509KeyStorageFlags.MachineKeySet"/> can fail in a process that is not elevated.
+    /// <para>Applying any flags exports the private key and loads it again, so do not set them for a key that
+    /// cannot be exported, such as one held in a TPM or HSM. <c>Create()</c> then throws.</para></remarks>
     /// <param name="value">The key storage flags.</param>
     /// <returns>A new instance of <see cref="CertificateBuilder"/> with the specified flags.</returns>
     public CertificateBuilder SetKeyStorageFlags(X509KeyStorageFlags value)
@@ -785,7 +787,8 @@ public record CertificateBuilder
     /// <exception cref="PlatformNotSupportedException">Thrown when the builder is to generate a key and
     /// <see cref="KeyAlgorithm"/> is a post-quantum algorithm this platform does not provide.</exception>
     /// <exception cref="CryptographicException">Thrown when the <see cref="Issuer"/> has no private key
-    /// attached and no <see cref="SignatureGenerator"/> is set.</exception>
+    /// attached and no <see cref="SignatureGenerator"/> is set, or when the <see cref="KeyStorageFlags"/> cannot
+    /// be applied.</exception>
     /// <exception cref="NotSupportedException">Thrown when the signing key is of a kind that cannot sign, such
     /// as an ECDiffieHellman key, or is not a supported type.</exception>
     /// <exception cref="InvalidOperationException">Also thrown when the signing key is a DSA key and
@@ -840,7 +843,13 @@ public record CertificateBuilder
 
             if (builder.KeyStorageFlags is { } keyStorageFlags) {
                 using (cert) {
-                    return CertTools.ReloadWithFlags(cert, keyStorageFlags);
+                    try {
+                        return CertTools.ReloadWithFlags(cert, keyStorageFlags);
+                    } catch (CryptographicException e) {
+                        throw new CryptographicException(
+                            $"Could not apply the flags from {nameof(SetKeyStorageFlags)}. Applying them exports the private key " +
+                            "and loads it again, which fails for a key that cannot be exported, such as one held in a TPM or HSM.", e);
+                    }
                 }
             } else {
                 return cert;
