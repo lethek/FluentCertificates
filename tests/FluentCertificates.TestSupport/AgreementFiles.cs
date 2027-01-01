@@ -59,7 +59,7 @@ public static class AgreementFiles
     public static List<string> Load(byte[] data)
     {
         try {
-            var certs = new CertificateLoader().AddData(data, Password).LoadCertificates();
+            var certs = new CertificateFinder().AddData(data, Password).LoadCertificates();
             return certs.Select(x => {
                 using (x) {
                     return x.Thumbprint;

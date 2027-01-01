@@ -26,6 +26,12 @@ release rather than record it as it happened.
 - **Breaking:** `X500NameBuilder.Equals(string)` and `Equals(X500DistinguishedName)` compare values rather than encoded bytes.
 - **Breaking:** `== null` and `!= null` on an `X500NameBuilder` are ambiguous and no longer compile.
 - **Breaking:** `X500Attribute` and `X500AttributeSet` move from the `FluentCertificates.Builder` package to the `FluentCertificates.Common` package.
+- **Breaking:** `CertificateLoader` is renamed to `CertificateFinder`, and moves with its sources and results from the `FluentCertificates.Loader` package to the `FluentCertificates.Finder` package.
+
+### Removed
+
+- **Breaking:** The obsolete `CertificateFinder` adapter, including its search methods, which `FindCertificates()` provides.
+- **Breaking:** The `FluentCertificates.Loader` package.
 
 ## [0.29.0] - 2027-01-01
 

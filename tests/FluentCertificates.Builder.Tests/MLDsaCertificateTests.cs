@@ -287,7 +287,7 @@ public class MLDsaCertificateTests
             .CreateCertificateSigningRequest();
 
         //ML-DSA absorbs the message directly, so the request names no hash for the parser to read back
-        var parsed = new CertificateLoader().AddData(csr.RawData).LoadCertificateSigningRequest();
+        var parsed = new CertificateFinder().AddData(csr.RawData).LoadCertificateSigningRequest();
 
         await Assert.That(parsed.RawData).IsEquivalentTo(csr.RawData, CollectionOrdering.Matching);
         await Assert.That(parsed.CertificateRequest.SubjectName.Name).IsEqualTo("CN=ML-DSA Parsed CSR");
@@ -296,7 +296,7 @@ public class MLDsaCertificateTests
 
         var tampered = csr.RawData;
         tampered[^1] ^= 0xFF;
-        await Assert.That(() => new CertificateLoader().AddData(tampered).LoadCertificateSigningRequest()).Throws<CryptographicException>();
+        await Assert.That(() => new CertificateFinder().AddData(tampered).LoadCertificateSigningRequest()).Throws<CryptographicException>();
     }
 
 

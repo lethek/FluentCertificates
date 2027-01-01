@@ -29,8 +29,8 @@
     <InternalsVisibleTo Include="FluentCertificates.Builder.Tests" />
     <InternalsVisibleTo Include="FluentCertificates.Extensions" />
     <InternalsVisibleTo Include="FluentCertificates.Extensions.Tests" />
-    <InternalsVisibleTo Include="FluentCertificates.Loader" />
-    <InternalsVisibleTo Include="FluentCertificates.Loader.Tests" />
+    <InternalsVisibleTo Include="FluentCertificates.Finder" />
+    <InternalsVisibleTo Include="FluentCertificates.Finder.Tests" />
   </ItemGroup>
   
   <Choose>
