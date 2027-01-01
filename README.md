@@ -216,7 +216,7 @@ the others, and every method has a plural form that takes several values.
 |`AddUri`, `AddUris`|A `uniformResourceIdentifier`. It must be an absolute `Uri`.|
 |`AddUserPrincipalName`, `AddUserPrincipalNames`|A Microsoft UPN, `user@domain`, as an `otherName`. Smart-card logon uses this.|
 |`AddOtherName`, `AddOtherNames`|Any other `otherName`, from an `Oid` and a single DER-encoded value.|
-|`AddDirectoryName`, `AddDirectoryNames`|A `directoryName`, from an `X500DistinguishedName`, an `X500NameBuilder`, an RFC 4514 string or a delegate over an `X500NameBuilder`.|
+|`AddDirectoryName`, `AddDirectoryNames`|A `directoryName`, from an `X500DistinguishedName`, an `X500NameBuilder`, a string `X500NameBuilder` reads or a delegate over an `X500NameBuilder`.|
 |`AddRegisteredId`, `AddRegisteredIds`|A `registeredID`, from an `Oid`.|
 
 ```csharp
@@ -1662,7 +1662,8 @@ not before `,` or around `=`, and there is no `;` separator. A value may be quot
 quote mark. The keywords are those of RFC 4514 and those .NET writes for common name attributes, such as `S`, `E` and
 `SERIALNUMBER`. .NET has names for many more attribute types, which are not read; write those as an OID. A string that does not conform throws `FormatException`.
 
-Two forms of value .NET writes are also not read back: a backslash outside quotes is read as an escape, and the `#` form
+A backslash outside quotes is read as an escape, but .NET writes one as an ordinary character, so a `Subject`
+holding a backslash may fail to read or read as a different name. Compare `SubjectName` for those. The `#` form
 of an octet string holds only its content.
 
 Values are encoded as `UTF8String`, except the attributes whose standard fixes another type: a country, serial
@@ -1787,7 +1788,8 @@ Use `EquivalentTo` to choose the comparer.
 |`GetCommonName`, `GetCountry`, ... `GetOrganizationalUnits`, `GetDomainComponents`|Read attribute values back.|
 |`Create()`|Build the `X500DistinguishedName`. Also available as an implicit conversion.|
 |`EquivalentTo(other, comparer = null)`|Compare against another builder, an `X500DistinguishedName` or a string, under an `X500NameComparer` member, or under any `IEqualityComparer<X500DistinguishedName>` passed explicitly. Defaults to `X500NameComparer.Values`.|
-|`Equals(other)`|Compare encoded bytes against an `X500DistinguishedName` or a string.|
+|`Equals(other)`, `==`, `!=`|Compare values against an `X500DistinguishedName` or a string.|
+|`ToRfc4514String()`|The name as RFC 4514, the same on every platform.|
 |`RelativeDistinguishedNames`|The relative names as an `ImmutableList<X500AttributeSet>`, each holding one or more `X500Attribute`s.|
 
 ---

@@ -225,6 +225,12 @@ internal static class Rfc4514
                         throw CreateError(name, pos, "a backslash needs a character to escape");
                     }
                     var next = name[pos + 1];
+                    //.NET does not escape a backslash, so each of these is also how it prints a value ending in one,
+                    //just before a separator. Reading either could name someone else
+                    var rest = name.AsSpan(pos + 2);
+                    if ((next == ',' && rest.StartsWith(" ")) || (next == ' ' && rest.StartsWith("+ "))) {
+                        throw CreateError(name, pos, "the backslash could be an escape or part of the value");
+                    }
                     if (next is '"' or '+' or ',' or ';' or '<' or '>' or '\\' or ' ' or '#' or '=') {
                         buffer[count++] = (byte)next;
                         pos += 2;
@@ -293,6 +299,9 @@ internal static class Rfc4514
             var c = value[i];
             if (c == '\0') {
                 builder.Append("\\00");
+            } else if (c == ' ' && i > 0 && value[i - 1] == ',' && i < value.Length - 1) {
+                //The parser refuses an escaped comma followed by a bare space
+                builder.Append("\\20");
             } else if (c is '"' or '+' or ',' or ';' or '<' or '>' or '\\'
                       || (c is ' ' or '#' && i == 0)
                       || (c == ' ' && i == value.Length - 1)) {
@@ -306,7 +315,7 @@ internal static class Rfc4514
 
 
     private static FormatException CreateError(string name, int pos, string reason, Exception? inner = null)
-        => new($"'{name}' is not an RFC 4514 distinguished name: {reason} (at position {pos}).", inner);
+        => new($"'{name}' is not a readable distinguished name: {reason} (at position {pos}).", inner);
 
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);

@@ -257,6 +257,28 @@ public class X500NameBuilderRfc4514Tests
     }
 
 
+    //.NET leaves a backslash as it is, so these are also what it prints for a value ending in one
+    [Test]
+    [Arguments(@"CN=a\, O=b")]
+    [Arguments(@"CN=a\ + OU=b")]
+    public async Task Parse_AnEscapeThatDotNetAlsoPrintsWithAnotherMeaning_ThrowsFormatException(string name)
+    {
+        await Assert.That(() => new X500NameBuilder(name)).Throws<FormatException>();
+    }
+
+
+    [Test]
+    [Arguments("a, b", @"CN=a\,\20b")]
+    [Arguments("a,  b", @"CN=a\,\20 b")]
+    public async Task ToRfc4514String_ASpaceAfterAComma_IsWrittenSoItReadsBack(string value, string expected)
+    {
+        var builder = new X500NameBuilder().SetCommonName(value);
+
+        await Assert.That(builder.ToRfc4514String()).IsEqualTo(expected);
+        await Assert.That(new X500NameBuilder(expected).GetCommonName()).IsEqualTo(value);
+    }
+
+
     [Test]
     public async Task ToString_WritesWhatDotNetPrints()
     {
