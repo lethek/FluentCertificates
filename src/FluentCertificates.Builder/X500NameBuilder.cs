@@ -623,28 +623,69 @@ public record X500NameBuilder
 
 
     /// <summary>
-    /// Determines whether the current builder encodes to exactly the specified <see cref="X500DistinguishedName"/>.
+    /// Determines whether the current builder describes the specified <see cref="X500DistinguishedName"/>.
     /// </summary>
     /// <param name="other">The distinguished name to compare.</param>
     /// <returns>True if equal; otherwise, false.</returns>
-    /// <remarks>Compares the encoded bytes, as <see cref="X500NameComparer.Exact"/> does, so a name spelled
-    /// with a different ASN.1 string type is a different name. Use <see cref="EquivalentTo(X500DistinguishedName,IEqualityComparer{X500DistinguishedName})"/>
-    /// to compare by anything looser.</remarks>
+    /// <remarks>Compares values, as <see cref="X500NameComparer.Values"/> does, so the ASN.1 string type does not
+    /// count and the order of the relative names does. The <c>==</c> operator does the same. Use
+    /// <see cref="EquivalentTo(X500DistinguishedName,IEqualityComparer{X500DistinguishedName})"/> to compare by
+    /// another rule, such as <see cref="X500NameComparer.Exact"/>.</remarks>
     public bool Equals(X500DistinguishedName? other)
-        => other != null && X500NameComparer.Exact.Equals(Create(), other);
+        => other is not null && X500NameComparer.Values.Equals(Create(), other);
 
 
     /// <summary>
-    /// Determines whether the current builder encodes to exactly the specified distinguished name string.
+    /// Determines whether the current builder describes the name written in the specified string.
     /// </summary>
     /// <param name="other">The distinguished name string to compare.</param>
     /// <returns>True if equal; otherwise, false.</returns>
-    /// <remarks>Parses <paramref name="other"/> as <see cref="X500NameBuilder(string)"/> does, then compares
-    /// the encoded bytes, as <see cref="X500NameComparer.Exact"/> does. A string the constructor refuses
-    /// equals no name. A builder read from an <see cref="X500DistinguishedName"/> keeps the string
-    /// types that name used, so it can differ here from the same text parsed.</remarks>
+    /// <remarks>Parses <paramref name="other"/> as <see cref="X500NameBuilder(string)"/> does, then compares as
+    /// <see cref="Equals(X500DistinguishedName)"/> does. A string the constructor refuses equals no name. The
+    /// <c>==</c> operator does the same. Once a builder is compared this way, test it for null with
+    /// <c>is null</c>, since <c>== null</c> is ambiguous.</remarks>
     public bool Equals(string? other)
-        => GetNameFromString(other) is { } name && X500NameComparer.Exact.Equals(Create(), name);
+        => GetNameFromString(other) is { } name && Equals(name);
+
+
+    /// <summary>Whether the two are the same name, as <c>Equals</c> decides it, or are both null.</summary>
+    public static bool operator ==(X500NameBuilder? left, string? right)
+        => left is null ? right is null : left.Equals(right);
+
+
+    /// <summary>The negation of <c>==</c>.</summary>
+    public static bool operator !=(X500NameBuilder? left, string? right)
+        => !(left == right);
+
+
+    /// <summary>Whether the two are the same name, as <c>Equals</c> decides it, or are both null.</summary>
+    public static bool operator ==(string? left, X500NameBuilder? right)
+        => right is null ? left is null : right.Equals(left);
+
+
+    /// <summary>The negation of <c>==</c>.</summary>
+    public static bool operator !=(string? left, X500NameBuilder? right)
+        => !(left == right);
+
+
+    /// <summary>Whether the two are the same name, as <c>Equals</c> decides it, or are both null.</summary>
+    public static bool operator ==(X500NameBuilder? left, X500DistinguishedName? right)
+        => left is null ? right is null : left.Equals(right);
+
+
+    /// <summary>The negation of <c>==</c>.</summary>
+    public static bool operator !=(X500NameBuilder? left, X500DistinguishedName? right)
+        => !(left == right);
+
+
+    /// <summary>Whether the two are the same name, as <c>Equals</c> decides it, or are both null.</summary>
+    public static bool operator ==(X500DistinguishedName? left, X500NameBuilder? right)
+        => right is null ? left is null : right.Equals(left);
+
+
+    /// <summary>The negation of <c>==</c>.</summary>
+    public static bool operator !=(X500DistinguishedName? left, X500NameBuilder? right)
+        => !(left == right);
 
 
     /// <summary>Determines whether another builder holds the same relative distinguished names, in the same
@@ -652,7 +693,7 @@ public record X500NameBuilder
     /// <param name="other">The other builder to compare.</param>
     /// <returns>True if equal; otherwise, false.</returns>
     /// <remarks>This is the record's value equality, so <see cref="ImmutableList{T}"/>'s reference equality
-    /// does not stand in for it. It is order- and encoding-sensitive, matching <see cref="Equals(X500DistinguishedName)"/>;
+    /// does not stand in for it. It is order- and encoding-sensitive, unlike <see cref="Equals(X500DistinguishedName)"/>;
     /// use <see cref="EquivalentTo(X500NameBuilder,X500NameComparer)"/> with
     /// <see cref="X500NameComparer.ValuesAnyOrder"/> for a comparison that disregards order.</remarks>
     public virtual bool Equals(X500NameBuilder? other)

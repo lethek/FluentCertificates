@@ -1750,19 +1750,29 @@ a.EquivalentTo("CN=example.com,C=AU");                  //true
 The order is the one you gave. `Set` replaces an attribute where it stands, so setting a value again does
 not reorder the name; a value that was not there yet is added at the end.
 
-`Equals` is a different question: it compares the **encoded bytes**, as `X500NameComparer.Exact` does.
-Two names that render as the same string can still differ, because the ASN.1 string type is part of the
-encoding. The setters and the string parser choose a string type the same way, so they agree. A string
-type you ask for, or one a name read from an `X500DistinguishedName` already carries, can differ:
+`Equals`, `==` and `!=` compare a builder with a string or an `X500DistinguishedName` by the `Values` rule:
+
+```csharp
+var name = new X500NameBuilder("CN=example.com,C=AU");
+
+var matches = cert.Subject == name;
+var matchesName = cert.SubjectName == name;
+```
+
+A builder then has to be tested for null with `is null`, since `== null` is ambiguous.
+
+Between two builders, `Equals` and `==` are stricter: the ASN.1 string type of each value counts. The setters
+and the string parser choose a string type the same way, so they agree. A string type you ask for, or one a
+name read from an `X500DistinguishedName` already carries, can differ:
 
 ```csharp
 var built = new X500NameBuilder().Add(Oids.GivenNameOid, UniversalTagNumber.PrintableString, "Sam");
 
-built.Equals("2.5.4.42=Sam");                           //false: PrintableString vs UTF8String
-built.EquivalentTo("2.5.4.42=Sam");                     //true
+built.Equals(new X500NameBuilder("2.5.4.42=Sam"));      //false: PrintableString vs UTF8String
+built.Equals("2.5.4.42=Sam");                           //true
 ```
 
-Reach for `EquivalentTo` unless you specifically need byte-for-byte identity.
+Use `EquivalentTo` to choose the comparer.
 
 ### Method summary
 
