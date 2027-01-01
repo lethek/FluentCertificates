@@ -1,4 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Formats.Asn1;
+using System.Numerics;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
@@ -139,10 +141,28 @@ internal static class KeyImporter
     }
 
 
+    /// <summary>
+    /// Reads a certificate's ECDsa public key, as <see cref="X509Certificate2"/> does, and also where the platform
+    /// cannot read the point because it is compressed.
+    /// </summary>
+    /// <returns>A new key, owned by the caller, or null if the certificate does not offer an ECDsa key.</returns>
+    internal static ECDsa? GetECDsaPublicKey(X509Certificate2 cert)
+    {
+        try {
+            return cert.GetECDsaPublicKey();
+
+        } catch (CryptographicException) when (TryDecompressPoint(cert.PublicKey.ExportSubjectPublicKeyInfo(), out var whole)) {
+            var key = ECDsa.Create();
+            key.ImportSubjectPublicKeyInfo(whole, out _);
+            return key;
+        }
+    }
+
+
     /// <summary>Rewrites a public key whose elliptic-curve point is compressed with the whole point.</summary>
     /// <remarks>
-    /// Not every platform imports a compressed point directly, but each reads one out of a certificate, so a
-    /// throwaway certificate is made to carry it.
+    /// Not every platform imports a compressed point directly. Most read one out of a certificate, so a throwaway
+    /// certificate is made to carry it. Windows does not, so there the point is computed.
     /// </remarks>
     /// <returns>False if the point is not compressed or cannot be read, leaving the direct import to report it.</returns>
     private static bool TryDecompressPoint(byte[] der, [NotNullWhen(true)] out byte[]? uncompressed)
@@ -163,16 +183,83 @@ internal static class KeyImporter
             return uncompressed != null;
 
         } catch (CryptographicException) {
+            //Windows reads no compressed point at all
+            return TryComputePoint(publicKey, out uncompressed);
+        }
+    }
+
+
+    /// <summary>Solves the curve's equation for the y coordinate which a compressed point leaves out.</summary>
+    /// <returns>
+    /// False if no point of the curve has the x coordinate, or the curve's prime is not 3 modulo 4, which the square
+    /// root here relies on.
+    /// </returns>
+    private static bool TryComputePoint(PublicKey publicKey, [NotNullWhen(true)] out byte[]? uncompressed)
+    {
+        uncompressed = null;
+        var point = publicKey.EncodedKeyValue.RawData;
+        //A curve over a binary field has no prime
+        if (!TryReadCurve(publicKey, out var curve) || curve.Prime is null) {
+            return false;
+        }
+
+        var prime = ReadUnsigned(curve.Prime);
+        var size = curve.Prime.Length;
+        var x = ReadUnsigned(point.AsSpan(1));
+        if (point.Length != 1 + size || prime % 4 != 3 || x >= prime) {
+            return false;
+        }
+        var square = (BigInteger.ModPow(x, 3, prime) + ReadUnsigned(curve.A!) * x + ReadUnsigned(curve.B!)) % prime;
+        var y = BigInteger.ModPow(square, (prime + 1) / 4, prime);
+        if (y * y % prime != square) {
+            return false;
+        }
+        if ((int)(y % 2) != (point[0] & 1)) {
+            y = prime - y;
+        }
+
+        var whole = new byte[1 + 2 * size];
+        whole[0] = 4;
+        point.AsSpan(1).CopyTo(whole.AsSpan(1));
+        var bytes = y.ToByteArray(isUnsigned: true, isBigEndian: true);
+        bytes.CopyTo(whole.AsSpan(whole.Length - bytes.Length));
+        uncompressed = new PublicKey(publicKey.Oid, publicKey.EncodedParameters, new AsnEncodedData(whole))
+            .ExportSubjectPublicKeyInfo();
+        return true;
+    }
+
+
+    /// <returns>False if the key does not name a curve which this platform has.</returns>
+    private static bool TryReadCurve(PublicKey publicKey, out ECCurve curve)
+    {
+        try {
+            var oid = new AsnReader(publicKey.EncodedParameters.RawData, AsnEncodingRules.DER).ReadObjectIdentifier();
+            using var generated = ECDsa.Create(ECCurve.CreateFromValue(oid));
+            curve = generated.ExportExplicitParameters(false).Curve;
+            return true;
+
+        } catch (Exception ex) when (ex is CryptographicException or AsnContentException or PlatformNotSupportedException) {
+            curve = default;
             return false;
         }
     }
+
+
+    private static BigInteger ReadUnsigned(ReadOnlySpan<byte> bytes)
+        => new(bytes, isUnsigned: true, isBigEndian: true);
 
 
     private static int ImportStandard(AsymmetricAlgorithm key, KeyCandidate candidate)
     {
         int bytesRead;
         if (candidate.Encoding == KeyEncoding.SubjectPublicKeyInfo) {
-            key.ImportSubjectPublicKeyInfo(candidate.Der, out bytesRead);
+            try {
+                key.ImportSubjectPublicKeyInfo(candidate.Der, out bytesRead);
+            } catch (PlatformNotSupportedException ex) when (key is ECDsa or ECDiffieHellman
+                && TryReadCurve(PublicKey.CreateFromSubjectPublicKeyInfo(candidate.Der, out _), out _)) {
+                //Windows says this of a point off a curve which it does have
+                throw new CryptographicException("The point is not on the curve.", ex);
+            }
         } else {
             key.ImportPkcs8PrivateKey(candidate.Der, out bytesRead);
         }

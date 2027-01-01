@@ -312,7 +312,11 @@ public class CertificateLoaderKeyTests
 
         using var key = new CertificateLoader().AddData(pfx, password).LoadPrivateKey();
 
-        await Assert.That(key.ExportPkcs8PrivateKey()).IsEquivalentTo(original.ExportPkcs8PrivateKey(), CollectionOrdering.Matching);
+        using var reimported = new CertificateLoader().AddData(key.ExportPkcs8PrivateKey()).LoadPrivateKey();
+
+        //The private value alone, as platforms differ in what else they write into a PKCS#8
+        await Assert.That(reimported.ExportRawPrivateKey()).IsEquivalentTo(original.ExportRawPrivateKey(), CollectionOrdering.Matching);
+        await Assert.That(key.ExportRawPrivateKey()).IsEquivalentTo(original.ExportRawPrivateKey(), CollectionOrdering.Matching);
     }
 
 

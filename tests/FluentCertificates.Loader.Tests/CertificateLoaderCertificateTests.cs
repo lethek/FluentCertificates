@@ -104,7 +104,12 @@ public class CertificateLoaderCertificateTests
         using var loadedKey = cert.GetPrivateKey();
 
         await Assert.That(cert.RawData.AsSpan().SequenceEqual(original.RawData)).IsTrue();
-        await Assert.That(loadedKey.ExportPkcs8PrivateKey().AsSpan().SequenceEqual(key.ExportPkcs8PrivateKey())).IsTrue();
+        if (loadedKey.Family != KeyAlgorithmFamily.MLKem) {
+            //Signing rather than comparing exports, as Windows does not export the key of a loaded certificate
+            await Assert.That(key.VerifyData([1, 2, 3], loadedKey.SignData([1, 2, 3]))).IsTrue();
+        } else {
+            await Assert.That(loadedKey.ExportPkcs8PrivateKey().AsSpan().SequenceEqual(key.ExportPkcs8PrivateKey())).IsTrue();
+        }
     }
 #pragma warning restore FLUENTCERT001
 

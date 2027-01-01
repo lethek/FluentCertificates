@@ -305,6 +305,8 @@ public sealed class CertificateKey : IDisposable
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="cert"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">Thrown when the key's type cannot be attached.</exception>
+    /// <exception cref="CryptographicException">Thrown when the platform cannot attach the key. On Windows, a
+    /// certificate whose elliptic-curve point is compressed needs an exportable key.</exception>
     public X509Certificate2 CopyToCertificate(X509Certificate2 cert)
     {
         ArgumentNullException.ThrowIfNull(cert);
@@ -313,8 +315,8 @@ public sealed class CertificateKey : IDisposable
             DSA dsa => cert.CopyWithPrivateKey(dsa),
 #pragma warning restore CS0618 // Type or member is obsolete
             RSA rsa => cert.CopyWithPrivateKey(rsa),
-            ECDsa ecdsa => cert.CopyWithPrivateKey(ecdsa),
-            ECDiffieHellman ecdh => cert.CopyWithPrivateKey(ecdh),
+            ECDsa ecdsa => CertTools.CopyWithEcPrivateKey(cert, ecdsa, cert.CopyWithPrivateKey),
+            ECDiffieHellman ecdh => CertTools.CopyWithEcPrivateKey(cert, ecdh, cert.CopyWithPrivateKey),
 #if NET10_0_OR_GREATER
 #pragma warning disable SYSLIB5006
             MLDsa mldsa => cert.CopyWithPrivateKey(mldsa),

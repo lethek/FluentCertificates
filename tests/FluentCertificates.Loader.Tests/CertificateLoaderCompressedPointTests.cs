@@ -1,4 +1,5 @@
 using System.IO.Abstractions.TestingHelpers;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
@@ -109,6 +110,51 @@ public class CertificateLoaderCompressedPointTests
 
         await Assert.That(() => loader.LoadKey(family)).ThrowsExactly<CryptographicException>()
             .WithMessage($"Could not read the ECDsa public key in the PEM text: {GetImportError(spki)}");
+    }
+
+
+    [Test]
+    public async Task IsIssuedBy_AnIssuerWithACompressedPoint_VerifiesTheSignature()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        //Both are self-signed under one name, so only the signature tells them apart
+        using var cert = CreateCertificate(key, keyAgreement: false);
+        using var stranger = CreateCertificate(other, keyAgreement: false);
+
+        await Assert.That(cert.IsIssuedBy(cert, verifySignature: true)).IsTrue();
+        await Assert.That(cert.IsIssuedBy(stranger, verifySignature: true)).IsFalse();
+    }
+
+
+    [Test]
+    public async Task LoadKey_WithAPointOffTheCurve_Throws()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var q = key.ExportParameters(false).Q;
+        var y = (byte[])q.Y!.Clone();
+        y[^1] ^= 1;
+        var loader = new CertificateLoader().AddData(CreateSubjectPublicKeyInfo([4, .. q.X!, .. y]));
+
+        await Assert.That(() => loader.LoadKey()).ThrowsExactly<CryptographicException>()
+            .WithMessageContaining("Could not read the ECDsa public key");
+    }
+
+
+    /// <summary>Windows has no curve over a binary field.</summary>
+    [Test]
+    [UnsupportedOSPlatform("windows")]
+    public async Task LoadKey_WithAnInvalidCompressedPointOnABinaryCurve_Throws()
+    {
+        //sect283k1, on which no point has x = 6
+        var spki = new PublicKey(
+                new Oid("1.2.840.10045.2.1"),
+                new AsnEncodedData(Convert.FromHexString("06052B81040010")),
+                new AsnEncodedData([2, .. new byte[35], 6]))
+            .ExportSubjectPublicKeyInfo();
+        var loader = new CertificateLoader().AddData(spki);
+
+        await Assert.That(() => loader.LoadKey()).ThrowsExactly<CryptographicException>();
     }
 
 

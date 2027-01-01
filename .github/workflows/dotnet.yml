@@ -81,11 +81,27 @@ jobs:
         FLUENTCERT_REQUIRE_TPM: '1'
       run: dotnet test -f net10.0 -c ${{ env.buildConfiguration }} --project tests/FluentCertificates.Builder.Tests/FluentCertificates.Builder.Tests.csproj -- --treenode-filter "/*/*/TpmKeyTests/*"
 
+  # Windows has its own key storage and cryptography, which the jobs above never reach.
+  windows:
+    runs-on: windows-latest
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: |
+          8.x
+          9.x
+          10.x
+
+    - name: Test (Windows)
+      run: dotnet test -c ${{ env.buildConfiguration }}
+
   build:
     runs-on: ubuntu-latest
-
-    env:
-      NUGET_USER: ${{ secrets.NUGET_USER }}
 
     steps:
     - name: Checkout
@@ -163,6 +179,27 @@ jobs:
         path: |
           ${{ github.workspace }}/artifacts/*.nupkg
           ${{ github.workspace }}/artifacts/*.snupkg
+
+  # Publishes what the build job packed, and only once every test job has passed.
+  publish:
+    needs: [ pqc, tpm, windows, build ]
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+
+    env:
+      NUGET_USER: ${{ secrets.NUGET_USER }}
+
+    steps:
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: 10.x
+
+    - name: Download packages
+      uses: actions/download-artifact@v8
+      with:
+        name: nuget
+        path: ${{ github.workspace }}/artifacts
 
     # Trusted Publishing: exchanges a GitHub OIDC token for an API key that is valid for 1 hour,
     # so this must run immediately before the push rather than earlier in the job.

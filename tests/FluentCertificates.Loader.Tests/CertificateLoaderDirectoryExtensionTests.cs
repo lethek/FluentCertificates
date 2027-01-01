@@ -307,7 +307,7 @@ public class CertificateLoaderDirectoryExtensionTests
 
     private static async Task AssertReportsAndClear(List<string> failures, params string[] paths)
     {
-        await Assert.That(failures).IsEquivalentTo(paths, CollectionOrdering.Any);
+        await Assert.That(failures).IsEquivalentTo(paths.Select(TestPaths.GetFullPath), CollectionOrdering.Any);
         failures.Clear();
     }
 }
