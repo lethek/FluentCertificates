@@ -21,7 +21,7 @@ release rather than record it as it happened.
 ### Changed
 
 - The distinguished name string parser also reads what .NET writes in `X509Certificate2.Subject`.
-- **Breaking:** `X500NameBuilder.ToString` returns `X500DistinguishedName.Name` in place of an RFC 4514 style string.
+- **Breaking:** `X500NameBuilder.ToString` and the `string` conversion return `X500DistinguishedName.Name` in place of an RFC 4514 style string.
 - **Breaking:** `X500Attribute` and `X500AttributeSet` move from the `FluentCertificates.Builder` package to the `FluentCertificates.Common` package.
 
 ## [0.29.0] - 2027-01-01

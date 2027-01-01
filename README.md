@@ -1659,10 +1659,10 @@ var renamed = fromString.SetCommonName("other.example.com");
 A string is read as [RFC 4514](https://www.rfc-editor.org/rfc/rfc4514) or as .NET writes a name in
 `X509Certificate2.Subject`, the same way on every platform. Spaces are allowed after `,` and around `+`, but
 not before `,` or around `=`, and there is no `;` separator. A value may be quoted, with `""` standing for a
-quote mark. The keywords are those of RFC 4514 and those .NET writes, such as `S`, `E` and `SERIALNUMBER`;
-write any other attribute type as an OID. A string that does not conform throws `FormatException`.
+quote mark. The keywords are those of RFC 4514 and those .NET writes for common name attributes, such as `S`, `E` and
+`SERIALNUMBER`. .NET has names for many more attribute types, which are not read; write those as an OID. A string that does not conform throws `FormatException`.
 
-Two things .NET writes are not read back: a backslash outside quotes is read as an escape, and the `#` form
+Two forms of value .NET writes are also not read back: a backslash outside quotes is read as an escape, and the `#` form
 of an octet string holds only its content.
 
 Values are encoded as `UTF8String`, except the attributes whose standard fixes another type: a country, serial

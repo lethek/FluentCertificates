@@ -47,8 +47,8 @@ public record X500NameBuilder
     /// <remarks>
     /// The same string builds the same name on every platform. Beyond RFC 4514, spaces are allowed after a separator
     /// and around a <c>+</c>, a value may be quoted with <c>""</c> standing for a quote mark, and a type may be
-    /// written as <c>OID.1.2.3.4</c> or by the keyword .NET uses, such as <c>S</c>, <c>E</c> or <c>SERIALNUMBER</c>.
-    /// Two things .NET writes are not read back: a backslash outside quotes is an escape here, and the <c>#</c> form of
+    /// written as <c>OID.1.2.3.4</c> or by the keyword .NET uses for a common name attribute, such as <c>S</c>, <c>E</c> or <c>SERIALNUMBER</c>.
+    /// .NET has names for other attribute types too, which are refused. Two forms of value are not read back either: a backslash outside quotes is an escape here, and the <c>#</c> form of
     /// an octet string holds only its content. Any other attribute type is a dotted OID.
     /// Values are encoded as UTF8String,
     /// except for the attributes whose standard fixes another string type: a country, serial number, DN qualifier,

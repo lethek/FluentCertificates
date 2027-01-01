@@ -68,15 +68,20 @@ internal static class Rfc4514
     }
 
 
-    //.NET joins the attributes of one relative name with " + ". A string value leaves no space here to skip,
-    //since it has already dropped them, but a quoted or hex one does
+    //.NET joins the attributes of one relative name with " + ". String and hex values have already consumed the
+    //space before the plus, so only a quoted value leaves one here
     private static void SkipSpacesBeforePlus(string name, ref int pos)
     {
-        var next = pos;
-        SkipSpaces(name, ref next);
-        if (next < name.Length && name[next] == '+') {
-            pos = next;
+        if (IsPlusNext(name, pos)) {
+            SkipSpaces(name, ref pos);
         }
+    }
+
+
+    private static bool IsPlusNext(string name, int pos)
+    {
+        SkipSpaces(name, ref pos);
+        return pos < name.Length && name[pos] == '+';
     }
 
 
@@ -191,9 +196,7 @@ internal static class Rfc4514
                 value.Append('"');
                 pos++;
             } else {
-                var next = pos;
-                SkipSpaces(name, ref next);
-                if (pos == name.Length || name[pos] == ',' || (next < name.Length && name[next] == '+')) {
+                if (pos == name.Length || name[pos] == ',' || IsPlusNext(name, pos)) {
                     return value.ToString();
                 }
                 throw CreateError(name, pos, "a separator must follow the closing quote");
@@ -326,34 +329,34 @@ internal static class Rfc4514
     private static readonly FrozenDictionary<string, string> DotNetKeywords = new Dictionary<string, string> {
         ["S"] = Oids.StateOrProvinceName,
         ["userId"] = Oids.UserId,
-        ["SN"] = "2.5.4.4",
-        ["SERIALNUMBER"] = "2.5.4.5",
-        ["T"] = "2.5.4.12",
-        ["Description"] = "2.5.4.13",
+        ["SN"] = Oids.Surname,
+        ["SERIALNUMBER"] = Oids.SerialNumber,
+        ["T"] = Oids.Title,
+        ["Description"] = Oids.Description,
         ["searchGuide"] = "2.5.4.14",
-        ["businessCategory"] = "2.5.4.15",
+        ["businessCategory"] = Oids.BusinessCategory,
         ["postalAddress"] = "2.5.4.16",
-        ["PostalCode"] = "2.5.4.17",
-        ["POBox"] = "2.5.4.18",
-        ["physicalDeliveryOfficeName"] = "2.5.4.19",
-        ["Phone"] = "2.5.4.20",
+        ["PostalCode"] = Oids.PostalCode,
+        ["POBox"] = Oids.PostOfficeBox,
+        ["physicalDeliveryOfficeName"] = Oids.PhysicalDeliveryOfficeName,
+        ["Phone"] = Oids.TelephoneNumber,
         ["telexNumber"] = "2.5.4.21",
         ["facsimileTelephoneNumber"] = "2.5.4.23",
-        ["X21Address"] = "2.5.4.24",
-        ["internationaliSDNNumber"] = "2.5.4.25",
-        ["destinationIndicator"] = "2.5.4.27",
-        ["name"] = "2.5.4.41",
-        ["G"] = "2.5.4.42",
-        ["I"] = "2.5.4.43",
-        ["generationQualifier"] = "2.5.4.44",
+        ["X21Address"] = Oids.X121Address,
+        ["internationaliSDNNumber"] = Oids.InternationalISDNNumber,
+        ["destinationIndicator"] = Oids.DestinationIndicator,
+        ["name"] = Oids.Name,
+        ["G"] = Oids.GivenName,
+        ["I"] = Oids.Initials,
+        ["generationQualifier"] = Oids.GenerationQualifier,
         ["x500UniqueIdentifier"] = "2.5.4.45",
-        ["dnQualifier"] = "2.5.4.46",
-        ["houseIdentifier"] = "2.5.4.51",
-        ["pseudonym"] = "2.5.4.65",
+        ["dnQualifier"] = Oids.DnQualifier,
+        ["houseIdentifier"] = Oids.HouseIdentifier,
+        ["pseudonym"] = Oids.Pseudonym,
         ["role"] = "2.5.4.72",
-        ["organizationIdentifier"] = "2.5.4.97",
+        ["organizationIdentifier"] = Oids.OrganizationIdentifier,
         ["rfc822Mailbox"] = "0.9.2342.19200300.100.1.3",
-        ["E"] = "1.2.840.113549.1.9.1",
+        ["E"] = Oids.EmailAddress,
         ["unstructuredName"] = "1.2.840.113549.1.9.2",
         ["unstructuredAddress"] = "1.2.840.113549.1.9.8",
         ["jurisdictionLocalityName"] = "1.3.6.1.4.1.311.60.2.1.1",
