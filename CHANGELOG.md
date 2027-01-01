@@ -13,6 +13,8 @@ release rather than record it as it happened.
 
 ## [Unreleased]
 
+## [0.29.0] - 2027-01-01
+
 ### Added
 
 - `CertificateLoader`, in the new `FluentCertificates.Loader` package, which loads and searches certificates from files, PEM text, bytes, directories, stores, held certificates and custom sources, loads keys, certificate signing requests and certificate revocation lists from files, PEM text, bytes and directories, takes held keys and raw public keys as sources, and attaches every private key to its certificate from any source.
@@ -36,6 +38,7 @@ release rather than record it as it happened.
 - **Breaking:** `CertificateBuilder.KeyStorageFlags` is nullable, and an explicit `DefaultKeySet` is applied in place of being ignored.
 - **Breaking:** `CertificateKey`, `KeyAlgorithm`, `KeyAlgorithmFamily`, `SignatureAlgorithm`, `CertificateSigningRequest`, `CertificateRevocationList`, `RevokedCertificate`, `CrlDistributionPoint` and `CrlCoverage` move to the `FluentCertificates.Common` package.
 - Bumped `TestableIO.System.IO.Abstractions` to 23.1.1.
+
 ### Deprecated
 
 - `CertificateFinder` and the `FluentCertificates.Finder` package, replaced by `CertificateLoader`.
@@ -717,7 +720,8 @@ release rather than record it as it happened.
 - Initial release: `CertificateBuilder`, `X509NameBuilder`, certificate finding, and PEM export
   including `X509Chain.ToPemString()`. Targets .NET Standard 2.1, .NET 5 and .NET 6.
 
-[Unreleased]: https://github.com/lethek/FluentCertificates/compare/v0.28.0...HEAD
+[Unreleased]: https://github.com/lethek/FluentCertificates/compare/v0.29.0...HEAD
+[0.29.0]: https://github.com/lethek/FluentCertificates/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/lethek/FluentCertificates/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/lethek/FluentCertificates/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/lethek/FluentCertificates/compare/v0.25.0...v0.26.0
