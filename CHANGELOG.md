@@ -13,6 +13,8 @@ release rather than record it as it happened.
 
 ## [Unreleased]
 
+## [0.30.0] - 2027-01-01
+
 ### Added
 
 - `X500NameBuilder.ToRfc4514String`.
@@ -31,7 +33,7 @@ release rather than record it as it happened.
 ### Removed
 
 - **Breaking:** The obsolete `CertificateFinder` adapter, including its search methods, which `FindCertificates()` provides.
-- **Breaking:** The `FluentCertificates.Loader` package.
+- **Breaking:** The `FluentCertificates.Loader` package, replaced by `FluentCertificates.Finder`.
 
 ## [0.29.0] - 2027-01-01
 
@@ -740,7 +742,8 @@ release rather than record it as it happened.
 - Initial release: `CertificateBuilder`, `X509NameBuilder`, certificate finding, and PEM export
   including `X509Chain.ToPemString()`. Targets .NET Standard 2.1, .NET 5 and .NET 6.
 
-[Unreleased]: https://github.com/lethek/FluentCertificates/compare/v0.29.0...HEAD
+[Unreleased]: https://github.com/lethek/FluentCertificates/compare/v0.30.0...HEAD
+[0.30.0]: https://github.com/lethek/FluentCertificates/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/lethek/FluentCertificates/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/lethek/FluentCertificates/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/lethek/FluentCertificates/compare/v0.26.0...v0.27.0
