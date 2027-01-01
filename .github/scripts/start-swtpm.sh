@@ -15,7 +15,7 @@ export FLUENTCERT_TPM_ECDSA_HANDLE=0x81000002
 # Without a resource manager, transient objects stay loaded until flushed and swtpm runs out of room
 tpm2_createprimary -Q -C o -c "$dir/primary.ctx" || return 1
 tpm2_flushcontext -t || return 1
-for key in "rsa2048 $FLUENTCERT_TPM_RSA_HANDLE" "ecc384 $FLUENTCERT_TPM_ECDSA_HANDLE"; do
+for key in "rsa2048 $FLUENTCERT_TPM_RSA_HANDLE" "ecc384:ecdsa-sha384 $FLUENTCERT_TPM_ECDSA_HANDLE"; do
     read -r algorithm handle <<< "$key"
     tpm2_create -Q -C "$dir/primary.ctx" -G "$algorithm" -u "$dir/key.pub" -r "$dir/key.priv" || return 1
     tpm2_flushcontext -t || return 1
