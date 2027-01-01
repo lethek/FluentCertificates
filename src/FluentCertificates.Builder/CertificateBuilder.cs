@@ -162,10 +162,10 @@ public record CertificateBuilder
         => this with { Subject = new X500NameBuilder(value) };
 
     /// <summary>Sets the subject name using a string representation.</summary>
-    /// <param name="value">The subject name as a string, in the RFC 4514 form <see cref="X500NameBuilder(string)"/> reads.</param>
+    /// <param name="value">The subject name as a string, in a form <see cref="X500NameBuilder(string)"/> reads.</param>
     /// <returns>A new instance of <see cref="CertificateBuilder"/> with the specified subject.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="value"/> is null.</exception>
-    /// <exception cref="FormatException"><paramref name="value"/> does not strictly conform to RFC 4514.</exception>
+    /// <exception cref="FormatException"><paramref name="value"/> is not a distinguished name <see cref="X500NameBuilder(string)"/> reads.</exception>
     public CertificateBuilder SetSubject(string value)
         => this with { Subject = new X500NameBuilder(value) };
 

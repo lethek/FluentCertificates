@@ -665,8 +665,8 @@ public class CertificateQueryTests
 
         await Assert.That(() => new CertificateLoader().FindCertificates().Where(null!)).ThrowsExactly<ArgumentNullException>();
         await Assert.That(() => new CertificateLoader().FindCertificates().All(null!)).ThrowsExactly<ArgumentNullException>();
-        await Assert.That(() => new CertificateLoader().FindCertificates().WhereSubjectMatches(null!)).ThrowsExactly<ArgumentNullException>();
-        await Assert.That(() => new CertificateLoader().FindCertificates().WhereIssuerMatches(null!)).ThrowsExactly<ArgumentNullException>();
+        await Assert.That(() => new CertificateLoader().FindCertificates().WhereSubjectMatches((X500DistinguishedName)null!)).ThrowsExactly<ArgumentNullException>();
+        await Assert.That(() => new CertificateLoader().FindCertificates().WhereIssuerMatches((X500DistinguishedName)null!)).ThrowsExactly<ArgumentNullException>();
         await Assert.That(() => CertificateFilter.Empty.Add((Expression<Func<CertificateFinderResult, bool>>)null!)).ThrowsExactly<ArgumentNullException>();
         await Assert.That(() => CertificateFilter.Empty.Add((CertificateFinderPredicate)null!)).ThrowsExactly<ArgumentNullException>();
         await Assert.That(() => new CertificateFinderPredicate(null!)).ThrowsExactly<ArgumentNullException>();
@@ -707,6 +707,57 @@ public class CertificateQueryTests
             .ToList();
 
         await Assert.That(results).IsEmpty();
+    }
+
+
+    [Test]
+    public async Task WhereSubjectMatches_AString_MatchesTheSubjectAsDotNetFormatsIt()
+    {
+        using var cert = CreateSelfSignedCertificate("Example");
+        var all = new CertificateLoader(MockFileSystem).AddCertificates(cert).FindCertificates();
+
+        await Assert.That(all.WhereSubjectMatches(cert.Subject).ToList()).HasSingleItem();
+        await Assert.That(all.WhereIssuerMatches(cert.Issuer).ToList()).HasSingleItem();
+        await Assert.That(all.WhereSubjectMatches("CN=Other").ToList()).IsEmpty();
+        await Assert.That(all.WhereIssuerMatches("CN=Other").ToList()).IsEmpty();
+    }
+
+
+    [Test]
+    public async Task WhereSubjectMatches_ASubjectWithAStateAndAQuotedValue_Matches()
+    {
+        var name = new X500DistinguishedNameBuilder();
+        name.AddCommonName("Smith, John");
+        name.AddStateOrProvinceName("Queensland");
+        name.Add("2.5.4.5", "123", UniversalTagNumber.PrintableString);
+        using var key = ECDsa.Create();
+        using var cert = new CertificateRequest(name.Build(), key, HashAlgorithmName.SHA256)
+            .CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddHours(1));
+        var all = new CertificateLoader(MockFileSystem).AddCertificates(cert).FindCertificates();
+
+        await Assert.That(all.WhereSubjectMatches(cert.Subject).ToList()).HasSingleItem();
+    }
+
+
+    [Test]
+    public async Task WhereSubjectMatches_AString_UsesTheComparerGiven()
+    {
+        using var cert = CreateSelfSignedCertificate("Exam  ple");
+        var all = new CertificateLoader(MockFileSystem).AddCertificates(cert).FindCertificates();
+
+        await Assert.That(all.WhereSubjectMatches("CN=Exam ple").ToList()).IsEmpty();
+        await Assert.That(all.WhereSubjectMatches("CN=Exam ple", X500NameComparer.Folded).ToList()).HasSingleItem();
+        await Assert.That(all.WhereIssuerMatches("CN=Exam ple", (IEqualityComparer<X500DistinguishedName>)X500NameComparer.Folded).ToList()).HasSingleItem();
+    }
+
+
+    [Test]
+    public async Task WhereSubjectMatches_AMalformedString_Throws()
+    {
+        var all = new CertificateLoader(MockFileSystem).FindCertificates();
+
+        await Assert.That(() => all.WhereSubjectMatches("CN=a;O=b")).ThrowsExactly<FormatException>();
+        await Assert.That(() => all.WhereIssuerMatches("CN=a;O=b")).ThrowsExactly<FormatException>();
     }
 
 

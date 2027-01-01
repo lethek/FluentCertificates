@@ -230,10 +230,10 @@ public record GeneralNameListBuilder
     /// <summary>
     /// Adds a <c>directoryName</c> to the list, parsed from its string form.
     /// </summary>
-    /// <param name="name">The X.500 name to add, in the RFC 4514 form <see cref="X500NameBuilder(string)"/> reads, such as <c>CN=Example,O=Example Org</c>.</param>
+    /// <param name="name">The X.500 name to add, in a form <see cref="X500NameBuilder(string)"/> reads, such as <c>CN=Example,O=Example Org</c>.</param>
     /// <returns>A new <see cref="GeneralNameListBuilder"/> with the name added.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
-    /// <exception cref="FormatException"><paramref name="name"/> does not strictly conform to RFC 4514.</exception>
+    /// <exception cref="FormatException"><paramref name="name"/> is not a distinguished name <see cref="X500NameBuilder(string)"/> reads.</exception>
     public GeneralNameListBuilder AddDirectoryName(string name)
     {
         ArgumentNullException.ThrowIfNull(name);

@@ -72,6 +72,29 @@ public sealed record CertificateQuery : IEnumerable<CertificateFinderResult>
     }
 
 
+    /// <summary>Narrows the search to certificates whose subject is the name written in <paramref name="name"/>.
+    /// Combines with other predicates by AND, like <see cref="Where"/>.</summary>
+    /// <param name="name">The name in the form of RFC 4514, such as <c>CN=Example,O=Acme</c>, or as
+    /// <c>X509Certificate2.Subject</c> writes it. The order is most specific first.</param>
+    /// <param name="comparer">How to compare the two names. Null means <see cref="X500NameComparer.Values"/>.</param>
+    /// <returns>A new <see cref="CertificateQuery"/> with the predicate added.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    /// <exception cref="FormatException"><paramref name="name"/> is not a distinguished name.</exception>
+    public CertificateQuery WhereSubjectMatches(string name, X500NameComparer? comparer = null)
+        => WhereSubjectMatches(ParseName(name), comparer);
+
+
+    /// <summary>Narrows the search to certificates whose subject is the name written in <paramref name="name"/>,
+    /// under a comparer of the caller's own. Combines with other predicates by AND, like <see cref="Where"/>.</summary>
+    /// <param name="name">The name as the other string overload reads it.</param>
+    /// <param name="comparer">How to compare the two names. The ready-made rules are on <see cref="X500NameComparer"/>.</param>
+    /// <returns>A new <see cref="CertificateQuery"/> with the predicate added.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> or <paramref name="comparer"/> is null.</exception>
+    /// <exception cref="FormatException"><paramref name="name"/> is not a distinguished name.</exception>
+    public CertificateQuery WhereSubjectMatches(string name, IEqualityComparer<X500DistinguishedName> comparer)
+        => WhereSubjectMatches(ParseName(name), comparer);
+
+
     /// <summary>Narrows the search to certificates whose issuer is the same name as <paramref name="name"/>.
     /// Combines with other predicates by AND, like <see cref="Where"/>.</summary>
     /// <param name="name">The name a result's issuer must match.</param>
@@ -98,6 +121,33 @@ public sealed record CertificateQuery : IEnumerable<CertificateFinderResult>
         ArgumentNullException.ThrowIfNull(comparer);
         return Where(r => comparer.Equals(name, r.Certificate.IssuerName));
     }
+
+
+    /// <summary>Narrows the search to certificates whose issuer is the name written in <paramref name="name"/>.
+    /// Combines with other predicates by AND, like <see cref="Where"/>.</summary>
+    /// <param name="name">The name in the form of RFC 4514, such as <c>CN=Example,O=Acme</c>, or as
+    /// <c>X509Certificate2.Subject</c> writes it. The order is most specific first.</param>
+    /// <param name="comparer">How to compare the two names. Null means <see cref="X500NameComparer.Values"/>.</param>
+    /// <returns>A new <see cref="CertificateQuery"/> with the predicate added.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    /// <exception cref="FormatException"><paramref name="name"/> is not a distinguished name.</exception>
+    public CertificateQuery WhereIssuerMatches(string name, X500NameComparer? comparer = null)
+        => WhereIssuerMatches(ParseName(name), comparer);
+
+
+    /// <summary>Narrows the search to certificates whose issuer is the name written in <paramref name="name"/>,
+    /// under a comparer of the caller's own. Combines with other predicates by AND, like <see cref="Where"/>.</summary>
+    /// <param name="name">The name as the other string overload reads it.</param>
+    /// <param name="comparer">How to compare the two names. The ready-made rules are on <see cref="X500NameComparer"/>.</param>
+    /// <returns>A new <see cref="CertificateQuery"/> with the predicate added.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> or <paramref name="comparer"/> is null.</exception>
+    /// <exception cref="FormatException"><paramref name="name"/> is not a distinguished name.</exception>
+    public CertificateQuery WhereIssuerMatches(string name, IEqualityComparer<X500DistinguishedName> comparer)
+        => WhereIssuerMatches(ParseName(name), comparer);
+
+
+    private static X500DistinguishedName ParseName(string name)
+        => X500NameDer.Write(Rfc4514.Parse(name));
 
 
     /// <summary>Whether any certificate matches <paramref name="predicate"/>.</summary>

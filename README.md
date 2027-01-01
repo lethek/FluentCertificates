@@ -1483,6 +1483,16 @@ var alsoMisspelled = new CertificateLoader()
 Both default to `X500NameComparer.Values`, which disregards how the characters were encoded but nothing
 else, and answers the same on every runtime.
 
+Both also take the name as a string, read as [`X500NameBuilder`](#x500namebuilder-examples) reads one:
+
+```csharp
+var matches = new CertificateLoader()
+    .AddCommonStores()
+    .FindCertificates()
+    .WhereSubjectMatches("CN=example.com, O=Example Pty Ltd")
+    .ToList();
+```
+
 #### Find a certificate whose private key can actually sign
 
 `HasPrivateKey` only reports that the certificate carries metadata naming a key. Picking an issuer on
@@ -1604,8 +1614,11 @@ var subject = new X500NameBuilder()
     .SetState("Victoria")
     .SetLocality("Melbourne");
 
-//Renders as a display string in the RFC 4514 style, most specific first, with no spaces
+//Renders as .NET does in X509Certificate2.Subject, which differs between platforms
 Console.WriteLine(subject.ToString());
+
+//Renders as RFC 4514, most specific first and the same on every platform
+Console.WriteLine(subject.ToRfc4514String());
 
 //Converts to X500DistinguishedName explicitly or implicitly
 var dn = subject.Create();
@@ -1643,12 +1656,20 @@ var fromDn = new X500NameBuilder(cert.SubjectName);
 var renamed = fromString.SetCommonName("other.example.com");
 ```
 
-A string is read as strict [RFC 4514](https://www.rfc-editor.org/rfc/rfc4514), the same way on every
-platform: no spaces around the separators, no quoted values and no `;` separator. Only the keywords
-`CN`, `L`, `ST`, `O`, `OU`, `C`, `STREET`, `DC` and `UID` are recognised, so write any other attribute
-type as an OID. A string that does not conform throws `FormatException`. Values are encoded as
-`UTF8String`, except the attributes whose standard fixes another type: a country, serial number, DN qualifier, telephone number and destination indicator are `PrintableString`s, an X.121 address and international ISDN number are `NumericString`s, and a domain component and email address are `IA5String`s. A value written as `#` and hex digits is
-a BER encoding, which is rewritten as DER and kept as raw bytes, or read as a string when it is one.
+A string is read as [RFC 4514](https://www.rfc-editor.org/rfc/rfc4514) or as .NET writes a name in
+`X509Certificate2.Subject`, the same way on every platform. Spaces are allowed after `,` and around `+`, but
+not before `,` or around `=`, and there is no `;` separator. A value may be quoted, with `""` standing for a
+quote mark. The keywords are those of RFC 4514 and those .NET writes, such as `S`, `E` and `SERIALNUMBER`;
+write any other attribute type as an OID. A string that does not conform throws `FormatException`.
+
+Two things .NET writes are not read back: a backslash outside quotes is read as an escape, and the `#` form
+of an octet string holds only its content.
+
+Values are encoded as `UTF8String`, except the attributes whose standard fixes another type: a country, serial
+number, DN qualifier, telephone number and destination indicator are `PrintableString`s, an X.121 address and
+international ISDN number are `NumericString`s, and a domain component and email address are `IA5String`s.
+A value written as `#` and hex digits is a BER encoding, which is rewritten as DER and kept as raw bytes, or
+read as a string when it is one.
 
 ### Multi-valued relative names
 
