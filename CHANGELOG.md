@@ -35,6 +35,7 @@ release rather than record it as it happened.
 - **Breaking:** `CertificateFinder` attaches a private key found in any file or directory to its certificate from any source.
 - **Breaking:** `CertificateBuilder.KeyStorageFlags` is nullable, and an explicit `DefaultKeySet` is applied in place of being ignored.
 - **Breaking:** `CertificateKey`, `KeyAlgorithm`, `KeyAlgorithmFamily`, `SignatureAlgorithm`, `CertificateSigningRequest`, `CertificateRevocationList`, `RevokedCertificate`, `CrlDistributionPoint` and `CrlCoverage` move to the `FluentCertificates.Common` package.
+- Bumped `TestableIO.System.IO.Abstractions` to 23.1.1.
 ### Deprecated
 
 - `CertificateFinder` and the `FluentCertificates.Finder` package, replaced by `CertificateLoader`.
